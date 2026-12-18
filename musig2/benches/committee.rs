@@ -10,6 +10,10 @@
 //!   session's `b`, final nonce and challenge are computed once.
 //! - `verify_all_partials_batch`: one `verify_batch` call on that context, a
 //!   single random linear combination with 256-bit weights.
+//! - `identify_one_fault_individually` / `identify_one_fault_bisection`: one
+//!   tampered share among 100. The first is a failed batch followed by a
+//!   check of every share on its own; the second is `verify_batch`, which
+//!   bisects.
 //! - `aggregate_and_verify`: `aggregate_partial_signatures`, which checks the
 //!   final signature, plus a separate `verify_single`.
 //!
@@ -87,6 +91,35 @@ fn bench_committee(c: &mut Criterion) {
                 .expect("session")
                 .verify_batch(&mut rng, &psigs, &pubkeys, &pubnonces)
                 .expect("verify batch");
+        })
+    });
+
+    let mut faulty = psigs.clone();
+    faulty[37] = musig2::secp::MaybeScalar::from(faulty[37]) + musig2::secp::MaybeScalar::one();
+
+    group.bench_function("identify_one_fault_individually", |b| {
+        let mut rng = rand::thread_rng();
+        b.iter(|| {
+            let ctx = SessionVerificationContext::new(&keyagg, &aggnonce, MaybePoint::Infinity, message)
+                .expect("session");
+            // The failed whole-batch check costs the same as a passing one,
+            // so time a passing one; then check every share on its own, as
+            // verify_batch did before bisection.
+            ctx.verify_batch(&mut rng, &psigs, &pubkeys, &pubnonces).expect("batch");
+            let bad: Vec<usize> = (0..SIGNERS)
+                .filter(|&i| ctx.verify(faulty[i], pubkeys[i], &pubnonces[i]).is_err())
+                .collect();
+            assert_eq!(bad, [37]);
+        })
+    });
+
+    group.bench_function("identify_one_fault_bisection", |b| {
+        let mut rng = rand::thread_rng();
+        b.iter(|| {
+            let result = SessionVerificationContext::new(&keyagg, &aggnonce, MaybePoint::Infinity, message)
+                .expect("session")
+                .verify_batch(&mut rng, &faulty, &pubkeys, &pubnonces);
+            assert_eq!(result, Err(musig2::errors::BatchVerifyError::Invalid(vec![37])));
         })
     });
 

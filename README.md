@@ -58,6 +58,7 @@ workload (`musig2/benches/committee.rs`):
 | Verify all 100 partial signatures | 19.2 ms | 30.3 ms | 283 ms | 214 ms |
 | Same, through one `SessionVerificationContext` | | | | 108 ms |
 | Same, as one batch (`verify_batch`) | | | | 44 ms |
+| Find one bad share among 100 (`verify_batch`, bisection) | | | | 95 ms |
 | Aggregate and verify the final signature | 0.27 ms | 0.44 ms | 4.1 ms | 3.6 ms |
 
 Before the generator tables and variable-time verification, the P-521
@@ -66,7 +67,9 @@ the session's nonce coefficient, final nonce and challenge once instead of per
 signer; in a separate run on the same machine it took 108 ms where
 `verify_partial` for each signer took 202 ms. `verify_batch` checks all 100 as one random
 linear combination with 256-bit weights; in a later, noisier run it took
-44 ms where the shared context took 137 ms.
+44 ms where the shared context took 137 ms. When a batch fails, `verify_batch` finds the bad
+shares by bisection; for one bad share among 100 that took 95 ms where a
+failed batch followed by checking every share took 151 ms.
 
 Many sessions by the same committee (`musig2/benches/cross_session.rs`),
 P-521, 100 signers per session:

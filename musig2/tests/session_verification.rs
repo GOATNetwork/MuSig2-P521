@@ -317,3 +317,46 @@ mod cross_session {
         assert_eq!(check(&g, &signed, &psigs), Err(CrossSessionVerifyError::LengthMismatch(0)));
     }
 }
+
+mod bisection {
+    use super::*;
+    use musig2::errors::BatchVerifyError;
+    use rand::seq::SliceRandom;
+
+    #[test]
+    fn finds_every_fault_pattern() {
+        let s = session(33, MaybePoint::Infinity);
+        let ctx = SessionVerificationContext::new(&s.keyagg, &s.aggnonce, MaybePoint::Infinity, MESSAGE).unwrap();
+        let mut rng = rand::thread_rng();
+
+        let mut patterns: Vec<Vec<usize>> = vec![
+            vec![],
+            vec![0],
+            vec![32],
+            vec![0, 32],
+            (0..33).collect(),
+            (10..20).collect(),
+            vec![16, 17],
+        ];
+        for k in [1, 3, 7] {
+            let mut all: Vec<usize> = (0..33).collect();
+            all.shuffle(&mut rng);
+            let mut bad = all[..k].to_vec();
+            bad.sort();
+            patterns.push(bad);
+        }
+
+        for bad in patterns {
+            let mut psigs = s.psigs.clone();
+            for &i in &bad {
+                psigs[i] = MaybeScalar::from(psigs[i]) + MaybeScalar::one();
+            }
+            let result = ctx.verify_batch(&mut rng, &psigs, &s.pubkeys, &s.pubnonces);
+            if bad.is_empty() {
+                assert_eq!(result, Ok(()));
+            } else {
+                assert_eq!(result, Err(BatchVerifyError::Invalid(bad)));
+            }
+        }
+    }
+}
