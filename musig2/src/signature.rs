@@ -124,12 +124,16 @@ impl LiftedSignature {
     /// // This allows us to use `R` as a variable name.
     /// #![allow(non_snake_case)]
     ///
+    /// # #[cfg(any(feature = "p384", feature = "p521"))]
+    /// # let signature: musig2::LiftedSignature =
+    /// #     musig2::sign_solo(secp::Scalar::two(), b"hello", [0u8; musig2::widths::NONCE_SEED]);
+    /// # #[cfg(not(any(feature = "p384", feature = "p521")))]
     /// let signature = "c1de0db357c5d780c69624d0ab266a3b6866301adc85b66cc9fce26d2a60b72c\
     ///                  659c15ed9bc81df681e1e0607cf44cc08e77396f74359de1e6e6ff365ca94dae"
     ///     .parse::<musig2::LiftedSignature>()
     ///     .unwrap();
     ///
-    /// let (R, s): ([u8; 33], [u8; 32]) = signature.unzip();
+    /// let (R, s): ([u8; musig2::widths::POINT], [u8; musig2::widths::SCALAR]) = signature.unzip();
     /// let (R, s): (secp::Point, secp::MaybeScalar) = signature.unzip();
     /// # #[cfg(feature = "k256")]
     /// # {
@@ -240,12 +244,17 @@ impl AdaptorSignature {
     /// // This allows us to use `R` as a variable name.
     /// #![allow(non_snake_case)]
     ///
+    /// # #[cfg(any(feature = "p384", feature = "p521"))]
+    /// # let signature = musig2::adaptor::sign_solo(
+    /// #     secp::Scalar::two(), b"hello", [0u8; musig2::widths::NONCE_SEED], secp::Point::generator(),
+    /// # );
+    /// # #[cfg(not(any(feature = "p384", feature = "p521")))]
     /// let signature = "02c1de0db357c5d780c69624d0ab266a3b6866301adc85b66cc9fce26d2a60b72c\
     ///                  659c15ed9bc81df681e1e0607cf44cc08e77396f74359de1e6e6ff365ca94dae"
     ///     .parse::<musig2::AdaptorSignature>()
     ///     .unwrap();
     ///
-    /// let (R, s): ([u8; 33], [u8; 32]) = signature.unzip();
+    /// let (R, s): ([u8; musig2::widths::POINT], [u8; musig2::widths::SCALAR]) = signature.unzip();
     /// let (R, s): (secp::MaybePoint, secp::MaybeScalar) = signature.unzip();
     /// # #[cfg(feature = "k256")]
     /// # {

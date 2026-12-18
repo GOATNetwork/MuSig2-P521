@@ -52,11 +52,15 @@ impl KeyAggContext {
     /// ```
     #[cfg_attr(feature = "secp256k1", doc = "use secp256k1::PublicKey;")]
     #[cfg_attr(
-        all(feature = "k256", not(feature = "secp256k1")),
+        not(feature = "secp256k1"),
         doc = "use secp::Point as PublicKey;"
     )]
     /// use musig2::KeyAggContext;
     ///
+    /// # let key = |i: u8| { let mut b = [0u8; musig2::widths::SCALAR]; b[b.len() - 1] = i; secp::Scalar::try_from(b).unwrap() };
+    /// # #[cfg(any(feature = "p384", feature = "p521"))]
+    /// # let mut pubkeys: [PublicKey; 3] = [key(2), key(3), key(5)].map(|k| k.base_point_mul().into());
+    /// # #[cfg(not(any(feature = "p384", feature = "p521")))]
     /// let mut pubkeys: [PublicKey; 3] = [
     ///     "02F9308A019258C31049344F85F89D5229B531C845836F99B08601F113BCE036F9"
     ///         .parse()
@@ -188,11 +192,17 @@ impl KeyAggContext {
     /// ```
     #[cfg_attr(feature = "secp256k1", doc = "use secp256k1::{PublicKey, SecretKey};")]
     #[cfg_attr(
-        all(feature = "k256", not(feature = "secp256k1")),
+        not(feature = "secp256k1"),
         doc = "use secp::{Point as PublicKey, Scalar as SecretKey};"
     )]
     /// use musig2::KeyAggContext;
     ///
+    /// # let key = |i: u8| { let mut b = [0u8; musig2::widths::SCALAR]; b[b.len() - 1] = i; secp::Scalar::try_from(b).unwrap() };
+    /// # #[cfg(any(feature = "p384", feature = "p521"))]
+    /// # let pubkeys: [PublicKey; 2] = [key(2), key(3)].map(|k| k.base_point_mul().into());
+    /// # #[cfg(any(feature = "p384", feature = "p521"))]
+    /// # let tweak: SecretKey = key(7);
+    /// # #[cfg(not(any(feature = "p384", feature = "p521")))]
     /// let pubkeys = [
     ///     "02F9308A019258C31049344F85F89D5229B531C845836F99B08601F113BCE036F9"
     ///         .parse::<PublicKey>()
@@ -201,19 +211,20 @@ impl KeyAggContext {
     ///         .parse::<PublicKey>()
     ///         .unwrap(),
     /// ];
+    /// # #[cfg(not(any(feature = "p384", feature = "p521")))]
+    /// let tweak = "7931676703c0865d8b502dcdf1d956e86503796cfeabe33d12a918fbf408da05"
+    ///     .parse::<SecretKey>()
+    ///     .unwrap();
     ///
     /// let key_agg_ctx = KeyAggContext::new(pubkeys)
     ///     .unwrap()
-    ///     .with_tweak(
-    ///         "7931676703c0865d8b502dcdf1d956e86503796cfeabe33d12a918fbf408da05"
-    ///             .parse::<SecretKey>()
-    ///             .unwrap(),
-    ///         false
-    ///     )
+    ///     .with_tweak(tweak, false)
     ///     .unwrap();
     ///
     /// let aggregated_pubkey: PublicKey = key_agg_ctx.aggregated_pubkey_untweaked();
+    /// assert_eq!(aggregated_pubkey, KeyAggContext::new(pubkeys).unwrap().aggregated_pubkey());
     ///
+    /// # #[cfg(not(any(feature = "p384", feature = "p521")))]
     /// assert_eq!(
     ///     aggregated_pubkey.to_string(),
     ///     "0385eb6101982e142dba553cae437d08a82880fe9a22889c997f8e415a61b7a2d5"
@@ -381,11 +392,15 @@ impl KeyAggContext {
     /// ```
     #[cfg_attr(feature = "secp256k1", doc = "use secp256k1::PublicKey;")]
     #[cfg_attr(
-        all(feature = "k256", not(feature = "secp256k1")),
+        not(feature = "secp256k1"),
         doc = "use secp::Point as PublicKey;"
     )]
     /// use musig2::KeyAggContext;
     ///
+    /// # let key = |i: u8| { let mut b = [0u8; musig2::widths::SCALAR]; b[b.len() - 1] = i; secp::Scalar::try_from(b).unwrap() };
+    /// # #[cfg(any(feature = "p384", feature = "p521"))]
+    /// # let pubkeys: Vec<PublicKey> = [key(2), key(3), key(5)].iter().map(|k| k.base_point_mul().into()).collect();
+    /// # #[cfg(not(any(feature = "p384", feature = "p521")))]
     /// let pubkeys: Vec<PublicKey> = vec![
     ///     /* ... */
     /// #   "02F9308A019258C31049344F85F89D5229B531C845836F99B08601F113BCE036F9"
@@ -401,6 +416,7 @@ impl KeyAggContext {
     ///
     /// let key_agg_ctx = KeyAggContext::new(pubkeys).unwrap();
     /// let aggregated_pubkey: PublicKey = key_agg_ctx.aggregated_pubkey();
+    /// # #[cfg(not(any(feature = "p384", feature = "p521")))]
     /// assert_eq!(
     ///     aggregated_pubkey.to_string(),
     ///     "0290539eede565f5d054f32cc0c220126889ed1e5d193baf15aef344fe59d4610c"
@@ -419,11 +435,17 @@ impl KeyAggContext {
     /// ```
     #[cfg_attr(feature = "secp256k1", doc = "use secp256k1::{PublicKey, SecretKey};")]
     #[cfg_attr(
-        all(feature = "k256", not(feature = "secp256k1")),
+        not(feature = "secp256k1"),
         doc = "use secp::{Point as PublicKey, Scalar as SecretKey};"
     )]
     /// use musig2::KeyAggContext;
     ///
+    /// # let key = |i: u8| { let mut b = [0u8; musig2::widths::SCALAR]; b[b.len() - 1] = i; secp::Scalar::try_from(b).unwrap() };
+    /// # #[cfg(any(feature = "p384", feature = "p521"))]
+    /// # let pubkeys: [PublicKey; 2] = [key(2), key(3)].map(|k| k.base_point_mul().into());
+    /// # #[cfg(any(feature = "p384", feature = "p521"))]
+    /// # let tweak: SecretKey = key(7);
+    /// # #[cfg(not(any(feature = "p384", feature = "p521")))]
     /// let pubkeys = [
     ///     /* ... */
     /// #   "02F9308A019258C31049344F85F89D5229B531C845836F99B08601F113BCE036F9"
@@ -433,15 +455,17 @@ impl KeyAggContext {
     /// #       .parse::<PublicKey>()
     /// #       .unwrap(),
     /// ];
-    ///
-    /// let key_agg_ctx = KeyAggContext::new(pubkeys)
-    ///     .unwrap()
-    ///     .with_xonly_tweak(
-    ///         "7931676703c0865d8b502dcdf1d956e86503796cfeabe33d12a918fbf408da05"
-    ///             .parse::<SecretKey>()
-    ///             .unwrap()
-    ///     )
+    /// # #[cfg(not(any(feature = "p384", feature = "p521")))]
+    /// let tweak = "7931676703c0865d8b502dcdf1d956e86503796cfeabe33d12a918fbf408da05"
+    ///     .parse::<SecretKey>()
     ///     .unwrap();
+    ///
+    /// // libp521 has no x-only tweaks, so P-521 applies the plain tweak.
+    /// let key_agg_ctx = KeyAggContext::new(pubkeys).unwrap();
+    /// # #[cfg(not(feature = "p521"))]
+    /// let key_agg_ctx = key_agg_ctx.with_xonly_tweak(tweak).unwrap();
+    /// # #[cfg(feature = "p521")]
+    /// # let key_agg_ctx = key_agg_ctx.with_tweak(tweak, false).unwrap();
     ///
     /// let aggregated_pubkey: PublicKey = key_agg_ctx.aggregated_pubkey_untweaked();
     ///

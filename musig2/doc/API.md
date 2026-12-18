@@ -11,11 +11,15 @@
 
 Once all signers know each other's public keys (out of scope for this crate), they can construct a [`KeyAggContext`] which aggregates their public keys together, along with optional _tweak values_ (see [`KeyAggContext::with_tweak`] to learn more).
 
+The examples in this guide replay BIP-327 test data, which is secp256k1 data, so they compile only on the `secp256k1` and `k256` backends. On P-384 and P-521 the same flows run in `tests/p384_e2e.rs`, `tests/p521_e2e.rs` and `tests/libp521_vectors.rs`, and the [adaptor module](adaptor) examples run on every backend.
+
 
 <details>
     <summary><h2>Example</h2></summary>
 
 ```rust
+# #[cfg(not(any(feature = "p384", feature = "p521")))]
+# {
 # #[cfg(feature = "secp256k1")]
 use secp256k1::{SecretKey, PublicKey};
 #
@@ -53,6 +57,7 @@ assert_eq!(
         .parse()
         .unwrap()
 );
+# }
 ```
 <br>
 </details>
@@ -76,6 +81,8 @@ This crate's _State-Machine_-based signing API is safer, but may not be as flexi
     <summary><h2>Example</h2></summary>
 
 ```rust
+# #[cfg(not(any(feature = "p384", feature = "p521")))]
+# {
 # #[cfg(feature = "secp256k1")]
 # use secp256k1::{SecretKey, PublicKey};
 # #[cfg(not(feature = "secp256k1"))]
@@ -214,6 +221,7 @@ musig2::verify_single(
     message
 )
 .expect("aggregated signature must be valid");
+# }
 ```
 <br>
 </details>
@@ -234,6 +242,8 @@ Instead of using [`FirstRound`] and [`SecondRound`], the Functional API is expos
     <summary><h2>Example</h2></summary>
 
 ```rust
+# #[cfg(not(any(feature = "p384", feature = "p521")))]
+# {
 # #[cfg(feature = "secp256k1")]
 # use secp256k1::{SecretKey, PublicKey};
 # #[cfg(not(feature = "secp256k1"))]
@@ -357,6 +367,7 @@ musig2::verify_single(
     message
 )
 .expect("aggregated signature must be valid");
+# }
 ```
 <br>
 </details>
@@ -373,6 +384,8 @@ Here's an example of how to use the State-Machine API to interact with an untrus
     <summary><h2>Example</h2></summary>
 
 ```rust
+# #[cfg(not(any(feature = "p384", feature = "p521")))]
+# {
 # #[cfg(feature = "secp256k1")]
 # use secp256k1::{SecretKey, PublicKey};
 # #[cfg(not(feature = "secp256k1"))]
@@ -462,6 +475,7 @@ musig2::verify_single(
     message
 )
 .expect("aggregated signature must be valid");
+# }
 ```
 <br>
 </details>
@@ -481,6 +495,8 @@ The final output of a signature aggregation is a tuple of numbers `(R, s)` where
 # use musig2::{AggNonce, KeyAggContext, PartialSignature};
 #
 # fn main() -> Result<(), Box<dyn std::error::Error>> {
+# #[cfg(not(any(feature = "p384", feature = "p521")))]
+# {
 # /// Same pubkeys as in previous example
 # let key_agg_ctx =
 #     "0000000003026e14224899cf9c780fef5dd200f92a28cc67f71c0af6fe30b5657ffc943f08f402f3\
@@ -567,6 +583,7 @@ let final_signature: secp256k1::schnorr::Signature = aggregate_partial_signature
     let (R, s): (k256::AffinePoint, k256::Scalar) = signature.unzip();
 }
 #
+# }
 # Ok(())
 # }
 ```
@@ -607,7 +624,7 @@ If the `serde` feature is enabled, the above types implement [`serde::Serialize`
     <summary><h2>Example</h2></summary>
 
 ```rust
-# #[cfg(feature = "serde")]
+# #[cfg(all(feature = "serde", not(any(feature = "p384", feature = "p521"))))]
 # {
 use musig2::{KeyAggContext, PubNonce, SecNonce};
 
@@ -695,6 +712,8 @@ When using the `FirstRound` API, we recommend enabling the `rand` feature on thi
     <summary><h2>Example</h2></summary>
 
 ```rust
+# #[cfg(not(any(feature = "p384", feature = "p521")))]
+# {
 # #[cfg(feature = "secp256k1")]
 # use secp256k1::{SecretKey, PublicKey};
 # #[cfg(not(feature = "secp256k1"))]
@@ -730,6 +749,7 @@ let mut first_round = FirstRound::new(
         .with_message(&message),
 )
 .unwrap();
+# }
 ```
 
 </details>
