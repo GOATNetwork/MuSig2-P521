@@ -40,7 +40,7 @@ repository with the source named, which is what this is.
 | Layout | per-curve code moved into `src/backend/`, one module per curve (`secp256k1`, which serves both secp256k1 backends, `p384`, `p521`); upstream's secp256k1 constants, serialization and reduction now live in `backend/secp256k1.rs` |
 | `CurveBackend` | type alias selecting the active curve, replacing direct `k256` references |
 | Widths | `SCALAR_BYTES`, `COMPRESSED_POINT_BYTES` and `UNCOMPRESSED_POINT_BYTES` derived per backend rather than fixed at 32, 33 and 65; hex, `Debug`, serde, array conversions and zero and infinity detection use them |
-| `k256::EncodedPoint` from `MaybePoint` | encodes the point, or infinity as the SEC1 identity. Upstream secp 0.7.0 cuts off the tag byte and panics |
+| `k256::Sec1Point` (formerly `EncodedPoint`) from `MaybePoint` | encodes the point, or infinity as the SEC1 identity. Upstream secp 0.7.0 cuts off the tag byte and panics |
 | `scalar_from_be` | per-backend construction; P-521 reduces rather than range-checks |
 | `Point::serialize` | per-backend widths; P-521 packed at 66 bytes, as libp521 encodes it |
 | `Point::serialize_xonly` | per-backend widths |
@@ -110,28 +110,34 @@ produced by earlier builds of those backends are incompatible.
 
 ## Dependency versions
 
-The workspace does not carry one version of every dependency, and that is
-deliberate rather than accidental.
+All three RustCrypto curves are on the 0.14 line, under one `elliptic-curve`.
 
-| Package | `elliptic-curve` | `sha3` |
-|---|---|---|
-| `analysis` (`pqmusig2-analysis`) | 0.14.3 | not used |
-| `secp`, `musig2` | 0.13.8 | 0.10.9 |
+| Package | `elliptic-curve` | `k256` / `p384` / `p521` | `crypto-bigint` | `sha2` / `sha3` | `rand` |
+|---|---|---|---|---|---|
+| `analysis` (`pqmusig2-analysis`) | 0.14.3 | | | | |
+| `secp`, `musig2` | 0.14.3 | 0.14.0 / 0.14.0 / 0.14.1 | 0.7 | 0.11 / 0.11 | 0.8 |
 
-The forked crates are pinned to 0.13 because that is the line `p521` 0.13.3
-belongs to. The 0.14 line of `p521` requires `elliptic-curve` 0.14, and `secp`'s
-abstraction is built around 0.13's trait surface. Moving the fork to 0.14 would
-mean reconciling `k256`, `p384` and `p521` under one version and re-checking the
-`CurveBackend` alias against a changed trait surface.
+The fork moved from 0.13 because `p384` 0.13.1's base-point multiplication
+showed a key-dependent timing difference that 0.14.0 does not (ADVERSARIAL.md,
+item 7). The move changed no output: every test vector, including the libp521
+and BIP-327 ones, passes unchanged.
 
-The analysis crate moved to 0.14 independently, which surfaced two
-breaking changes worth recording:
+`rand` stays at 0.8 in the public API because the `secp256k1` 0.29 backend
+takes a rand 0.8 RNG. RustCrypto 0.14 takes `rand_core` 0.10 RNGs instead, so
+on the RustCrypto backends `Scalar::random` draws the scalar's bytes from the
+rand 0.8 RNG and rejects values outside $[1, n)$, masking P-521's seven spare
+bits first. `hash2curve` is a separate crate in 0.14, re-exported as
+`p384::hash2curve`; it needs a digest 0.11 hash, so `sha2`, `sha3` and `hmac`
+moved with it. `sha3` 0.11 still carries SHAKE.
+
+The analysis crate moved to 0.14 first, which surfaced two breaking changes
+worth recording:
 
 **SHAKE left the `sha3` crate.** In 0.12.0, `Shake`, `Shake128` and `Shake256`
 moved to a separate `shake` crate — RustCrypto/hashes#869, merged 2026-05-15. The
 type aliases and the `ExtendableOutput` surface are unchanged, so only the import
-path moved. `musig2` is unaffected because it stays on `sha3` 0.10, where
-SHAKE is still present.
+path moved. `musig2` is unaffected because it uses `sha3` 0.11, where SHAKE is still
+present.
 
 **`generic-array` was replaced by the `array` crate.** `elliptic_curve::
 generic_array` no longer exists. The code that needed it wanted a compressed
