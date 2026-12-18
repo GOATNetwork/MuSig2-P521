@@ -70,12 +70,11 @@ pub fn verify_batch_across_sessions<R: rand::RngCore + rand::CryptoRng>(
         }
     }
 
-    let items: Vec<(usize, usize)> = sessions
+    let items = sessions
         .iter()
         .enumerate()
-        .flat_map(|(j, s)| (0..s.partial_signatures.len()).map(move |i| (j, i)))
-        .collect();
-    let invalid = find_invalid(rng, sessions, group, &items);
+        .flat_map(|(j, s)| (0..s.partial_signatures.len()).map(move |i| (j, i)));
+    let invalid = find_invalid(rng, sessions, group, items);
     if invalid.is_empty() {
         Ok(())
     } else {

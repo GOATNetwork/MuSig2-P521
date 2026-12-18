@@ -14,7 +14,7 @@ pub(super) fn find_invalid<R: rand::RngCore + rand::CryptoRng>(
     rng: &mut R,
     sessions: &[SessionBatch<'_>],
     group: &KeyAggContext,
-    items: &[(usize, usize)],
+    items: impl IntoIterator<Item = (usize, usize)>,
 ) -> Vec<(usize, usize)> {
     find_invalid_within(rng, sessions, group, items, super::MAX_BATCH_TERMS)
 }
@@ -24,14 +24,24 @@ fn find_invalid_within<R: rand::RngCore + rand::CryptoRng>(
     rng: &mut R,
     sessions: &[SessionBatch<'_>],
     group: &KeyAggContext,
-    items: &[(usize, usize)],
+    items: impl IntoIterator<Item = (usize, usize)>,
     max_terms: usize,
 ) -> Vec<(usize, usize)> {
+    // Items are taken one chunk at a time, so the index memory is one chunk,
+    // not one entry per partial signature in the whole batch.
+    let size = chunk_items(group.effective_pubkeys.len(), max_terms);
+    let mut items = items.into_iter();
+    let mut chunk: Vec<(usize, usize)> = Vec::with_capacity(size.min(items.size_hint().0.max(1)));
     let mut invalid = Vec::new();
-    for chunk in items.chunks(chunk_items(group.effective_pubkeys.len(), max_terms)) {
+    loop {
+        chunk.clear();
+        chunk.extend(items.by_ref().take(size));
+        if chunk.is_empty() {
+            break;
+        }
         let mut found = Vec::new();
         let mut false_accept = false;
-        bisect(rng, sessions, group, chunk, false, &mut found, &mut false_accept);
+        bisect(rng, sessions, group, &chunk, false, &mut found, &mut false_accept);
         if false_accept {
             // A passing sibling check was a false accept (probability about
             // 2^-256), so the inference behind some known-to-fail set is
@@ -127,7 +137,7 @@ mod tests {
         bisect(&mut rng, &sessions, &group, &items, true, &mut invalid, &mut false_accept);
         assert!(invalid.is_empty());
         assert!(false_accept);
-        assert!(find_invalid(&mut rng, &sessions, &group, &items).is_empty());
+        assert!(find_invalid(&mut rng, &sessions, &group, items.iter().copied()).is_empty());
     }
 
     #[test]
@@ -180,14 +190,14 @@ mod tests {
         // 15 items over 5 keys: one combination needs 35 terms.
         for max_terms in [35, 34, 15, 9, 7, 1] {
             assert_eq!(
-                find_invalid_within(&mut rng, &sessions, &group, &items, max_terms),
+                find_invalid_within(&mut rng, &sessions, &group, items.iter().copied(), max_terms),
                 vec![(1, 2)],
                 "max_terms {max_terms}"
             );
         }
         let valid: Vec<(usize, usize)> = items.iter().copied().filter(|&(j, _)| j != 1).collect();
         for max_terms in [25, 9, 1] {
-            assert!(find_invalid_within(&mut rng, &sessions, &group, &valid, max_terms).is_empty());
+            assert!(find_invalid_within(&mut rng, &sessions, &group, valid.iter().copied(), max_terms).is_empty());
         }
     }
 }

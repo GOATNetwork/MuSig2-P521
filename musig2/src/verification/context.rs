@@ -175,8 +175,7 @@ impl<'a> SessionVerificationContext<'a> {
             return Err(BatchVerifyError::Empty);
         }
         let session = [SessionBatch { context: self, partial_signatures, pubkeys, pubnonces }];
-        let items: Vec<(usize, usize)> = (0..n).map(|i| (0, i)).collect();
-        let invalid = find_invalid(rng, &session, self.key_agg_ctx, &items);
+        let invalid = find_invalid(rng, &session, self.key_agg_ctx, (0..n).map(|i| (0, i)));
         if invalid.is_empty() {
             Ok(())
         } else {

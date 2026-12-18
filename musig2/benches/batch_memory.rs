@@ -3,9 +3,9 @@
 //!
 //! A combination of `k` partial signatures over `N` signers has `2k + N`
 //! terms. Batches whose combination exceeds `MAX_BATCH_TERMS` are checked in
-//! chunks, so the peak should grow with the batch only until the first chunk
-//! is full, and then stay flat (apart from the `16`-byte item index per
-//! partial signature).
+//! chunks, and the `(session, position)` items are generated one chunk at a
+//! time, so the peak should grow with the batch only until the first chunk
+//! is full, and then stay flat.
 //!
 //! Not a Criterion bench: it counts allocations with a wrapping global
 //! allocator and prints one line per batch size.
