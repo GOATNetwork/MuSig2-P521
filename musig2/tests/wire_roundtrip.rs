@@ -89,3 +89,25 @@ fn scalar_serializes_to_scalar() {
     let s = Scalar::random(&mut rand::rngs::OsRng);
     assert_eq!(s.serialize().len(), musig2::widths::SCALAR);
 }
+/// A key aggregation context, plain and tweaked, must survive encode then
+/// decode. Its encoding once hard-coded secp256k1's 32- and 33-byte widths.
+#[test]
+fn key_agg_ctx_round_trips() {
+    use musig2::KeyAggContext;
+
+    let key = |i: u8| {
+        let mut b = [0u8; musig2::widths::SCALAR];
+        b[b.len() - 1] = i;
+        Scalar::try_from(b).unwrap()
+    };
+    let pubkeys: Vec<Point> = [3u8, 5, 7].iter().map(|&i| key(i).base_point_mul()).collect();
+    let plain = KeyAggContext::new(pubkeys).unwrap();
+    let tweaked = plain.clone().with_plain_tweak(key(9)).unwrap();
+
+    for ctx in [plain, tweaked] {
+        let bytes = ctx.to_bytes();
+        assert_eq!(KeyAggContext::from_bytes(&bytes).unwrap(), ctx);
+        assert_eq!(format!("{:x}", ctx).parse::<KeyAggContext>().unwrap(), ctx);
+        assert!(KeyAggContext::from_bytes(&bytes[..bytes.len() - 1]).is_err());
+    }
+}

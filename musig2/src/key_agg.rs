@@ -627,13 +627,13 @@ impl BinaryEncoding for KeyAggContext {
     ///       be negated upon deserialization (due to use of "x-only" tweaks).
     ///     - Second lowest order bit is set if there is an accumulated tweak value
     ///       present in the serialization.
-    /// - `tweak_acc` \[optional\] (32 bytes)
+    /// - `tweak_acc` \[optional\] ([`widths::SCALAR`](crate::widths::SCALAR) bytes)
     ///     - A non-zero scalar representing the accumulated value of prior tweaks.
     ///     - Present only if `header_byte & 0b10 != 0`.
     /// - `n_pubkey` (4 bytes)
     ///     - Big-endian encoded `u32`, describing the number of pubkeys which are
     ///       to follow.
-    /// - `ordered_pubkeys` (33 * `n_pubkey` bytes)
+    /// - `ordered_pubkeys` ([`widths::POINT`](crate::widths::POINT) * `n_pubkey` bytes)
     ///     - The public keys needed to reconstruct the `KeyAggContext`, in the same
     ///       order in which they were originally presented.
     ///
@@ -648,7 +648,10 @@ impl BinaryEncoding for KeyAggContext {
         let tweak_acc_bit = u8::from(!self.tweak_acc.is_zero());
 
         let n_pubkey = self.ordered_pubkeys.len();
-        let total_len = 1 + 4 + (32 * (tweak_acc_bit as usize)) + (n_pubkey * 33);
+        let total_len = 1
+            + 4
+            + (crate::widths::SCALAR * (tweak_acc_bit as usize))
+            + (n_pubkey * crate::widths::POINT);
 
         let mut serialized = Vec::<u8>::with_capacity(total_len);
 
@@ -671,8 +674,8 @@ impl BinaryEncoding for KeyAggContext {
     /// See [`KeyAggContext::to_bytes`] for a description of the
     /// expected binary format.
     fn from_bytes(bytes: &[u8]) -> Result<Self, DecodeError<Self>> {
-        // minimum length: 1 byte header + 4 byte n_pubkey + 33 byte pubkey
-        if bytes.len() < 38 {
+        // minimum length: 1 byte header + 4 byte n_pubkey + one pubkey
+        if bytes.len() < 5 + crate::widths::POINT {
             return Err(DecodeError::bad_length(bytes.len()));
         }
 
@@ -680,12 +683,16 @@ impl BinaryEncoding for KeyAggContext {
         let parity_acc = subtle::Choice::from(header_byte & 1);
         let mut cursor: usize = 1;
 
-        // Decode 32-byte tweak_acc if present.
+        // Decode tweak_acc if present.
         let tweak_acc = if header_byte & 0b10 != 0 {
             // A zero accumulator is encoded by omitting this field, so if the
             // field is present it must be a non-zero scalar.
-            let tweak_acc = Scalar::from_slice(&bytes[cursor..cursor + 32])?;
-            cursor += 32;
+            let end = cursor + crate::widths::SCALAR;
+            if bytes.len() < end + 4 + crate::widths::POINT {
+                return Err(DecodeError::bad_length(bytes.len()));
+            }
+            let tweak_acc = Scalar::from_slice(&bytes[cursor..end])?;
+            cursor = end;
             MaybeScalar::Valid(tweak_acc)
         } else {
             MaybeScalar::Zero
@@ -696,12 +703,12 @@ impl BinaryEncoding for KeyAggContext {
         cursor += 4;
 
         // wrong number of bytes remaining for the specified number of pubkeys.
-        if bytes.len() - cursor != n_pubkey * 33 {
+        if bytes.len() - cursor != n_pubkey * crate::widths::POINT {
             return Err(DecodeError::bad_length(bytes.len()));
         }
 
         let pubkeys: Vec<Point> = bytes[cursor..]
-            .chunks_exact(33)
+            .chunks_exact(crate::widths::POINT)
             .map(Point::from_slice)
             .collect::<Result<_, _>>()?;
 
