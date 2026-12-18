@@ -501,3 +501,91 @@ mod width_tests {
         }
     }
 }
+
+/// Size of the experimental packed P-521 signature, one byte under draft 4's
+/// [`SCHNORR_SIGNATURE_SIZE`].
+#[cfg(feature = "p521")]
+pub const PACKED_SIGNATURE_SIZE: usize = 131;
+
+/// Experimental 131-byte P-521 signature encoding.
+///
+/// Proposed on Delving Bitcoin in "Exploring P-521 for Bitcoin" (sipa, post 4;
+/// layout by roasbeef, post 15, 2026-12-18) and not yet part of libp521: draft
+/// 4 still encodes a signature as `C(R) ‖ S(s)`, 132 bytes, which stays this
+/// crate's default. Both leading bytes carry one bit of data each (R's packed
+/// byte also carries Y's parity), so they merge into one:
+///
+/// ```text
+/// 132 bytes: [y000000x][65 bytes of x][0000000s][65 bytes of s]
+/// 131 bytes: [y00000sx][65 bytes of x]          [65 bytes of s]
+/// ```
+///
+/// Bit 7 is R's Y parity, bit 1 the top bit of `s`, bit 0 the top bit of R's
+/// X. Bits 2 to 6 must be zero when parsing, so every signature has exactly one
+/// encoding. Only the encoding changes: the signature and its verification
+/// are the same.
+#[cfg(feature = "p521")]
+mod packed131 {
+    use super::*;
+
+    const RESERVED: u8 = 0b0111_1100;
+
+    fn pack(draft4: &[u8; SCHNORR_SIGNATURE_SIZE]) -> [u8; PACKED_SIGNATURE_SIZE] {
+        let (r, s) = draft4.split_at(crate::widths::SCALAR);
+        let mut out = [0u8; PACKED_SIGNATURE_SIZE];
+        out[0] = r[0] | (s[0] << 1);
+        out[1..66].copy_from_slice(&r[1..]);
+        out[66..].copy_from_slice(&s[1..]);
+        out
+    }
+
+    fn unpack<T>(bytes: &[u8]) -> Result<[u8; SCHNORR_SIGNATURE_SIZE], DecodeError<T>> {
+        if bytes.len() != PACKED_SIGNATURE_SIZE {
+            return Err(DecodeError::bad_length(bytes.len()));
+        }
+        let header = bytes[0];
+        if header & RESERVED != 0 {
+            return Err(DecodeError::new(
+                crate::errors::DecodeFailureReason::Custom(
+                    "packed P-521 signature has reserved header bits set".to_string(),
+                ),
+            ));
+        }
+        let w = crate::widths::SCALAR;
+        let mut out = [0u8; SCHNORR_SIGNATURE_SIZE];
+        out[0] = header & 0x81;
+        out[1..w].copy_from_slice(&bytes[1..66]);
+        out[w] = (header >> 1) & 0x01;
+        out[w + 1..].copy_from_slice(&bytes[66..]);
+        Ok(out)
+    }
+
+    impl CompactSignature {
+        /// Encodes the signature in the experimental 131-byte form. See
+        /// [`PACKED_SIGNATURE_SIZE`].
+        pub fn to_packed131(&self) -> [u8; PACKED_SIGNATURE_SIZE] {
+            pack(&self.to_bytes())
+        }
+
+        /// Decodes the experimental 131-byte form, rejecting set reserved
+        /// bits, a scalar out of range, and the wrong length.
+        pub fn from_packed131(bytes: &[u8]) -> Result<Self, DecodeError<Self>> {
+            CompactSignature::from_bytes(&unpack::<Self>(bytes)?)
+        }
+    }
+
+    impl LiftedSignature {
+        /// Encodes the signature in the experimental 131-byte form. See
+        /// [`PACKED_SIGNATURE_SIZE`].
+        pub fn to_packed131(&self) -> [u8; PACKED_SIGNATURE_SIZE] {
+            pack(&self.to_bytes())
+        }
+
+        /// Decodes the experimental 131-byte form, rejecting set reserved
+        /// bits, a nonce point off the curve, a scalar out of range, and the
+        /// wrong length.
+        pub fn from_packed131(bytes: &[u8]) -> Result<Self, DecodeError<Self>> {
+            LiftedSignature::from_bytes(&unpack::<Self>(bytes)?)
+        }
+    }
+}
