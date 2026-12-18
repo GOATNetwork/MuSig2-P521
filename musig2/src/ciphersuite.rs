@@ -202,3 +202,7 @@ mod suite {
         p521::Scalar::from_repr(repr).unwrap()
     }
 }
+
+#[cfg(all(test, feature = "p521", feature = "rand"))]
+#[path = "ct_tests.rs"]
+mod ct_tests;
