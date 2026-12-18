@@ -121,7 +121,7 @@ mod signing_tests {
         let from_seckey: PartialSignature = sign_partial(
             &key_agg_ctx,
             seckeys[0],
-            secnonces[0].clone(),
+            secnonces[0].duplicate(),
             &aggnonce,
             message,
         )
@@ -129,7 +129,7 @@ mod signing_tests {
         let from_keypair: PartialSignature = sign_partial(
             &key_agg_ctx,
             keypairs[0],
-            secnonces[0].clone(),
+            secnonces[0].duplicate(),
             &aggnonce,
             message,
         )

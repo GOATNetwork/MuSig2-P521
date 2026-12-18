@@ -191,9 +191,9 @@ fn every_signer_verifies_their_own_partial() {
         let aggnonce = AggNonce::sum(pubnonces.iter());
         let message = b"per-signer verification";
 
-        for i in 0..n {
+        for (i, secnonce) in secnonces.into_iter().enumerate() {
             let psig: PartialSignature =
-                sign_partial(&keyagg, seckeys[i], secnonces[i].clone(), &aggnonce, message)
+                sign_partial(&keyagg, seckeys[i], secnonce, &aggnonce, message)
                     .unwrap_or_else(|e| panic!("{n}-party signer {i}: {e}"));
             verify_partial(
                 &keyagg,
