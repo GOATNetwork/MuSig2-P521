@@ -44,17 +44,29 @@ fn usage() {
     println!("");
     println!("-- Formats --");
     println!("");
-    println!("Points are represented in 65-byte compressed hex format. Example:");
+    let point_example = format!("{:x}", Point::generator());
+    let scalar_example = format!(
+        "{:0>width$}",
+        "e8c23ee3c98e040adea5dc92c5c381d6be93615f289ec2d505909657368a0c8f",
+        width = 2 * backend::SCALAR_BYTES
+    );
+    println!(
+        "Points are represented in {}-byte compressed hex format. Example:",
+        backend::COMPRESSED_POINT_BYTES
+    );
     println!("");
-    println!("  02eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee");
+    println!("  {}", point_example);
     println!("");
-    println!("Scalars are represented in 32-byte hex format. Example:");
+    println!(
+        "Scalars are represented in {}-byte hex format. Example:",
+        backend::SCALAR_BYTES
+    );
     println!("");
-    println!("  e8c23ee3c98e040adea5dc92c5c381d6be93615f289ec2d505909657368a0c8f");
+    println!("  {}", scalar_example);
     println!("");
     println!("Prepending a minus sign '-' in front of a point or scalar will negate it. Example:");
     println!("");
-    println!("  -02eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee");
+    println!("  -{}", point_example);
     println!("");
     println!("-- Special values --");
     println!("");
