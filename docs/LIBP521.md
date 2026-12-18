@@ -58,6 +58,17 @@ The crate's API keeps its BIP-327 tag names; on P-521 they map to libp521's
 `Q` is the tweaked aggregate key, and `L` the roster digest. `FirstRound::new`
 uses `with_key_agg_ctx`. A `NonceSeed` is 32 bytes on P-521.
 
+### Experimental: 131-byte signatures
+
+`CompactSignature::to_packed131` / `from_packed131` (and the same on
+`LiftedSignature`) encode a signature in 131 bytes, as proposed in the
+[Delving thread](https://delvingbitcoin.org/t/exploring-p-521-for-bitcoin-bip-32-schnorr-and-musig2/3723/15):
+the leading bytes of `C(R)` and `S(s)` merge into one, `y00000sx`, where bit 7
+is R's Y parity, bit 1 the top bit of `s` and bit 0 the top bit of R's X. The
+five bits between must be zero, so the encoding is canonical. It is not in
+libp521 draft 4, which keeps 132 bytes; the default encoding here is draft 4's.
+The signature and its verification do not change.
+
 ## Conformance
 
 [`musig2/tests/libp521_vectors.rs`](../musig2/tests/libp521_vectors.rs)

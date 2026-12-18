@@ -260,3 +260,61 @@ fn first_round_without_seckey_is_rejected() {
     );
     assert!(matches!(result, Err(musig2::errors::RoundSetupError::MissingSecretKey)));
 }
+
+/// The experimental 131-byte encoding (Delving, sipa post 4, roasbeef post
+/// 15) carries the same signature: draft 4's bytes with the two header bytes
+/// merged as `y00000sx`.
+#[test]
+fn packed131_round_trips_and_verifies() {
+    use musig2::{LiftedSignature, PACKED_SIGNATURE_SIZE};
+
+    let d = scalar(3);
+    let pk = d.base_point_mul();
+    let sig: CompactSignature = sign_solo(d, b"libp521", int32(4));
+    let draft4 = get(SCHNORR, "signature");
+    let packed = sig.to_packed131();
+    assert_eq!(packed.len(), PACKED_SIGNATURE_SIZE);
+    assert_eq!(packed[0], draft4[0] | (draft4[66] << 1));
+    assert_eq!(&packed[1..66], &draft4[1..66]);
+    assert_eq!(&packed[66..], &draft4[67..]);
+
+    let back = CompactSignature::from_packed131(&packed).unwrap();
+    assert_eq!(back, sig);
+    verify_single(pk, back, b"libp521").unwrap();
+
+    // Every header combination of R's parity, R's top bit and s's top bit.
+    let mut seen = std::collections::HashSet::new();
+    for i in 0u32..400 {
+        let sig: LiftedSignature = sign_solo(d, i.to_be_bytes(), int32(4));
+        let packed = sig.to_packed131();
+        seen.insert(packed[0]);
+        assert_eq!(LiftedSignature::from_packed131(&packed).unwrap(), sig);
+        verify_single(pk, LiftedSignature::from_packed131(&packed).unwrap(), i.to_be_bytes()).unwrap();
+    }
+    assert!(seen.iter().all(|h| h & 0x7C == 0));
+    assert!(seen.len() >= 4, "headers seen: {seen:?}");
+}
+
+#[test]
+fn packed131_rejects_non_canonical_input() {
+    use musig2::LiftedSignature;
+
+    let sig: CompactSignature = sign_solo(scalar(3), b"libp521", int32(4));
+    let packed = sig.to_packed131();
+
+    for bit in 2..7 {
+        let mut bad = packed;
+        bad[0] |= 1 << bit;
+        assert!(CompactSignature::from_packed131(&bad).is_err(), "reserved bit {bit}");
+        assert!(LiftedSignature::from_packed131(&bad).is_err(), "reserved bit {bit}");
+    }
+    assert!(CompactSignature::from_packed131(&packed[..130]).is_err());
+    assert!(CompactSignature::from_packed131(&[packed.as_slice(), &[0]].concat()).is_err());
+    assert!(CompactSignature::from_packed131(&sig.to_bytes()).is_err());
+
+    // s with all 521 bits set is above the group order.
+    let mut big_s = packed;
+    big_s[0] |= 0b10;
+    big_s[66..].fill(0xFF);
+    assert!(CompactSignature::from_packed131(&big_s).is_err());
+}
