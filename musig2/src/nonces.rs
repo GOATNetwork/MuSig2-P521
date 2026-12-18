@@ -907,7 +907,8 @@ impl AggNonce {
                 (MaybePoint::Valid(_), MaybePoint::Valid(_)) => {}
                 _ => return None,
             }
-            match self.R1 + (nonce_coeff * self.R2) {
+            // The aggregated nonce and its coefficient are public.
+            match MaybePoint::lincomb_vartime([(self.R1, MaybeScalar::one()), (self.R2, nonce_coeff)]) {
                 MaybePoint::Valid(p) => Some(p),
                 MaybePoint::Infinity => None,
             }

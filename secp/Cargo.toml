@@ -43,19 +43,20 @@ default-features = false
 version = "0.14"
 optional = true
 default-features = false
-features = ["arithmetic", "ecdsa"]
+features = ["arithmetic", "ecdsa", "precomputed-tables", "std"]
 
 [dependencies.p384]
 version = "0.14"
 optional = true
 default-features = false
-features = ["arithmetic"]
+features = ["arithmetic", "precomputed-tables", "std"]
 
 [dependencies.k256]
 version = "0.14"
 features = [
     "std",
     "arithmetic",
+    "precomputed-tables",
 ]
 optional = true
 default-features = false

@@ -1,7 +1,7 @@
 use crate::errors::{SigningError, VerifyError};
 use crate::{AggNonce, KeyAggContext, Keypair, PubNonce, SecNonce};
 
-use secp::{MaybePoint, MaybeScalar, Point, Scalar, G};
+use secp::{MaybePoint, MaybeScalar, Point, Scalar};
 
 
 /// The size of a serialized partial signature in bytes.
@@ -181,21 +181,24 @@ pub fn verify_partial_adaptor(
         .ok_or(VerifyError::BadSignature)?;
     let adapted_nonce = final_nonce + adaptor_point.into();
 
-    let mut effective_nonce = individual_pubnonce.R1 + b * individual_pubnonce.R2;
-
-    // Don't need constant time ops here as adapted_nonce is public.
-    if bool::from(crate::curve::parity_maybe(adapted_nonce)) {
-        effective_nonce = -effective_nonce;
-    }
-
     let nonce_x_bytes = crate::curve::encode(adapted_nonce);
     let e: MaybeScalar = compute_challenge_hash_tweak(&nonce_x_bytes, &aggregated_pubkey, &message);
 
-    // s * G == R + (g * gacc * e * a * P)
+    // s * G == ±(R1 + b * R2) + ±(g * gacc * e * a * P)
+    //
+    // Every input is public, so this uses variable-time arithmetic: s * G
+    // from the generator table, and the right side as one linear
+    // combination. Negate the points rather than the scalars, so that a short
+    // challenge stays short.
+    let nonce_parity = crate::curve::parity_maybe(adapted_nonce);
     let challenge_parity = crate::curve::parity(&aggregated_pubkey) ^ key_agg_ctx.parity_acc;
-    let challenge_point = (e * effective_pubkey).negate_if(challenge_parity);
+    let rhs = MaybePoint::lincomb_vartime([
+        (MaybePoint::from(individual_pubnonce.R1).negate_if(nonce_parity), MaybeScalar::one()),
+        (MaybePoint::from(individual_pubnonce.R2).negate_if(nonce_parity), b),
+        (effective_pubkey.negate_if(challenge_parity), e),
+    ]);
 
-    if partial_signature * G != effective_nonce + challenge_point {
+    if partial_signature.base_point_mul_vartime() != rhs {
         return Err(VerifyError::BadSignature);
     }
 
@@ -239,6 +242,7 @@ pub fn verify_partial(
 #[cfg(all(test, not(feature = "p384"), not(feature = "p521")))]
 mod tests {
     use super::*;
+    use secp::G;
     use crate::errors::DecodeError;
     use crate::testhex;
 

@@ -43,6 +43,7 @@ pub mod errors;
 mod points;
 mod scalars;
 mod serde;
+pub mod vartime;
 
 pub use points::*;
 pub use scalars::*;
