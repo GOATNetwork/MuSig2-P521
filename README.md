@@ -1,21 +1,19 @@
 # PQMuSig2
 
-MuSig2 (BIP-327) Schnorr multisignatures on secp256k1, P-384 and P-521. A fork
+MuSig2 Schnorr multisignatures on secp256k1, P-384 and P-521. A fork
 of [musig2](https://github.com/conduition/musig2) 0.1.1 and
 [secp](https://github.com/conduition/secp) 0.3.0 with the curve chosen at build
 time.
 
 - **secp256k1** is byte-identical to BIP-327.
-- **P-384 and P-521** each run a named ciphersuite, `PQMuSig2-P384-SHA384-v0`
-  and `PQMuSig2-P521-SHAKE256-v0`. SHA-256's 32 bytes cannot reach every
-  scalar of a 384- or 521-bit order, so a wider curve needs a wider hash, and
-  that makes it a different scheme. The suites use RFC 9380 hashes; an
-  independent Python implementation generates their test vectors
-  ([`docs/CIPHERSUITES.md`](docs/CIPHERSUITES.md)).
-
-On P-521 the crate also implements the libp521 draft 4 scheme, the one
-proposed for Waystone's P-521 key type, in `musig2::libp521`, checked byte for
-byte against libp521's vectors ([`docs/LIBP521.md`](docs/LIBP521.md)).
+- **P-521** runs libp521 draft 4, the scheme proposed for Waystone's P-521
+  key type: packed 66-byte points with no x-only keys, SHAKE256 hashes, and
+  its own key aggregation and nonce generation. It reproduces libp521's
+  vectors byte for byte ([`docs/LIBP521.md`](docs/LIBP521.md)).
+- **P-384** runs the BIP-327-shaped suite `PQMuSig2-P384-SHA384-v0`.
+  SHA-256's 32 bytes cannot reach every scalar of a 384-bit order, so it uses
+  RFC 9380 hashes; an independent Python implementation generates its test
+  vectors ([`docs/CIPHERSUITES.md`](docs/CIPHERSUITES.md)).
 
 None of these curves resists a quantum computer. The repo measures what moving
 BitVM2's MuSig2 off secp256k1 onto a wider curve costs.
@@ -30,17 +28,17 @@ BitVM2's MuSig2 off secp256k1 onto a wider curve costs.
 
 | | secp256k1 | P-384 | P-521 |
 |---|---:|---:|---:|
-| Public key (x-only) | 32 B | 48 B | 66 B |
+| Public key | 32 B (x-only) | 48 B (x-only) | 66 B (packed) |
 | Signature | 64 B | 96 B | 132 B |
-| Public nonce, per signer | 66 B | 98 B | 134 B |
+| Public nonce, per signer | 66 B | 98 B | 132 B |
 | Partial signature, per signer | 32 B | 48 B | 66 B |
 
 | Median time | secp256k1 (libsecp256k1) | secp256k1 (k256) | P-384 | P-521 |
 |---|---:|---:|---:|---:|
-| Sign, one signer | 37 µs | 75 µs | 848 µs | 965 µs |
-| Verify | 84 µs | 170 µs | 2.01 ms | 2.05 ms |
-| Key aggregation, 4 keys | 133 µs | 304 µs | 3.64 ms | 3.90 ms |
-| 2-of-2 session, end to end | 0.87 ms | 2.28 ms | 23.9 ms | 23.2 ms |
+| Sign, one signer | 37 µs | 75 µs | 848 µs | 881 µs |
+| Verify | 84 µs | 170 µs | 2.01 ms | 1.97 ms |
+| Key aggregation, 4 keys | 133 µs | 304 µs | 3.64 ms | 4.40 ms |
+| 2-of-2 session, end to end | 0.87 ms | 2.28 ms | 23.9 ms | 22.7 ms |
 
 P-384 and P-521 run 10–13× slower than k256, the like-for-like baseline: all
 three are RustCrypto curves. Against libsecp256k1 they are 23–29× slower. The
@@ -61,7 +59,6 @@ for f in k256 p384 p521; do cargo test --no-default-features --features $f,rand 
 python3 -I reference/suites.py --check                        # regenerate the suite vectors
 cargo bench --features rand                                   # secp256k1 (libsecp256k1)
 cargo bench --no-default-features --features p521,rand        # or k256, p384
-cargo bench --no-default-features --features p521,rand --bench libp521
 ```
 
 ## Docs
@@ -70,7 +67,7 @@ cargo bench --no-default-features --features p521,rand --bench libp521
 |---|---|
 | [`ADVERSARIAL.md`](ADVERSARIAL.md) | Every defect, fixed and open |
 | [`docs/CIPHERSUITES.md`](docs/CIPHERSUITES.md) | The P-384 and P-521 suites and their test vectors |
-| [`docs/LIBP521.md`](docs/LIBP521.md) | The libp521 draft 4 scheme: differences, conformance, performance |
+| [`docs/LIBP521.md`](docs/LIBP521.md) | P-521's libp521 draft 4 scheme: differences from BIP-327, conformance, departures |
 | [`docs/FOUR-CURVES.md`](docs/FOUR-CURVES.md) | Test results, including sessions of 3 to 21 parties |
 | [`docs/WIDTH-ANALYSIS.md`](docs/WIDTH-ANALYSIS.md) | Why a wider curve is a different scheme |
 | [`docs/PROVENANCE.md`](docs/PROVENANCE.md) | What changed from upstream |

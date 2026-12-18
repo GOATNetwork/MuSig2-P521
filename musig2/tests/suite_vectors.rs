@@ -1,4 +1,6 @@
-#![cfg(any(feature = "p384", feature = "p521"))]
+//! The P-384 suite's vectors. P-521 runs libp521 draft 4 instead; see
+//! tests/libp521_vectors.rs.
+#![cfg(feature = "p384")]
 
 use musig2::ciphersuite::{dst, TaggedHash, ID};
 use musig2::hash::tags;
@@ -10,10 +12,7 @@ use musig2::{
 };
 use serde_json::Value;
 
-#[cfg(feature = "p384")]
 const VECTORS: &[u8] = include_bytes!("../src/test_vectors/suite_p384_vectors.json");
-#[cfg(feature = "p521")]
-const VECTORS: &[u8] = include_bytes!("../src/test_vectors/suite_p521_vectors.json");
 
 const TAGS: [&[u8]; 8] = [
     tags::KEYAGG_LIST,

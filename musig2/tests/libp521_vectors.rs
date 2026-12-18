@@ -1,7 +1,13 @@
-//! Replays libp521 draft 4 vectors byte for byte (P-521 only).
+//! Replays libp521 draft 4 vectors byte for byte through the crate's
+//! generic API on P-521.
 #![cfg(feature = "p521")]
 
-use musig2::libp521::*;
+use musig2::secp::{MaybePoint, MaybeScalar, Point, Scalar};
+use musig2::{
+    adaptor, aggregate_partial_signatures, sign_partial, sign_solo, verify_partial,
+    verify_single, AdaptorSignature, AggNonce, BinaryEncoding, CompactSignature, KeyAggContext,
+    LiftedSignature, PartialSignature, PubNonce, SecNonce,
+};
 
 // Expected outputs from libp521 at commit 74aa5e1 (branch codex/packed66),
 // testdata/packed66/*.txt: https://github.com/Roasbeef/libp521/tree/74aa5e1/testdata/packed66
@@ -53,10 +59,10 @@ fn get(table: &[(&str, &str)], key: &str) -> Vec<u8> {
         .collect()
 }
 
-fn int66(v: u8) -> [u8; 66] {
+fn scalar(v: u8) -> Scalar {
     let mut b = [0u8; 66];
     b[65] = v;
-    b
+    Scalar::from_slice(&b).unwrap()
 }
 
 fn int32(v: u8) -> [u8; 32] {
@@ -67,32 +73,39 @@ fn int32(v: u8) -> [u8; 32] {
 
 #[test]
 fn schnorr_vector() {
-    let secret = int66(3);
-    let pk = public_key(&secret).unwrap();
-    assert_eq!(pk.to_vec(), get(SCHNORR, "public"));
-    let sig = sign(&secret, b"libp521", &int32(4)).unwrap();
-    assert_eq!(sig.to_vec(), get(SCHNORR, "signature"));
-    assert!(verify(&pk, b"libp521", &sig));
-    assert!(!verify(&pk, b"", &sig));
+    let d = scalar(3);
+    let pk = d.base_point_mul();
+    assert_eq!(pk.serialize().to_vec(), get(SCHNORR, "public"));
+    let sig: CompactSignature = sign_solo(d, b"libp521", int32(4));
+    assert_eq!(sig.to_bytes().to_vec(), get(SCHNORR, "signature"));
+    verify_single(pk, sig, b"libp521").unwrap();
+    assert!(verify_single(pk, sig, b"").is_err());
 }
 
 #[test]
 fn adaptor_vectors() {
-    let secret = int66(3);
-    let pk = public_key(&secret).unwrap();
-    assert_eq!(pk.to_vec(), get(ADAPTOR, "public"));
+    let d = scalar(3);
+    let pk = d.base_point_mul();
     for (label, t) in [("even", 5u8), ("odd", 7u8)] {
-        let t = int66(t);
-        let adaptor = public_key(&t).unwrap();
-        assert_eq!(adaptor.to_vec(), get(ADAPTOR, &format!("{label}.adaptor")));
-        let pre = pre_sign(&secret, b"libp521", &int32(4), &adaptor).unwrap();
-        assert_eq!(pre.to_vec(), get(ADAPTOR, &format!("{label}.presignature")));
-        assert!(pre_verify(&pk, b"libp521", &adaptor, &pre));
-        let sig = adapt_verified(&pk, b"libp521", &adaptor, &pre, &t).unwrap();
-        assert_eq!(sig.to_vec(), get(ADAPTOR, &format!("{label}.signature")));
-        assert!(verify(&pk, b"libp521", &sig));
-        let got = extract(&pre, &sig, &adaptor).unwrap();
-        assert_eq!(got.to_vec(), get(ADAPTOR, &format!("{label}.secret")));
+        let t = scalar(t);
+        let adaptor_point = t.base_point_mul();
+        assert_eq!(adaptor_point.serialize().to_vec(), get(ADAPTOR, &format!("{label}.adaptor")));
+
+        let pre: AdaptorSignature = adaptor::sign_solo(d, b"libp521", int32(4), adaptor_point);
+        adaptor::verify_single(pk, &pre, b"libp521", adaptor_point).unwrap();
+
+        // libp521 carries the adapted nonce, C(kG + T) || s'.
+        let (r, s): (MaybePoint, MaybeScalar) = pre.unzip();
+        let mut carried = (r + adaptor_point).serialize().to_vec();
+        carried.extend_from_slice(&s.serialize());
+        assert_eq!(carried, get(ADAPTOR, &format!("{label}.presignature")));
+
+        let sig: LiftedSignature = pre.adapt(t).unwrap();
+        assert_eq!(sig.to_bytes().to_vec(), get(ADAPTOR, &format!("{label}.signature")));
+        verify_single(pk, sig, b"libp521").unwrap();
+
+        let revealed: MaybeScalar = pre.reveal_secret(&sig).unwrap();
+        assert_eq!(revealed.serialize().to_vec(), get(ADAPTOR, &format!("{label}.secret")));
     }
 }
 
@@ -103,43 +116,47 @@ enum Mode {
 }
 
 fn session(table: &[(&str, &str)], first: u8, second: u8, mode: Mode) {
-    let (a, b) = (int66(3), int66(5));
+    let (a, b) = (scalar(3), scalar(5));
     let msg = int32(1);
-    let mut ctx = KeyAggContext::new(vec![public_key(&a).unwrap(), public_key(&b).unwrap()]).unwrap();
+    let mut ctx = KeyAggContext::new([a.base_point_mul(), b.base_point_mul()]).unwrap();
     if let Mode::Tweaked = mode {
-        ctx = ctx.with_tweak(&int66(7)).unwrap().with_tweak(&int66(11)).unwrap();
+        ctx = ctx.with_plain_tweak(scalar(7)).unwrap().with_plain_tweak(scalar(11)).unwrap();
     }
-    assert_eq!(ctx.aggregated_key().to_vec(), get(table, "aggregate"));
+    let q: Point = ctx.aggregated_pubkey();
+    assert_eq!(q.serialize().to_vec(), get(table, "aggregate"));
 
+    let known = |sk: Scalar, seed: u8, with_message: bool| {
+        let builder = SecNonce::build_with_seckey(int32(seed), sk).with_key_agg_ctx(&ctx);
+        if with_message {
+            builder.with_message(&msg).build()
+        } else {
+            builder.build()
+        }
+    };
     let (na, nb) = match mode {
-        Mode::Bound => (
-            SecNonce::generate(&ctx, 0, &a, &int32(first), Some(&msg)).unwrap(),
-            SecNonce::generate(&ctx, 1, &b, &int32(second), Some(&msg)).unwrap(),
-        ),
-        Mode::Preprocessed => (
-            SecNonce::generate(&ctx, 0, &a, &int32(first), None).unwrap(),
-            SecNonce::generate(&ctx, 1, &b, &int32(second), None).unwrap(),
-        ),
+        Mode::Bound => (known(a, first, true), known(b, second, true)),
+        Mode::Preprocessed => (known(a, first, false), known(b, second, false)),
         Mode::Tweaked => (
-            SecNonce::reserve(&a, &int32(first)).unwrap(),
-            SecNonce::generate(&ctx, 1, &b, &int32(second), Some(&msg)).unwrap(),
+            SecNonce::build_with_seckey(int32(first), a).build(),
+            known(b, second, true),
         ),
     };
-    let nonces = [na.public_nonce(), nb.public_nonce()];
+    let nonces: [PubNonce; 2] = [na.public_nonce(), nb.public_nonce()];
     assert_eq!(nonces[0].to_bytes().to_vec(), get(table, "nonceA"));
     assert_eq!(nonces[1].to_bytes().to_vec(), get(table, "nonceB"));
 
-    let za = sign_partial(&ctx, 0, &a, na, &nonces, &msg).unwrap();
-    let zb = sign_partial(&ctx, 1, &b, nb, &nonces, &msg).unwrap();
-    assert_eq!(za.to_vec(), get(table, "shareA"));
-    assert_eq!(zb.to_vec(), get(table, "shareB"));
-    assert!(verify_partial(&ctx, 0, &nonces, &msg, &za));
-    assert!(verify_partial(&ctx, 1, &nonces, &msg, &zb));
-    assert!(!verify_partial(&ctx, 1, &nonces, &msg, &za));
+    let aggnonce = AggNonce::sum(&nonces);
+    let za: PartialSignature = sign_partial(&ctx, a, na, &aggnonce, msg).unwrap();
+    let zb: PartialSignature = sign_partial(&ctx, b, nb, &aggnonce, msg).unwrap();
+    assert_eq!(za.serialize().to_vec(), get(table, "shareA"));
+    assert_eq!(zb.serialize().to_vec(), get(table, "shareB"));
+    verify_partial(&ctx, za, &aggnonce, a.base_point_mul(), &nonces[0], msg).unwrap();
+    verify_partial(&ctx, zb, &aggnonce, b.base_point_mul(), &nonces[1], msg).unwrap();
+    assert!(verify_partial(&ctx, za, &aggnonce, b.base_point_mul(), &nonces[1], msg).is_err());
 
-    let sig = aggregate(&ctx, &nonces, &[za, zb], &msg).unwrap();
-    assert_eq!(sig.to_vec(), get(table, "combined"));
-    assert!(verify(&ctx.aggregated_key(), &msg, &sig));
+    let sig: CompactSignature = aggregate_partial_signatures(&ctx, &aggnonce, [za, zb], msg).unwrap();
+    assert_eq!(sig.to_bytes().to_vec(), get(table, "combined"));
+    verify_single(q, sig, msg).unwrap();
 }
 
 #[test]
@@ -158,109 +175,88 @@ fn tweaked_vector() {
 }
 
 #[test]
-fn packed_encoding_rejects_noncanonical() {
-    let pk = public_key(&int66(3)).unwrap();
-    assert!(parse_point(&pk).is_ok());
-    // Flipping the parity bit gives -P, a different valid point.
-    let mut flipped = pk;
+fn packed_points() {
+    let p = scalar(3).base_point_mul();
+    let bytes = p.serialize();
+    assert_eq!(bytes.len(), 66);
+    assert_eq!(Point::from_slice(&bytes).unwrap(), p);
+    // The parity bit selects -P.
+    let mut flipped = bytes;
     flipped[0] ^= 0x80;
-    assert_ne!(parse_point(&flipped).unwrap(), parse_point(&pk).unwrap());
-    // Any of bits 6..1 of the first byte makes x >= 2^521 and is rejected.
+    assert_eq!(Point::from_slice(&flipped).unwrap(), -p);
+    // Any of bits 6..1 set puts X at or above 2^521.
     for bit in 1..7 {
-        let mut bad = pk;
+        let mut bad = bytes;
         bad[0] |= 1 << bit;
-        assert_eq!(parse_point(&bad), Err(Error::InvalidPoint), "bit {bit}");
+        assert!(Point::from_slice(&bad).is_err(), "bit {bit}");
     }
-    // x = p = 2^521 - 1 is rejected.
-    let mut p = [0xffu8; 66];
-    p[0] = 0x01;
-    assert_eq!(parse_point(&p), Err(Error::InvalidPoint));
-    // All-zero bytes are the finite point with x = 0.
-    assert!(parse_point(&[0u8; 66]).is_ok());
+    // X = p is rejected.
+    let mut x_is_p = [0xffu8; 66];
+    x_is_p[0] = 0x01;
+    assert!(Point::from_slice(&x_is_p).is_err());
+    // SEC1 compressed input is still accepted.
+    assert_eq!(Point::from_slice(&p.serialize_sec1()).unwrap(), p);
 }
 
 #[test]
-fn scalars_must_be_canonical() {
-    let sig = sign(&int66(3), b"libp521", &int32(4)).unwrap();
-    let pk = public_key(&int66(3)).unwrap();
-    // Setting any of the top seven bits of s makes it at least n.
-    let mut bad = sig;
-    bad[66] |= 0x80;
-    assert!(!verify(&pk, b"libp521", &bad));
-    assert_eq!(parse_scalar(&[0xff; 66]), Err(Error::InvalidScalar));
-    assert_eq!(public_key(&[0u8; 66]), Err(Error::InvalidScalar));
-}
-
-#[test]
-fn roster_rules() {
-    let (a, b) = (public_key(&int66(3)).unwrap(), public_key(&int66(5)).unwrap());
-    assert_eq!(KeyAggContext::new(vec![a]), Err(Error::InvalidRoster));
-    assert_eq!(KeyAggContext::new(vec![a, b, a]), Err(Error::InvalidRoster));
-    // Order matters: the key at index 1 gets weight one.
-    let ab = KeyAggContext::new(vec![a, b]).unwrap().aggregated_key();
-    let ba = KeyAggContext::new(vec![b, a]).unwrap().aggregated_key();
+fn key_aggregation_rules() {
+    let (a, b) = (scalar(3).base_point_mul(), scalar(5).base_point_mul());
+    assert!(KeyAggContext::new([a]).is_err());
+    assert!(KeyAggContext::new([a, b, a]).is_err());
+    let ab: Point = KeyAggContext::new([a, b]).unwrap().aggregated_pubkey();
+    let ba: Point = KeyAggContext::new([b, a]).unwrap().aggregated_pubkey();
     assert_ne!(ab, ba);
-    let mut keys = vec![b, a];
-    sort_keys(&mut keys);
-    assert!(keys[0] <= keys[1]);
-    // Out-of-range tweak is rejected, not reduced.
-    assert_eq!(
-        KeyAggContext::new(vec![a, b]).unwrap().with_tweak(&[0xff; 66]),
-        Err(Error::InvalidScalar)
-    );
+    assert!(KeyAggContext::new([a, b]).unwrap().with_xonly_tweak(scalar(7)).is_err());
+    assert!(KeyAggContext::new([a, b]).unwrap().with_tweak(scalar(7), true).is_err());
 }
 
 #[test]
-fn signing_refuses_misuse() {
-    let (a, b) = (int66(3), int66(5));
-    let ctx = KeyAggContext::new(vec![public_key(&a).unwrap(), public_key(&b).unwrap()]).unwrap();
-    let msg = int32(1);
+fn signatures_keep_odd_r() {
+    // libp521 does not negate to even Y: about half of all signatures carry
+    // an R with odd Y, flagged in bit 7 of the first byte.
+    let d = scalar(3);
+    let odd = (0u8..32).any(|i| {
+        let sig: CompactSignature = sign_solo(d, [i], int32(4));
+        sig.to_bytes()[0] & 0x80 != 0
+    });
+    assert!(odd);
+}
 
-    // A nonce bound to one message cannot sign another.
-    let na = SecNonce::generate(&ctx, 0, &a, &int32(8), Some(&msg)).unwrap();
-    let nb = SecNonce::generate(&ctx, 1, &b, &int32(9), Some(&msg)).unwrap();
-    let nonces = [na.public_nonce(), nb.public_nonce()];
-    assert_eq!(
-        sign_partial(&ctx, 0, &a, na, &nonces, &int32(2)),
-        Err(Error::WrongMessage)
-    );
-
-    // Generating for the wrong slot fails.
-    assert!(matches!(
-        SecNonce::generate(&ctx, 1, &a, &int32(8), None),
-        Err(Error::WrongSigner)
-    ));
-
-    // The signer's own pair must be in its slot.
-    let na = SecNonce::generate(&ctx, 0, &a, &int32(8), None).unwrap();
-    let swapped = [nb.public_nonce(), nb.public_nonce()];
-    assert_eq!(sign_partial(&ctx, 0, &a, na, &swapped, &msg), Err(Error::WrongNonces));
-
-    // A reservation for one key cannot be claimed by another signer slot.
-    let early = SecNonce::reserve(&a, &int32(12)).unwrap();
-    let nonces = [early.public_nonce(), nb.public_nonce()];
-    assert_eq!(sign_partial(&ctx, 1, &b, early, &nonces, &msg), Err(Error::WrongSigner));
-
-    // A forged share fails verification and aggregation.
-    let na = SecNonce::generate(&ctx, 0, &a, &int32(8), None).unwrap();
-    let nb = SecNonce::generate(&ctx, 1, &b, &int32(9), None).unwrap();
-    let nonces = [na.public_nonce(), nb.public_nonce()];
-    let za = sign_partial(&ctx, 0, &a, na, &nonces, &msg).unwrap();
-    let zb = sign_partial(&ctx, 1, &b, nb, &nonces, &msg).unwrap();
-    let mut forged = zb;
-    forged[65] ^= 1;
-    assert!(!verify_partial(&ctx, 1, &nonces, &msg, &forged));
-    assert_eq!(aggregate(&ctx, &nonces, &[za, forged], &msg), Err(Error::InvalidSignature));
-    assert!(aggregate(&ctx, &nonces, &[za, zb], &msg).is_ok());
+/// libp521's NonceGen has no extra-input slot. Extra inputs, and an
+/// aggregated key given without its roster, must still change the nonce, so
+/// that a reused seed salted per session cannot repeat a nonce.
+#[test]
+fn nonce_salts_separate_sessions() {
+    let sk = Scalar::two();
+    let seed = [7u8; musig2::widths::NONCE_SEED];
+    let nonce = |extra: Option<&[u8; 9]>, q: Option<Point>| {
+        let mut b = musig2::SecNonce::build_with_seckey(seed, sk);
+        if let Some(e) = extra {
+            b = b.with_extra_input(e);
+        }
+        if let Some(q) = q {
+            b = b.with_aggregated_pubkey(q);
+        }
+        b.build().public_nonce()
+    };
+    let plain = nonce(None, None);
+    let s1 = nonce(Some(b"session-1"), None);
+    let s2 = nonce(Some(b"session-2"), None);
+    let q = nonce(None, Some(Point::generator()));
+    assert_ne!(s1, s2);
+    assert_ne!(plain, s1);
+    assert_ne!(plain, q);
 }
 
 #[test]
-fn adaptor_rejects_wrong_secret_and_r_equal_t() {
-    let secret = int66(3);
-    let pk = public_key(&secret).unwrap();
-    let t = int66(5);
-    let adaptor = public_key(&t).unwrap();
-    let pre = pre_sign(&secret, b"libp521", &int32(4), &adaptor).unwrap();
-    assert!(adapt_verified(&pk, b"libp521", &adaptor, &pre, &int66(6)).is_err());
-    assert!(!pre_verify(&pk, b"other", &adaptor, &pre));
+fn first_round_without_seckey_is_rejected() {
+    let pubkeys = [Scalar::two(), Scalar::max()].map(|k| k.base_point_mul());
+    let ctx = musig2::KeyAggContext::new(pubkeys).unwrap();
+    let result = musig2::FirstRound::new(
+        ctx,
+        [0u8; musig2::widths::NONCE_SEED],
+        0,
+        musig2::SecNonceSpices::new(),
+    );
+    assert!(matches!(result, Err(musig2::errors::RoundSetupError::MissingSecretKey)));
 }

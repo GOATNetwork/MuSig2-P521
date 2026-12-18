@@ -96,9 +96,9 @@ mod signing_tests {
         let message = b"keypair";
 
         let from_seckey: CompactSignature =
-            sign_solo(seckey, message, [0xAB; crate::widths::SCALAR]);
+            sign_solo(seckey, message, [0xAB; crate::widths::NONCE_SEED]);
         let from_keypair: CompactSignature =
-            sign_solo(Keypair::new(seckey), message, [0xAB; crate::widths::SCALAR]);
+            sign_solo(Keypair::new(seckey), message, [0xAB; crate::widths::NONCE_SEED]);
 
         assert_eq!(from_seckey, from_keypair);
         verify_single(seckey.base_point_mul(), from_keypair, message).unwrap();
@@ -112,8 +112,8 @@ mod signing_tests {
         let message = b"keypair";
 
         let secnonces = [
-            SecNonce::build_with_seckey([0x01; crate::widths::SCALAR], keypairs[0]).build(),
-            SecNonce::build_with_seckey([0x02; crate::widths::SCALAR], seckeys[1]).build(),
+            SecNonce::build_with_seckey([0x01; crate::widths::NONCE_SEED], keypairs[0]).build(),
+            SecNonce::build_with_seckey([0x02; crate::widths::NONCE_SEED], seckeys[1]).build(),
         ];
         let pubnonces: Vec<PubNonce> = secnonces.iter().map(|sn| sn.public_nonce()).collect();
         let aggnonce = AggNonce::sum(&pubnonces);
@@ -144,8 +144,8 @@ mod signing_tests {
         let key_agg_ctx = KeyAggContext::new(keypairs.map(|kp| kp.pubkey())).unwrap();
 
         let secnonce =
-            SecNonce::build_with_seckey([0x01; crate::widths::SCALAR], keypairs[0]).build();
-        let other = SecNonce::build_with_seckey([0x02; crate::widths::SCALAR], keypairs[1]).build();
+            SecNonce::build_with_seckey([0x01; crate::widths::NONCE_SEED], keypairs[0]).build();
+        let other = SecNonce::build_with_seckey([0x02; crate::widths::NONCE_SEED], keypairs[1]).build();
         let aggnonce = AggNonce::sum([secnonce.public_nonce(), other.public_nonce()]);
 
         let result: Result<PartialSignature, _> =

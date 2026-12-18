@@ -13,9 +13,9 @@ use secp::{MaybeScalar, Point, Scalar};
 use musig2::{AdaptorSignature, KeyAggContext, PartialSignature, PubNonce};
 
 let seckeys = [
-    Scalar::from_slice(&[0x11; 32]).unwrap(),
-    Scalar::from_slice(&[0x22; 32]).unwrap(),
-    Scalar::from_slice(&[0x33; 32]).unwrap(),
+    Scalar::random(&mut rand::thread_rng()),
+    Scalar::random(&mut rand::thread_rng()),
+    Scalar::random(&mut rand::thread_rng()),
 ];
 
 let pubkeys = [
@@ -37,9 +37,9 @@ let adaptor_point = adaptor_secret.base_point_mul();
     use musig2::{AggNonce, SecNonce};
 
     let secnonces = [
-        SecNonce::build_with_pubkey([0x11; 32], pubkeys[0]).build(),
-        SecNonce::build_with_pubkey([0x22; 32], pubkeys[1]).build(),
-        SecNonce::build_with_pubkey([0x33; 32], pubkeys[2]).build(),
+        SecNonce::build_with_seckey([0x11; musig2::widths::NONCE_SEED], seckeys[0]).build(),
+        SecNonce::build_with_seckey([0x22; musig2::widths::NONCE_SEED], seckeys[1]).build(),
+        SecNonce::build_with_seckey([0x33; musig2::widths::NONCE_SEED], seckeys[2]).build(),
     ];
 
     let pubnonces = [
@@ -114,9 +114,9 @@ let adaptor_point = adaptor_secret.base_point_mul();
     let mut first_rounds = vec![
         // The adaptor point is fixed when the session starts, before any
         // public nonce is shared.
-        FirstRound::new_adaptor(key_agg_ctx.clone(), [0x11; 32], 0, adaptor_point, spiced(0)).unwrap(),
-        FirstRound::new_adaptor(key_agg_ctx.clone(), [0x22; 32], 1, adaptor_point, spiced(1)).unwrap(),
-        FirstRound::new_adaptor(key_agg_ctx.clone(), [0x33; 32], 2, adaptor_point, spiced(2)).unwrap(),
+        FirstRound::new_adaptor(key_agg_ctx.clone(), [0x11; musig2::widths::NONCE_SEED], 0, adaptor_point, spiced(0)).unwrap(),
+        FirstRound::new_adaptor(key_agg_ctx.clone(), [0x22; musig2::widths::NONCE_SEED], 1, adaptor_point, spiced(1)).unwrap(),
+        FirstRound::new_adaptor(key_agg_ctx.clone(), [0x33; musig2::widths::NONCE_SEED], 2, adaptor_point, spiced(2)).unwrap(),
     ];
 
     let public_nonces = [
@@ -195,7 +195,7 @@ let message = "hello world!";
 // Create an adaptor signature, encrypted under a specific adaptor point.
 let adaptor_secret = Scalar::random(&mut rand::rngs::OsRng);
 let adaptor_point = adaptor_secret.base_point_mul();
-let aux_rand = [0xAA; 32]; // Should use an actual RNG.
+let aux_rand = [0xAA; musig2::widths::NONCE_SEED]; // Should use an actual RNG.
 let adaptor_signature =
     musig2::adaptor::sign_solo(seckey, message, aux_rand, adaptor_point);
 
@@ -226,21 +226,25 @@ The above examples create signatures by committing to an adaptor point as part o
 However, you can also encrypt existing signatures (including existing adaptor signatures) by tweaking them with an adaptor secret. This requires knowing the adaptor secret though, so you can't do this if you only know the public adaptor point.
 
 ```rust
+# #[cfg(any(feature = "p384", feature = "p521"))]
+# let signature: musig2::LiftedSignature =
+#     musig2::sign_solo(secp::Scalar::two(), b"hello", [0u8; musig2::widths::NONCE_SEED]);
+# #[cfg(not(any(feature = "p384", feature = "p521")))]
 let signature = musig2::LiftedSignature::from_hex(
     "e565f19755422162cf7dc69ed8a4f4a27d81363d024a3de355644003da33ed2f\
      0cdd95945c6d28841192867842c104391b9cc31f25706ee302a96204a1d43eb7"
 )
 .unwrap();
 
-let adaptor_secret_1 = secp::Scalar::from_slice(&[0x55; 32]).unwrap();
+let adaptor_secret_1 = secp::Scalar::random(&mut rand::thread_rng());
 let mut adaptor_signature: musig2::AdaptorSignature = signature.encrypt(adaptor_secret_1);
 
 // We can re-encrypt the same adaptor signature twice, so that it is locked behind
 // two different points. Both secrets must be learned to compute the valid signature.
-let adaptor_secret_2 = secp::Scalar::from_slice(&[0x66; 32]).unwrap();
+let adaptor_secret_2 = secp::Scalar::random(&mut rand::thread_rng());
 adaptor_signature = adaptor_signature.encrypt(adaptor_secret_2);
 
-let decrypted: [u8; 64] = adaptor_signature
+let decrypted: [u8; musig2::widths::SIGNATURE] = adaptor_signature
     .adapt(adaptor_secret_1 + adaptor_secret_2)
     .expect("valid decrypted adaptor signature");
 assert_eq!(decrypted, signature.serialize());

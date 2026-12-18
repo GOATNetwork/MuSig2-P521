@@ -27,6 +27,10 @@ fn point_widths_match_the_backend_encodings() {
         point.serialize_uncompressed().len(),
         UNCOMPRESSED_POINT_BYTES
     );
+    // P-521 packs Y's parity into X's spare bits; the others add a tag byte.
+    #[cfg(feature = "p521")]
+    assert_eq!(COMPRESSED_POINT_BYTES, SCALAR_BYTES);
+    #[cfg(not(feature = "p521"))]
     assert_eq!(COMPRESSED_POINT_BYTES, 1 + SCALAR_BYTES);
     assert_eq!(UNCOMPRESSED_POINT_BYTES, 1 + 2 * SCALAR_BYTES);
 }
@@ -133,6 +137,11 @@ fn infinity_round_trips() {
         inf.to_string(),
     ] {
         assert_eq!(hex.parse::<MaybePoint>().unwrap(), inf);
+        #[cfg(feature = "p521")]
+        if hex.len() == 2 * COMPRESSED_POINT_BYTES {
+            assert!(hex.parse::<Point>().is_ok());
+            continue;
+        }
         assert!(hex.parse::<Point>().is_err());
     }
 
@@ -142,6 +151,9 @@ fn infinity_round_trips() {
     assert_eq!(MaybePoint::from_slice(&uncompressed).unwrap(), inf);
     assert_eq!(MaybePoint::try_from(compressed).unwrap(), inf);
     assert_eq!(MaybePoint::try_from(uncompressed).unwrap(), inf);
+    #[cfg(feature = "p521")]
+    assert!(Point::from_slice(&compressed).is_ok());
+    #[cfg(not(feature = "p521"))]
     assert!(Point::from_slice(&compressed).is_err());
     assert!(Point::from_slice(&uncompressed).is_err());
 }

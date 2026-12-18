@@ -52,11 +52,15 @@ impl KeyAggContext {
     /// ```
     #[cfg_attr(feature = "secp256k1", doc = "use secp256k1::PublicKey;")]
     #[cfg_attr(
-        all(feature = "k256", not(feature = "secp256k1")),
+        not(feature = "secp256k1"),
         doc = "use secp::Point as PublicKey;"
     )]
     /// use musig2::KeyAggContext;
     ///
+    /// # let key = |i: u8| { let mut b = [0u8; musig2::widths::SCALAR]; b[b.len() - 1] = i; secp::Scalar::try_from(b).unwrap() };
+    /// # #[cfg(any(feature = "p384", feature = "p521"))]
+    /// # let mut pubkeys: [PublicKey; 3] = [key(2), key(3), key(5)].map(|k| k.base_point_mul().into());
+    /// # #[cfg(not(any(feature = "p384", feature = "p521")))]
     /// let mut pubkeys: [PublicKey; 3] = [
     ///     "02F9308A019258C31049344F85F89D5229B531C845836F99B08601F113BCE036F9"
     ///         .parse()
@@ -101,6 +105,15 @@ impl KeyAggContext {
         if ordered_pubkeys.is_empty() {
             return Err(KeyAggError);
         }
+
+        // libp521 requires at least two distinct signers.
+        #[cfg(feature = "p521")]
+        if ordered_pubkeys.len() < 2
+            || (1..ordered_pubkeys.len())
+                .any(|i| ordered_pubkeys[..i].contains(&ordered_pubkeys[i]))
+        {
+            return Err(KeyAggError);
+        }
         assert!(
             ordered_pubkeys.len() <= u32::MAX as usize,
             "max number of pubkeys is u32::MAX"
@@ -109,9 +122,15 @@ impl KeyAggContext {
         // If all pubkeys are the same, `pk2` will be set to `None`, indicating
         // that every public key `X` should be tweaked with a coefficient `H_agg(L, X)`
         // to prevent collisions (See appendix B of the musig2 paper).
+        //
+        // libp521 instead gives the weight one to the key at index 1, which
+        // is distinct from index 0 because duplicates are rejected above.
+        #[cfg(not(feature = "p521"))]
         let pk2: Option<&Point> = ordered_pubkeys[1..]
             .iter()
             .find(|pubkey| pubkey != &&ordered_pubkeys[0]);
+        #[cfg(feature = "p521")]
+        let pk2: Option<&Point> = ordered_pubkeys.get(1);
 
         let pk_list_hash = hash_pubkeys(&ordered_pubkeys);
 
@@ -173,11 +192,17 @@ impl KeyAggContext {
     /// ```
     #[cfg_attr(feature = "secp256k1", doc = "use secp256k1::{PublicKey, SecretKey};")]
     #[cfg_attr(
-        all(feature = "k256", not(feature = "secp256k1")),
+        not(feature = "secp256k1"),
         doc = "use secp::{Point as PublicKey, Scalar as SecretKey};"
     )]
     /// use musig2::KeyAggContext;
     ///
+    /// # let key = |i: u8| { let mut b = [0u8; musig2::widths::SCALAR]; b[b.len() - 1] = i; secp::Scalar::try_from(b).unwrap() };
+    /// # #[cfg(any(feature = "p384", feature = "p521"))]
+    /// # let pubkeys: [PublicKey; 2] = [key(2), key(3)].map(|k| k.base_point_mul().into());
+    /// # #[cfg(any(feature = "p384", feature = "p521"))]
+    /// # let tweak: SecretKey = key(7);
+    /// # #[cfg(not(any(feature = "p384", feature = "p521")))]
     /// let pubkeys = [
     ///     "02F9308A019258C31049344F85F89D5229B531C845836F99B08601F113BCE036F9"
     ///         .parse::<PublicKey>()
@@ -186,19 +211,20 @@ impl KeyAggContext {
     ///         .parse::<PublicKey>()
     ///         .unwrap(),
     /// ];
+    /// # #[cfg(not(any(feature = "p384", feature = "p521")))]
+    /// let tweak = "7931676703c0865d8b502dcdf1d956e86503796cfeabe33d12a918fbf408da05"
+    ///     .parse::<SecretKey>()
+    ///     .unwrap();
     ///
     /// let key_agg_ctx = KeyAggContext::new(pubkeys)
     ///     .unwrap()
-    ///     .with_tweak(
-    ///         "7931676703c0865d8b502dcdf1d956e86503796cfeabe33d12a918fbf408da05"
-    ///             .parse::<SecretKey>()
-    ///             .unwrap(),
-    ///         false
-    ///     )
+    ///     .with_tweak(tweak, false)
     ///     .unwrap();
     ///
     /// let aggregated_pubkey: PublicKey = key_agg_ctx.aggregated_pubkey_untweaked();
+    /// assert_eq!(aggregated_pubkey, KeyAggContext::new(pubkeys).unwrap().aggregated_pubkey());
     ///
+    /// # #[cfg(not(any(feature = "p384", feature = "p521")))]
     /// assert_eq!(
     ///     aggregated_pubkey.to_string(),
     ///     "0385eb6101982e142dba553cae437d08a82880fe9a22889c997f8e415a61b7a2d5"
@@ -248,32 +274,42 @@ impl KeyAggContext {
     /// Same as `self.with_tweak(tweak, true)`. See [`KeyAggContext::with_tweak`].
     /// A zero tweak is valid and can still normalize an odd aggregate key.
     pub fn with_xonly_tweak(self, tweak: impl Into<MaybeScalar>) -> Result<Self, TweakError> {
-        // if has_even_y(Q): g = 1  (Same as a plain tweak.)
-        // else: g = n - 1
-        if self.pubkey.has_even_y() {
-            return self.with_plain_tweak(tweak);
+        // libp521 has no x-only keys, so no x-only tweak.
+        #[cfg(feature = "p521")]
+        {
+            let _ = (self, tweak);
+            Err(TweakError)
         }
 
-        let tweak = tweak.into();
+        #[cfg(not(feature = "p521"))]
+        {
+            // if has_even_y(Q): g = 1  (Same as a plain tweak.)
+            // else: g = n - 1
+            if self.pubkey.has_even_y() {
+                return self.with_plain_tweak(tweak);
+            }
 
-        // Q' = g*Q + t*G
-        //
-        // Negating the pubkey point Q is the same as multiplying it
-        // by (n-1), but is much faster.
-        let tweaked_pubkey = (tweak * G - self.pubkey).not_inf()?;
+            let tweak = tweak.into();
 
-        // tacc' = g*tacc + t
-        //
-        // Negating the tweak accumulator is the same as multiplying it
-        // by (n-1), but is much faster.
-        let new_tweak_acc = tweak - self.tweak_acc;
+            // Q' = g*Q + t*G
+            //
+            // Negating the pubkey point Q is the same as multiplying it
+            // by (n-1), but is much faster.
+            let tweaked_pubkey = (tweak * G - self.pubkey).not_inf()?;
 
-        Ok(KeyAggContext {
-            pubkey: tweaked_pubkey,
-            parity_acc: !self.parity_acc,
-            tweak_acc: new_tweak_acc,
-            ..self
-        })
+            // tacc' = g*tacc + t
+            //
+            // Negating the tweak accumulator is the same as multiplying it
+            // by (n-1), but is much faster.
+            let new_tweak_acc = tweak - self.tweak_acc;
+
+            Ok(KeyAggContext {
+                pubkey: tweaked_pubkey,
+                parity_acc: !self.parity_acc,
+                tweak_acc: new_tweak_acc,
+                ..self
+            })
+        }
     }
 
     /// Fork fix. BIP-341 taproot spend paths are defined over secp256k1 only.
@@ -356,11 +392,15 @@ impl KeyAggContext {
     /// ```
     #[cfg_attr(feature = "secp256k1", doc = "use secp256k1::PublicKey;")]
     #[cfg_attr(
-        all(feature = "k256", not(feature = "secp256k1")),
+        not(feature = "secp256k1"),
         doc = "use secp::Point as PublicKey;"
     )]
     /// use musig2::KeyAggContext;
     ///
+    /// # let key = |i: u8| { let mut b = [0u8; musig2::widths::SCALAR]; b[b.len() - 1] = i; secp::Scalar::try_from(b).unwrap() };
+    /// # #[cfg(any(feature = "p384", feature = "p521"))]
+    /// # let pubkeys: Vec<PublicKey> = [key(2), key(3), key(5)].iter().map(|k| k.base_point_mul().into()).collect();
+    /// # #[cfg(not(any(feature = "p384", feature = "p521")))]
     /// let pubkeys: Vec<PublicKey> = vec![
     ///     /* ... */
     /// #   "02F9308A019258C31049344F85F89D5229B531C845836F99B08601F113BCE036F9"
@@ -376,6 +416,7 @@ impl KeyAggContext {
     ///
     /// let key_agg_ctx = KeyAggContext::new(pubkeys).unwrap();
     /// let aggregated_pubkey: PublicKey = key_agg_ctx.aggregated_pubkey();
+    /// # #[cfg(not(any(feature = "p384", feature = "p521")))]
     /// assert_eq!(
     ///     aggregated_pubkey.to_string(),
     ///     "0290539eede565f5d054f32cc0c220126889ed1e5d193baf15aef344fe59d4610c"
@@ -394,11 +435,17 @@ impl KeyAggContext {
     /// ```
     #[cfg_attr(feature = "secp256k1", doc = "use secp256k1::{PublicKey, SecretKey};")]
     #[cfg_attr(
-        all(feature = "k256", not(feature = "secp256k1")),
+        not(feature = "secp256k1"),
         doc = "use secp::{Point as PublicKey, Scalar as SecretKey};"
     )]
     /// use musig2::KeyAggContext;
     ///
+    /// # let key = |i: u8| { let mut b = [0u8; musig2::widths::SCALAR]; b[b.len() - 1] = i; secp::Scalar::try_from(b).unwrap() };
+    /// # #[cfg(any(feature = "p384", feature = "p521"))]
+    /// # let pubkeys: [PublicKey; 2] = [key(2), key(3)].map(|k| k.base_point_mul().into());
+    /// # #[cfg(any(feature = "p384", feature = "p521"))]
+    /// # let tweak: SecretKey = key(7);
+    /// # #[cfg(not(any(feature = "p384", feature = "p521")))]
     /// let pubkeys = [
     ///     /* ... */
     /// #   "02F9308A019258C31049344F85F89D5229B531C845836F99B08601F113BCE036F9"
@@ -408,15 +455,17 @@ impl KeyAggContext {
     /// #       .parse::<PublicKey>()
     /// #       .unwrap(),
     /// ];
-    ///
-    /// let key_agg_ctx = KeyAggContext::new(pubkeys)
-    ///     .unwrap()
-    ///     .with_xonly_tweak(
-    ///         "7931676703c0865d8b502dcdf1d956e86503796cfeabe33d12a918fbf408da05"
-    ///             .parse::<SecretKey>()
-    ///             .unwrap()
-    ///     )
+    /// # #[cfg(not(any(feature = "p384", feature = "p521")))]
+    /// let tweak = "7931676703c0865d8b502dcdf1d956e86503796cfeabe33d12a918fbf408da05"
+    ///     .parse::<SecretKey>()
     ///     .unwrap();
+    ///
+    /// // libp521 has no x-only tweaks, so P-521 applies the plain tweak.
+    /// let key_agg_ctx = KeyAggContext::new(pubkeys).unwrap();
+    /// # #[cfg(not(feature = "p521"))]
+    /// let key_agg_ctx = key_agg_ctx.with_xonly_tweak(tweak).unwrap();
+    /// # #[cfg(feature = "p521")]
+    /// # let key_agg_ctx = key_agg_ctx.with_tweak(tweak, false).unwrap();
     ///
     /// let aggregated_pubkey: PublicKey = key_agg_ctx.aggregated_pubkey_untweaked();
     ///
@@ -439,6 +488,11 @@ impl KeyAggContext {
 
     /// Returns a read-only reference to the ordered set of public keys
     /// which this `KeyAggContext` was created with.
+    /// The roster digest `L`, as key aggregation computed it.
+    pub(crate) fn key_list_hash(&self) -> Vec<u8> {
+        hash_pubkeys(&self.ordered_pubkeys)
+    }
+
     pub fn pubkeys(&self) -> &[Point] {
         &self.ordered_pubkeys
     }
@@ -522,11 +576,18 @@ impl KeyAggContext {
 /// Returns `Vec<u8>` rather than `[u8; 32]` because the width now follows the
 /// backend. The secp256k1 output is unchanged.
 fn hash_pubkeys<P: std::borrow::Borrow<Point>>(ordered_pubkeys: &[P]) -> Vec<u8> {
-    let mut hash = crate::ciphersuite::TaggedHash::new(crate::hash::tags::KEYAGG_LIST);
-    for pubkey in ordered_pubkeys {
-        hash.update(&pubkey.borrow().serialize());
-    }
-    hash.to_bytes().to_vec()
+    // One field: the keys concatenated. libp521 takes 64 bytes.
+    let roster: Vec<u8> = ordered_pubkeys
+        .iter()
+        .flat_map(|pubkey| pubkey.borrow().serialize())
+        .collect();
+    #[cfg(feature = "p521")]
+    let len = 64;
+    #[cfg(not(feature = "p521"))]
+    let len = crate::widths::HASH;
+    crate::ciphersuite::TaggedHash::new(crate::hash::tags::KEYAGG_LIST)
+        .update(&roster)
+        .to_vec(len)
 }
 
 fn compute_key_aggregation_coefficient(
@@ -566,13 +627,13 @@ impl BinaryEncoding for KeyAggContext {
     ///       be negated upon deserialization (due to use of "x-only" tweaks).
     ///     - Second lowest order bit is set if there is an accumulated tweak value
     ///       present in the serialization.
-    /// - `tweak_acc` \[optional\] (32 bytes)
+    /// - `tweak_acc` \[optional\] ([`widths::SCALAR`](crate::widths::SCALAR) bytes)
     ///     - A non-zero scalar representing the accumulated value of prior tweaks.
     ///     - Present only if `header_byte & 0b10 != 0`.
     /// - `n_pubkey` (4 bytes)
     ///     - Big-endian encoded `u32`, describing the number of pubkeys which are
     ///       to follow.
-    /// - `ordered_pubkeys` (33 * `n_pubkey` bytes)
+    /// - `ordered_pubkeys` ([`widths::POINT`](crate::widths::POINT) * `n_pubkey` bytes)
     ///     - The public keys needed to reconstruct the `KeyAggContext`, in the same
     ///       order in which they were originally presented.
     ///
@@ -587,7 +648,10 @@ impl BinaryEncoding for KeyAggContext {
         let tweak_acc_bit = u8::from(!self.tweak_acc.is_zero());
 
         let n_pubkey = self.ordered_pubkeys.len();
-        let total_len = 1 + 4 + (32 * (tweak_acc_bit as usize)) + (n_pubkey * 33);
+        let total_len = 1
+            + 4
+            + (crate::widths::SCALAR * (tweak_acc_bit as usize))
+            + (n_pubkey * crate::widths::POINT);
 
         let mut serialized = Vec::<u8>::with_capacity(total_len);
 
@@ -610,8 +674,8 @@ impl BinaryEncoding for KeyAggContext {
     /// See [`KeyAggContext::to_bytes`] for a description of the
     /// expected binary format.
     fn from_bytes(bytes: &[u8]) -> Result<Self, DecodeError<Self>> {
-        // minimum length: 1 byte header + 4 byte n_pubkey + 33 byte pubkey
-        if bytes.len() < 38 {
+        // minimum length: 1 byte header + 4 byte n_pubkey + one pubkey
+        if bytes.len() < 5 + crate::widths::POINT {
             return Err(DecodeError::bad_length(bytes.len()));
         }
 
@@ -619,12 +683,16 @@ impl BinaryEncoding for KeyAggContext {
         let parity_acc = subtle::Choice::from(header_byte & 1);
         let mut cursor: usize = 1;
 
-        // Decode 32-byte tweak_acc if present.
+        // Decode tweak_acc if present.
         let tweak_acc = if header_byte & 0b10 != 0 {
             // A zero accumulator is encoded by omitting this field, so if the
             // field is present it must be a non-zero scalar.
-            let tweak_acc = Scalar::from_slice(&bytes[cursor..cursor + 32])?;
-            cursor += 32;
+            let end = cursor + crate::widths::SCALAR;
+            if bytes.len() < end + 4 + crate::widths::POINT {
+                return Err(DecodeError::bad_length(bytes.len()));
+            }
+            let tweak_acc = Scalar::from_slice(&bytes[cursor..end])?;
+            cursor = end;
             MaybeScalar::Valid(tweak_acc)
         } else {
             MaybeScalar::Zero
@@ -635,12 +703,12 @@ impl BinaryEncoding for KeyAggContext {
         cursor += 4;
 
         // wrong number of bytes remaining for the specified number of pubkeys.
-        if bytes.len() - cursor != n_pubkey * 33 {
+        if bytes.len() - cursor != n_pubkey * crate::widths::POINT {
             return Err(DecodeError::bad_length(bytes.len()));
         }
 
         let pubkeys: Vec<Point> = bytes[cursor..]
-            .chunks_exact(33)
+            .chunks_exact(crate::widths::POINT)
             .map(Point::from_slice)
             .collect::<Result<_, _>>()?;
 

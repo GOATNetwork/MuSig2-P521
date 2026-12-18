@@ -167,10 +167,10 @@ per verification come from is not traced.
 | Scalar width | 32 | 48 | 66 |
 | Overshoot | 0 | 0 | **7 bits** |
 | Point compression | yes | yes | yes; the `p521` crate's default is not |
-| Serialized point | 33 B | 49 B | 67 B (133 uncompressed) |
+| Serialized point | 33 B | 49 B | 66 B packed (67 SEC1, 133 uncompressed) |
 | Signature | 64 B | 96 B | 132 B |
-| Ciphersuite | `BIP327` | `PQMuSig2-P384-SHA384-v0` | `PQMuSig2-P521-SHAKE256-v0` |
-| Hash | tagged SHA-256 | RFC 9380 xmd, SHA-384 | RFC 9380 xof, SHAKE256 |
+| Ciphersuite | `BIP327` | `PQMuSig2-P384-SHA384-v0` | `libp521/v4` ([LIBP521.md](LIBP521.md)) |
+| Hash | tagged SHA-256 | RFC 9380 xmd, SHA-384 | libp521's framed SHAKE256 |
 
 ### The unaligned order
 
@@ -209,8 +209,9 @@ the generator through a hand-built compressed encoding and back through the
 crate's own `DecompressPoint`; it recovers the generator exactly. Test:
 `p521_tests::p521_supports_point_compression`.
 
-The fork's `serialize` returns the 67-byte compressed form, not the crate's
-133-byte default (defect 6 in `ADVERSARIAL.md`). `serialize_xonly` returns 66
+The fork's `serialize` returned the 67-byte compressed form, not the crate's
+133-byte default (defect 6 in `ADVERSARIAL.md`); it now returns libp521's
+66-byte packed form, which folds the parity byte into a spare bit of x. `serialize_xonly` returns 66
 bytes and side-steps the question entirely: BIP-340's convention is x-only, so
 no parity byte is needed, because the verifier recovers y from the curve
 equation.

@@ -26,7 +26,7 @@ pub fn compute_challenge_hash_tweak<S: From<MaybeScalar>>(
 ) -> S {
     let e = crate::ciphersuite::TaggedHash::new(crate::hash::tags::BIP0340_CHALLENGE)
         .update(final_nonce_xonly)
-        .update(&aggregated_pubkey.serialize_xonly())
+        .update(&crate::curve::encode(*aggregated_pubkey))
         .update(message.as_ref())
         .to_scalar();
 
@@ -82,9 +82,9 @@ pub fn sign_partial_adaptor<T: From<PartialSignature>>(
 
     // `d` is negated if only one of the parity accumulator OR the aggregated pubkey
     // has odd parity.
-    let d = seckey.negate_if(aggregated_pubkey.parity() ^ key_agg_ctx.parity_acc);
+    let d = seckey.negate_if(crate::curve::parity(&aggregated_pubkey) ^ key_agg_ctx.parity_acc);
 
-    let nonce_x_bytes = adapted_nonce.serialize_xonly();
+    let nonce_x_bytes = crate::curve::encode(adapted_nonce);
     let e: MaybeScalar = compute_challenge_hash_tweak(&nonce_x_bytes, &aggregated_pubkey, &message);
 
     // if has_even_Y(R):
@@ -92,7 +92,7 @@ pub fn sign_partial_adaptor<T: From<PartialSignature>>(
     // else:
     //   k = (n-k1) + b(n-k2)
     //     = n - (k1 + b*k2)
-    let secnonce_sum = (secnonce.k1 + b * secnonce.k2).negate_if(adapted_nonce.parity());
+    let secnonce_sum = (secnonce.k1 + b * secnonce.k2).negate_if(crate::curve::parity_maybe(adapted_nonce));
 
     // s = k + e*a*d
     let partial_signature = secnonce_sum + (e * key_coeff * d);
@@ -180,15 +180,15 @@ pub fn verify_partial_adaptor(
     let mut effective_nonce = individual_pubnonce.R1 + b * individual_pubnonce.R2;
 
     // Don't need constant time ops here as adapted_nonce is public.
-    if adapted_nonce.has_odd_y() {
+    if bool::from(crate::curve::parity_maybe(adapted_nonce)) {
         effective_nonce = -effective_nonce;
     }
 
-    let nonce_x_bytes = adapted_nonce.serialize_xonly();
+    let nonce_x_bytes = crate::curve::encode(adapted_nonce);
     let e: MaybeScalar = compute_challenge_hash_tweak(&nonce_x_bytes, &aggregated_pubkey, &message);
 
     // s * G == R + (g * gacc * e * a * P)
-    let challenge_parity = aggregated_pubkey.parity() ^ key_agg_ctx.parity_acc;
+    let challenge_parity = crate::curve::parity(&aggregated_pubkey) ^ key_agg_ctx.parity_acc;
     let challenge_point = (e * effective_pubkey).negate_if(challenge_parity);
 
     if partial_signature * G != effective_nonce + challenge_point {

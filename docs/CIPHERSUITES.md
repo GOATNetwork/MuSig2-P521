@@ -17,12 +17,18 @@ not change.
 |---|---|---|---:|---:|---:|
 | `BIP327` | secp256k1 | BIP-340 tagged SHA-256 | 32 | 32 | 128 |
 | `PQMuSig2-P384-SHA384-v0` | P-384 | RFC 9380 `expand_message_xmd`, SHA-384 | 48 | 72 | 192 |
-| `PQMuSig2-P521-SHAKE256-v0` | P-521 | RFC 9380 `expand_message_xof`, SHAKE256 | 66 | 98 | 256 |
+| `libp521/v4` | P-521 | libp521 draft 4: framed SHAKE256 | 66 | 66 | 256 |
 
 `B` is the scalar width in bytes, `L` the length hashed before reduction to a
 scalar, and `k` the target security level in bits. Each backend feature selects
 exactly one suite: `secp256k1` and `k256` select `BIP327`, `p384` and `p521` the
 wide ones. `musig2::ciphersuite::ID` names the active one.
+
+P-521 is not BIP-327-shaped. It runs libp521 draft 4, the scheme proposed for
+Waystone's P-521 key type: packed points, no x-only keys, framed SHAKE256 and
+its own key aggregation and NonceGen. [LIBP521.md](LIBP521.md) specifies it
+and how the crate maps it. The rest of this document describes `BIP327` and
+the P-384 suite.
 
 ## Hash functions
 
@@ -71,15 +77,15 @@ secp256k1.
 
 All integers are big-endian.
 
-| Item | Encoding | P-384 | P-521 |
+| Item | Encoding | P-384 | P-521 (libp521) |
 |---|---|---:|---:|
 | scalar, partial signature | `B` bytes | 48 | 66 |
-| point | SEC1 compressed, `02`/`03` ‖ x | 49 | 67 |
-| x-only point | x | 48 | 66 |
-| public nonce | two points | 98 | 134 |
-| aggregate nonce | two points; infinity is `B + 1` zero bytes | 98 | 134 |
-| secret nonce | `k_1 ‖ k_2 ‖ pk` | 145 | 199 |
-| signature | `x(R) ‖ s` | 96 | 132 |
+| point | SEC1 compressed `02`/`03` ‖ x; P-521 packed, parity in bit 527 | 49 | 66 |
+| x-only point | x | 48 | not used |
+| public nonce | two points | 98 | 132 |
+| aggregate nonce | two points; infinity is zero bytes | 98 | 132 |
+| secret nonce | `k_1 ‖ k_2 ‖ pk` | 145 | 198 |
+| signature | `x(R) ‖ s`; P-521 `C(R) ‖ s` | 96 | 132 |
 
 ## The algorithms
 
@@ -93,7 +99,7 @@ BIP-327 and BIP-340 apply as written, with three substitutions:
 
 As in the rest of this crate, a nonce that hashes to zero becomes 1, in
 NonceGen and in single-signer signing, where BIP-327 and BIP-340 fail. The
-probability is about `2^-384` or `2^-521`.
+probability is about `2^-384`.
 
 ## Why L and not B
 
@@ -107,7 +113,7 @@ two, so a `B`-byte hash is already close to uniform:
 |---|---:|---:|---:|
 | secp256k1 | 2^128.3 | 2^-127.7 | (suite uses `B`) |
 | P-384 | 2^189.8 | 2^-194.2 | 2^-194.5 |
-| P-521 | 2^258.5 | 2^-262.5 | 2^-265.0 |
+| P-521 | 2^258.5 | 2^-262.5 | (libp521 uses `B`) |
 
 Bias is the statistical distance from uniform. The suites use `L` anyway, so
 the bound comes from the construction rather than from the shape of each
@@ -116,17 +122,11 @@ order, and a stock `hash_to_field` computes the scalar unchanged.
 ## Choice of hash
 
 P-384 uses SHA-384, as RFC 9380's P-384 suites do (`P384_XMD:SHA-384_SSWU_RO_`).
-
-P-521 uses SHAKE256. RFC 9380's own P-521 suites use `expand_message_xmd` with
-SHA-512 (`P521_XMD:SHA-512_SSWU_RO_`), which works just as well: the expander reaches any length, so
-SHA-512's 64-byte digest does not limit it. SHAKE256 continues the choice this
-fork made for P-521 before the suites existed. It can be revisited before a
-version 1, which would change the ID.
+P-521 follows libp521, which uses SHAKE256 and marks the choice open.
 
 ## Test vectors
 
-`musig2/src/test_vectors/suite_p384_vectors.json` and
-`suite_p521_vectors.json` hold, per suite:
+`musig2/src/test_vectors/suite_p384_vectors.json` holds, for the P-384 suite:
 
 - the DST of every tag
 - `H_bytes` and `H_scalar` for every tag on three messages (empty, `abc`, and
@@ -151,7 +151,6 @@ signature it produces.
 python3 -I musig2/reference/suites.py            # write the vectors
 python3 -I musig2/reference/suites.py --check    # compare with the files
 cargo test -p musig2 --no-default-features --features p384 --test suite_vectors
-cargo test -p musig2 --no-default-features --features p521 --test suite_vectors
 ```
 
 `musig2/tests/suite_vectors.rs` runs every case through the crate's public API.
@@ -166,8 +165,9 @@ secp256k1 the official BIP-327 vectors still pass
 
 ## What changed
 
-Every hash output on P-384 and P-521 differs from earlier builds, which used
-BIP-340-style tagged SHA-384 and SHAKE256. Keys, nonces and signatures from
+Every hash output on P-384 differs from earlier builds, which used BIP-340-style
+tagged SHA-384. P-521 has since moved from the suite
+`PQMuSig2-P521-SHAKE256-v0` to libp521 draft 4; see [LIBP521.md](LIBP521.md). Keys, nonces and signatures from
 those builds do not verify under the suites. secp256k1 output is unchanged.
 
 `musig2::widths::hasher()` is gone, because the protocol no longer chooses a

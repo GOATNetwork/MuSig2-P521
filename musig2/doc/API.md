@@ -11,6 +11,8 @@
 
 Once all signers know each other's public keys (out of scope for this crate), they can construct a [`KeyAggContext`] which aggregates their public keys together, along with optional _tweak values_ (see [`KeyAggContext::with_tweak`] to learn more).
 
+The examples in this guide run on every backend. On secp256k1 the other signers' values come from the BIP-327 example session, and the outputs are checked against it; on P-384 and P-521 the other signers sign on the active curve.
+
 
 <details>
     <summary><h2>Example</h2></summary>
@@ -25,6 +27,7 @@ use secp256k1::{SecretKey, PublicKey};
 # use musig2::secp::{Point as PublicKey, Scalar as SecretKey};
 use musig2::KeyAggContext;
 
+# #[cfg(not(any(feature = "p384", feature = "p521")))]
 let pubkeys = [
     "026e14224899cf9c780fef5dd200f92a28cc67f71c0af6fe30b5657ffc943f08f4"
         .parse::<PublicKey>()
@@ -36,8 +39,15 @@ let pubkeys = [
         .parse::<PublicKey>()
         .unwrap(),
 ];
+# #[cfg(any(feature = "p384", feature = "p521"))]
+# let pubkeys: [PublicKey; 3] = [0x11u8, 0x22, 0x33].map(|i| {
+#     let mut b = [0u8; musig2::widths::SCALAR];
+#     b[b.len() - 1] = i;
+#     secp::Scalar::try_from(b).unwrap().base_point_mul()
+# });
 
 let signer_index = 2;
+# #[cfg(not(any(feature = "p384", feature = "p521")))]
 let seckey: SecretKey = "10e7721a3aa6de7a98cecdbd7c706c836a907ca46a43235a7b498b12498f98f0"
     .parse()
     .unwrap();
@@ -47,6 +57,7 @@ let key_agg_ctx = KeyAggContext::new(pubkeys).unwrap();
 
 // This is the key which the group has control over.
 let aggregated_pubkey: PublicKey = key_agg_ctx.aggregated_pubkey();
+# #[cfg(not(any(feature = "p384", feature = "p521")))]
 assert_eq!(
     aggregated_pubkey,
     "02e272de44ea720667aba55341a1a761c0fc8fbe294aa31dbaf1cff80f1c2fd940"
@@ -80,22 +91,65 @@ This crate's _State-Machine_-based signing API is safer, but may not be as flexi
 # use secp256k1::{SecretKey, PublicKey};
 # #[cfg(not(feature = "secp256k1"))]
 # use musig2::secp::{Point as PublicKey, Scalar as SecretKey};
-# use musig2::KeyAggContext;
 #
-# /// Same pubkeys as in previous example
-# let key_agg_ctx =
-#     "0000000003026e14224899cf9c780fef5dd200f92a28cc67f71c0af6fe30b5657ffc943f08f402f3\
-#      b071c064f115ca762ed88c3efd1927ea657c7949698b77255ea25751331f0b03204ea8bc3425b2cb\
-#      c9cb20617f67dc6b202467591d0b26d059e370b71ee392eb"
-#       .parse::<KeyAggContext>()
-#       .unwrap();
-#
+# let message = "hello interwebz!";
 # let signer_index = 2;
-# let seckey: SecretKey = "10e7721a3aa6de7a98cecdbd7c706c836a907ca46a43235a7b498b12498f98f0"
-#     .parse()
-#     .unwrap();
 #
+# // The other two signers. On secp256k1 their values come from the BIP-327
+# // example session; on P-384 and P-521 they sign on the active curve.
+# #[cfg(not(any(feature = "p384", feature = "p521")))]
+# let (key_agg_ctx, seckey, their_pubnonces, their_partial_signatures) = {
+#     let key_agg_ctx =
+#         "0000000003026e14224899cf9c780fef5dd200f92a28cc67f71c0af6fe30b5657ffc943f08f402f3\
+#          b071c064f115ca762ed88c3efd1927ea657c7949698b77255ea25751331f0b03204ea8bc3425b2cb\
+#          c9cb20617f67dc6b202467591d0b26d059e370b71ee392eb"
+#             .parse::<musig2::KeyAggContext>()
+#             .unwrap();
+#     let seckey: SecretKey = "10e7721a3aa6de7a98cecdbd7c706c836a907ca46a43235a7b498b12498f98f0"
+#         .parse()
+#         .unwrap();
+#     let their_pubnonces: [musig2::PubNonce; 2] = [
+#         "02af252206259fc1bf588b1f847e15ac78fa840bfb06014cdbddcfcc0e5876f9c9\
+#          0380ab2fc9abe84ef42a8d87062d5094b9ab03f4150003a5449846744a49394e45",
+#         "020ab52d58f00887d5082c41dc85fd0bd3aaa108c2c980e0337145ac7003c28812\
+#          03956ec5bd53023261e982ac0c6f5f2e4b6c1e14e9b1992fb62c9bdfcf5b27dc8d",
+#     ]
+#     .map(|hex| hex.parse().unwrap());
+#     let sigs: [musig2::PartialSignature; 2] = [
+#         "5a476e0126583e9e0ceebb01a34bdd342c72eab92efbe8a1c7f07e793fd88f96",
+#         "45ac8a698fc9e82408367e28a2d257edf6fc49f14dcc8a98c43e9693e7265e7e",
+#     ]
+#     .map(|hex| hex.parse().unwrap());
+#     (key_agg_ctx, seckey, their_pubnonces, move |_: &musig2::AggNonce| sigs)
+# };
+# #[cfg(any(feature = "p384", feature = "p521"))]
+# let (key_agg_ctx, seckey, their_pubnonces, their_partial_signatures) = {
+#     let key = |i: u8| {
+#         let mut b = [0u8; musig2::widths::SCALAR];
+#         b[b.len() - 1] = i;
+#         secp::Scalar::try_from(b).unwrap()
+#     };
+#     let seckeys = [key(0x11), key(0x22), key(0x33)];
+#     let key_agg_ctx = musig2::KeyAggContext::new(seckeys.map(|k| k.base_point_mul())).unwrap();
+#     let secnonces = [0usize, 1].map(|i| {
+#         musig2::SecNonce::build_with_seckey([0x11 * (i as u8 + 1); musig2::widths::NONCE_SEED], seckeys[i])
+#             .with_key_agg_ctx(&key_agg_ctx)
+#             .with_message(&message)
+#             .build()
+#     });
+#     let their_pubnonces = [secnonces[0].public_nonce(), secnonces[1].public_nonce()];
+#     let ctx = key_agg_ctx.clone();
+#     let sigs = move |aggnonce: &musig2::AggNonce| -> [musig2::PartialSignature; 2] {
+#         let [s0, s1] = secnonces;
+#         [
+#             musig2::sign_partial(&ctx, seckeys[0], s0, aggnonce, message).unwrap(),
+#             musig2::sign_partial(&ctx, seckeys[1], s1, aggnonce, message).unwrap(),
+#         ]
+#     };
+#     (key_agg_ctx, seckeys[2], their_pubnonces, sigs)
+# };
 # let aggregated_pubkey: PublicKey = key_agg_ctx.aggregated_pubkey();
+# let nonce_seed = [0xACu8; musig2::widths::NONCE_SEED];
 #
 use musig2::{
     CompactSignature, FirstRound, PartialSignature, PubNonce, SecNonceSpices, SecondRound,
@@ -105,9 +159,9 @@ use musig2::{
 let message = "hello interwebz!";
 
 // Normally this should be sampled securely from a CSPRNG.
-// let mut nonce_seed = [0u8; 32]
+// let mut nonce_seed = [0u8; musig2::widths::NONCE_SEED];
 // rand::rngs::OsRng.fill_bytes(&mut nonce_seed);
-let nonce_seed = [0xACu8; 32];
+let nonce_seed = [0xACu8; musig2::widths::NONCE_SEED];
 
 let mut first_round = FirstRound::new(
     key_agg_ctx,
@@ -120,6 +174,7 @@ let mut first_round = FirstRound::new(
 .unwrap();
 
 // We would share our public nonce with our peers.
+# #[cfg(not(any(feature = "p384", feature = "p521")))]
 assert_eq!(
     first_round.our_public_nonce(),
     "02d1e90616ea78a612dddfe97de7b5e7e1ceef6e64b7bc23b922eae30fa2475cca\
@@ -128,34 +183,21 @@ assert_eq!(
         .unwrap(),
     "Our public nonce should match"
 );
+# let our_public_nonce = first_round.our_public_nonce();
 
 // We can see a list of which signers (by index) have yet to provide us
 // with a nonce.
 assert_eq!(first_round.holdouts(), &[0, 1]);
 
 // We receive the public nonces from our peers one at a time.
-first_round.receive_nonce(
-    0,
-    "02af252206259fc1bf588b1f847e15ac78fa840bfb06014cdbddcfcc0e5876f9c9\
-     0380ab2fc9abe84ef42a8d87062d5094b9ab03f4150003a5449846744a49394e45"
-        .parse::<PubNonce>()
-        .unwrap()
-)
-.unwrap();
+first_round.receive_nonce(0, their_pubnonces[0].clone()).unwrap();
 
 // `is_complete` provides a quick check to see whether we have nonces from
 // every signer yet.
 assert!(!first_round.is_complete());
 
 // ...once we receive all their nonces...
-first_round.receive_nonce(
-    1,
-    "020ab52d58f00887d5082c41dc85fd0bd3aaa108c2c980e0337145ac7003c28812\
-     03956ec5bd53023261e982ac0c6f5f2e4b6c1e14e9b1992fb62c9bdfcf5b27dc8d"
-        .parse::<PubNonce>()
-        .unwrap()
-)
-.unwrap();
+first_round.receive_nonce(1, their_pubnonces[1].clone()).unwrap();
 
 // ... the round will be complete.
 assert!(first_round.is_complete());
@@ -166,6 +208,7 @@ let mut second_round: SecondRound<&str> = first_round.finalize(seckey, message).
 // Be careful not to send your signature first if your peers
 // might run away without surrendering their signatures in exchange!
 let our_partial_signature: PartialSignature = second_round.our_signature();
+# #[cfg(not(any(feature = "p384", feature = "p521")))]
 assert_eq!(
     our_partial_signature,
     "efd62850b959a76a462f1e42eb3cecc77a5a0982742fff2901456b7d1453a817"
@@ -173,13 +216,15 @@ assert_eq!(
         .unwrap()
 );
 
-second_round.receive_signature(
-    0,
-    "5a476e0126583e9e0ceebb01a34bdd342c72eab92efbe8a1c7f07e793fd88f96"
-        .parse::<PartialSignature>()
-        .unwrap()
-)
-.expect("signer 0's partial signature should be valid");
+# let aggregated_nonce = musig2::AggNonce::sum([
+#     their_pubnonces[0].clone(),
+#     their_pubnonces[1].clone(),
+#     our_public_nonce,
+# ]);
+# let their_signatures = their_partial_signatures(&aggregated_nonce);
+second_round
+    .receive_signature(0, their_signatures[0])
+    .expect("signer 0's partial signature should be valid");
 
 // Same methods as on FirstRound are available for SecondRound.
 assert!(!second_round.is_complete());
@@ -188,13 +233,9 @@ assert_eq!(second_round.holdouts(), &[1]);
 // Receive a partial signature from one of our cosigners. This
 // automatically verifies the partial signature and returns an
 // error if the signature is invalid.
-second_round.receive_signature(
-    1,
-    "45ac8a698fc9e82408367e28a2d257edf6fc49f14dcc8a98c43e9693e7265e7e"
-        .parse::<PartialSignature>()
-        .unwrap()
-)
-.expect("signer 1's partial signature should be valid");
+second_round
+    .receive_signature(1, their_signatures[1])
+    .expect("signer 1's partial signature should be valid");
 
 assert!(second_round.is_complete());
 
@@ -202,6 +243,7 @@ assert!(second_round.is_complete());
 // should succeed with overwhelming probability.
 let final_signature: CompactSignature = second_round.finalize().unwrap();
 
+# #[cfg(not(any(feature = "p384", feature = "p521")))]
 assert_eq!(
     final_signature.to_string(),
     "38fbd82d1d27bb3401042062acfd4e7f54ce93ddf26a4ae87cf71568c1d4e8bb\
@@ -238,33 +280,77 @@ Instead of using [`FirstRound`] and [`SecondRound`], the Functional API is expos
 # use secp256k1::{SecretKey, PublicKey};
 # #[cfg(not(feature = "secp256k1"))]
 # use musig2::secp::{Point as PublicKey, Scalar as SecretKey};
-# use musig2::{KeyAggContext, PartialSignature, PubNonce};
 #
-# let signer_index = 2;
-# let seckey: SecretKey = "10e7721a3aa6de7a98cecdbd7c706c836a907ca46a43235a7b498b12498f98f0"
-#    .parse()
-#    .unwrap();
-#
-# /// Same pubkeys as in previous example
-# let key_agg_ctx =
-#     "0000000003026e14224899cf9c780fef5dd200f92a28cc67f71c0af6fe30b5657ffc943f08f402f3\
-#      b071c064f115ca762ed88c3efd1927ea657c7949698b77255ea25751331f0b03204ea8bc3425b2cb\
-#      c9cb20617f67dc6b202467591d0b26d059e370b71ee392eb"
-#       .parse::<KeyAggContext>()
-#       .unwrap();
-#
-# let aggregated_pubkey: PublicKey = key_agg_ctx.aggregated_pubkey();
 # let message = "hello interwebz!";
-# let nonce_seed = [0xACu8; 32];
+# let signer_index = 2;
+#
+# // The other two signers. On secp256k1 their values come from the BIP-327
+# // example session; on P-384 and P-521 they sign on the active curve.
+# #[cfg(not(any(feature = "p384", feature = "p521")))]
+# let (key_agg_ctx, seckey, their_pubnonces, their_partial_signatures) = {
+#     let key_agg_ctx =
+#         "0000000003026e14224899cf9c780fef5dd200f92a28cc67f71c0af6fe30b5657ffc943f08f402f3\
+#          b071c064f115ca762ed88c3efd1927ea657c7949698b77255ea25751331f0b03204ea8bc3425b2cb\
+#          c9cb20617f67dc6b202467591d0b26d059e370b71ee392eb"
+#             .parse::<musig2::KeyAggContext>()
+#             .unwrap();
+#     let seckey: SecretKey = "10e7721a3aa6de7a98cecdbd7c706c836a907ca46a43235a7b498b12498f98f0"
+#         .parse()
+#         .unwrap();
+#     let their_pubnonces: [musig2::PubNonce; 2] = [
+#         "02af252206259fc1bf588b1f847e15ac78fa840bfb06014cdbddcfcc0e5876f9c9\
+#          0380ab2fc9abe84ef42a8d87062d5094b9ab03f4150003a5449846744a49394e45",
+#         "020ab52d58f00887d5082c41dc85fd0bd3aaa108c2c980e0337145ac7003c28812\
+#          03956ec5bd53023261e982ac0c6f5f2e4b6c1e14e9b1992fb62c9bdfcf5b27dc8d",
+#     ]
+#     .map(|hex| hex.parse().unwrap());
+#     let sigs: [musig2::PartialSignature; 2] = [
+#         "5a476e0126583e9e0ceebb01a34bdd342c72eab92efbe8a1c7f07e793fd88f96",
+#         "45ac8a698fc9e82408367e28a2d257edf6fc49f14dcc8a98c43e9693e7265e7e",
+#     ]
+#     .map(|hex| hex.parse().unwrap());
+#     (key_agg_ctx, seckey, their_pubnonces, move |_: &musig2::AggNonce| sigs)
+# };
+# #[cfg(any(feature = "p384", feature = "p521"))]
+# let (key_agg_ctx, seckey, their_pubnonces, their_partial_signatures) = {
+#     let key = |i: u8| {
+#         let mut b = [0u8; musig2::widths::SCALAR];
+#         b[b.len() - 1] = i;
+#         secp::Scalar::try_from(b).unwrap()
+#     };
+#     let seckeys = [key(0x11), key(0x22), key(0x33)];
+#     let key_agg_ctx = musig2::KeyAggContext::new(seckeys.map(|k| k.base_point_mul())).unwrap();
+#     let secnonces = [0usize, 1].map(|i| {
+#         musig2::SecNonce::build_with_seckey([0x11 * (i as u8 + 1); musig2::widths::NONCE_SEED], seckeys[i])
+#             .with_key_agg_ctx(&key_agg_ctx)
+#             .with_message(&message)
+#             .build()
+#     });
+#     let their_pubnonces = [secnonces[0].public_nonce(), secnonces[1].public_nonce()];
+#     let ctx = key_agg_ctx.clone();
+#     let sigs = move |aggnonce: &musig2::AggNonce| -> [musig2::PartialSignature; 2] {
+#         let [s0, s1] = secnonces;
+#         [
+#             musig2::sign_partial(&ctx, seckeys[0], s0, aggnonce, message).unwrap(),
+#             musig2::sign_partial(&ctx, seckeys[1], s1, aggnonce, message).unwrap(),
+#         ]
+#     };
+#     (key_agg_ctx, seckeys[2], their_pubnonces, sigs)
+# };
+# let aggregated_pubkey: PublicKey = key_agg_ctx.aggregated_pubkey();
+# let nonce_seed = [0xACu8; musig2::widths::NONCE_SEED];
+# use musig2::PartialSignature;
+#
 use musig2::{AggNonce, SecNonce};
 
 let secnonce = SecNonce::build_with_seckey(nonce_seed, seckey)
     .with_message(&message)
-    .with_aggregated_pubkey(aggregated_pubkey)
+    .with_key_agg_ctx(&key_agg_ctx)
     .with_extra_input(&(signer_index as u32).to_be_bytes())
     .build();
 
 let our_public_nonce = secnonce.public_nonce();
+# #[cfg(not(any(feature = "p384", feature = "p521")))]
 assert_eq!(
     our_public_nonce,
     "02d1e90616ea78a612dddfe97de7b5e7e1ceef6e64b7bc23b922eae30fa2475cca\
@@ -276,16 +362,8 @@ assert_eq!(
 // ...Exchange nonces with peers...
 
 let public_nonces = [
-    "02af252206259fc1bf588b1f847e15ac78fa840bfb06014cdbddcfcc0e5876f9c9\
-     0380ab2fc9abe84ef42a8d87062d5094b9ab03f4150003a5449846744a49394e45"
-        .parse::<PubNonce>()
-        .unwrap(),
-
-    "020ab52d58f00887d5082c41dc85fd0bd3aaa108c2c980e0337145ac7003c28812\
-     03956ec5bd53023261e982ac0c6f5f2e4b6c1e14e9b1992fb62c9bdfcf5b27dc8d"
-        .parse::<PubNonce>()
-        .unwrap(),
-
+    their_pubnonces[0].clone(),
+    their_pubnonces[1].clone(),
     our_public_nonce,
 ];
 
@@ -300,13 +378,12 @@ let our_partial_signature: PartialSignature = musig2::sign_partial(
 )
 .expect("error creating partial signature");
 
+// ...Exchange partial signatures with peers...
+let their_signatures = their_partial_signatures(&aggregated_nonce);
+
 let partial_signatures = [
-    "5a476e0126583e9e0ceebb01a34bdd342c72eab92efbe8a1c7f07e793fd88f96"
-        .parse::<PartialSignature>()
-        .unwrap(),
-    "45ac8a698fc9e82408367e28a2d257edf6fc49f14dcc8a98c43e9693e7265e7e"
-        .parse::<PartialSignature>()
-        .unwrap(),
+    their_signatures[0],
+    their_signatures[1],
     our_partial_signature,
 ];
 
@@ -332,7 +409,7 @@ for (i, partial_signature) in partial_signatures.into_iter().enumerate() {
     .expect("received invalid signature from a peer");
 }
 
-let final_signature: [u8; 64] = musig2::aggregate_partial_signatures(
+let final_signature: [u8; musig2::widths::SIGNATURE] = musig2::aggregate_partial_signatures(
     &key_agg_ctx,
     &aggregated_nonce,
     partial_signatures,
@@ -340,6 +417,7 @@ let final_signature: [u8; 64] = musig2::aggregate_partial_signatures(
 )
 .expect("error aggregating signatures");
 
+# #[cfg(not(any(feature = "p384", feature = "p521")))]
 assert_eq!(
     final_signature,
     [
@@ -377,22 +455,65 @@ Here's an example of how to use the State-Machine API to interact with an untrus
 # use secp256k1::{SecretKey, PublicKey};
 # #[cfg(not(feature = "secp256k1"))]
 # use musig2::secp::{Point as PublicKey, Scalar as SecretKey};
-# use musig2::KeyAggContext;
 #
-# /// Same pubkeys as in previous example
-# let key_agg_ctx =
-#     "0000000003026e14224899cf9c780fef5dd200f92a28cc67f71c0af6fe30b5657ffc943f08f402f3\
-#      b071c064f115ca762ed88c3efd1927ea657c7949698b77255ea25751331f0b03204ea8bc3425b2cb\
-#      c9cb20617f67dc6b202467591d0b26d059e370b71ee392eb"
-#       .parse::<KeyAggContext>()
-#       .unwrap();
-#
+# let message = "hello interwebz!";
 # let signer_index = 2;
-# let seckey: SecretKey = "10e7721a3aa6de7a98cecdbd7c706c836a907ca46a43235a7b498b12498f98f0"
-#     .parse()
-#     .unwrap();
 #
+# // The other two signers. On secp256k1 their values come from the BIP-327
+# // example session; on P-384 and P-521 they sign on the active curve.
+# #[cfg(not(any(feature = "p384", feature = "p521")))]
+# let (key_agg_ctx, seckey, their_pubnonces, their_partial_signatures) = {
+#     let key_agg_ctx =
+#         "0000000003026e14224899cf9c780fef5dd200f92a28cc67f71c0af6fe30b5657ffc943f08f402f3\
+#          b071c064f115ca762ed88c3efd1927ea657c7949698b77255ea25751331f0b03204ea8bc3425b2cb\
+#          c9cb20617f67dc6b202467591d0b26d059e370b71ee392eb"
+#             .parse::<musig2::KeyAggContext>()
+#             .unwrap();
+#     let seckey: SecretKey = "10e7721a3aa6de7a98cecdbd7c706c836a907ca46a43235a7b498b12498f98f0"
+#         .parse()
+#         .unwrap();
+#     let their_pubnonces: [musig2::PubNonce; 2] = [
+#         "02af252206259fc1bf588b1f847e15ac78fa840bfb06014cdbddcfcc0e5876f9c9\
+#          0380ab2fc9abe84ef42a8d87062d5094b9ab03f4150003a5449846744a49394e45",
+#         "020ab52d58f00887d5082c41dc85fd0bd3aaa108c2c980e0337145ac7003c28812\
+#          03956ec5bd53023261e982ac0c6f5f2e4b6c1e14e9b1992fb62c9bdfcf5b27dc8d",
+#     ]
+#     .map(|hex| hex.parse().unwrap());
+#     let sigs: [musig2::PartialSignature; 2] = [
+#         "5a476e0126583e9e0ceebb01a34bdd342c72eab92efbe8a1c7f07e793fd88f96",
+#         "45ac8a698fc9e82408367e28a2d257edf6fc49f14dcc8a98c43e9693e7265e7e",
+#     ]
+#     .map(|hex| hex.parse().unwrap());
+#     (key_agg_ctx, seckey, their_pubnonces, move |_: &musig2::AggNonce| sigs)
+# };
+# #[cfg(any(feature = "p384", feature = "p521"))]
+# let (key_agg_ctx, seckey, their_pubnonces, their_partial_signatures) = {
+#     let key = |i: u8| {
+#         let mut b = [0u8; musig2::widths::SCALAR];
+#         b[b.len() - 1] = i;
+#         secp::Scalar::try_from(b).unwrap()
+#     };
+#     let seckeys = [key(0x11), key(0x22), key(0x33)];
+#     let key_agg_ctx = musig2::KeyAggContext::new(seckeys.map(|k| k.base_point_mul())).unwrap();
+#     let secnonces = [0usize, 1].map(|i| {
+#         musig2::SecNonce::build_with_seckey([0x11 * (i as u8 + 1); musig2::widths::NONCE_SEED], seckeys[i])
+#             .with_key_agg_ctx(&key_agg_ctx)
+#             .with_message(&message)
+#             .build()
+#     });
+#     let their_pubnonces = [secnonces[0].public_nonce(), secnonces[1].public_nonce()];
+#     let ctx = key_agg_ctx.clone();
+#     let sigs = move |aggnonce: &musig2::AggNonce| -> [musig2::PartialSignature; 2] {
+#         let [s0, s1] = secnonces;
+#         [
+#             musig2::sign_partial(&ctx, seckeys[0], s0, aggnonce, message).unwrap(),
+#             musig2::sign_partial(&ctx, seckeys[1], s1, aggnonce, message).unwrap(),
+#         ]
+#     };
+#     (key_agg_ctx, seckeys[2], their_pubnonces, sigs)
+# };
 # let aggregated_pubkey: PublicKey = key_agg_ctx.aggregated_pubkey();
+# let nonce_seed = [0xACu8; musig2::widths::NONCE_SEED];
 #
 use musig2::{
     AggNonce, FirstRound, PartialSignature, PubNonce, SecNonceSpices, SecondRound,
@@ -401,7 +522,7 @@ use musig2::{
 let message = "hello interwebz!";
 
 // Normally this should be sampled securely from a CSPRNG.
-let nonce_seed = [0xACu8; 32];
+let nonce_seed = [0xACu8; musig2::widths::NONCE_SEED];
 
 let first_round = FirstRound::new(
     key_agg_ctx.clone(),
@@ -417,16 +538,8 @@ let first_round = FirstRound::new(
 // The aggregator aggregates the group's nonces together
 // and sends us the resulting `AggNonce`.
 let aggregated_nonce = AggNonce::sum([
-    "02af252206259fc1bf588b1f847e15ac78fa840bfb06014cdbddcfcc0e5876f9c9\
-     0380ab2fc9abe84ef42a8d87062d5094b9ab03f4150003a5449846744a49394e45"
-        .parse::<PubNonce>()
-        .unwrap(),
-
-    "020ab52d58f00887d5082c41dc85fd0bd3aaa108c2c980e0337145ac7003c28812\
-     03956ec5bd53023261e982ac0c6f5f2e4b6c1e14e9b1992fb62c9bdfcf5b27dc8d"
-        .parse::<PubNonce>()
-        .unwrap(),
-
+    their_pubnonces[0].clone(),
+    their_pubnonces[1].clone(),
     first_round.our_public_nonce(),
 ]);
 
@@ -436,19 +549,17 @@ let our_partial_signature = first_round
     .sign_for_aggregator(seckey, message, &aggregated_nonce)
     .unwrap();
 
+// The other signers send theirs too.
+let their_signatures = their_partial_signatures(&aggregated_nonce);
 let partial_signatures = [
-    "5a476e0126583e9e0ceebb01a34bdd342c72eab92efbe8a1c7f07e793fd88f96"
-        .parse::<PartialSignature>()
-        .unwrap(),
-    "45ac8a698fc9e82408367e28a2d257edf6fc49f14dcc8a98c43e9693e7265e7e"
-        .parse::<PartialSignature>()
-        .unwrap(),
+    their_signatures[0],
+    their_signatures[1],
     our_partial_signature,
 ];
 
 // The aggregator aggregates the group's partial signatures,
 // either using `SecondRound` or the functional API.
-let final_signature: [u8; 64] = musig2::aggregate_partial_signatures(
+let final_signature: [u8; musig2::widths::SIGNATURE] = musig2::aggregate_partial_signatures(
     &key_agg_ctx,
     &aggregated_nonce,
     partial_signatures,
@@ -478,32 +589,84 @@ The final output of a signature aggregation is a tuple of numbers `(R, s)` where
     <summary><h2>Example</h2></summary>
 
 ```rust
-# use musig2::{AggNonce, KeyAggContext, PartialSignature};
-#
 # fn main() -> Result<(), Box<dyn std::error::Error>> {
-# /// Same pubkeys as in previous example
-# let key_agg_ctx =
-#     "0000000003026e14224899cf9c780fef5dd200f92a28cc67f71c0af6fe30b5657ffc943f08f402f3\
-#      b071c064f115ca762ed88c3efd1927ea657c7949698b77255ea25751331f0b03204ea8bc3425b2cb\
-#      c9cb20617f67dc6b202467591d0b26d059e370b71ee392eb"
-#       .parse::<KeyAggContext>()
-#       .unwrap();
+# #[cfg(feature = "secp256k1")]
+# use secp256k1::{SecretKey, PublicKey};
+# #[cfg(not(feature = "secp256k1"))]
+# use musig2::secp::{Point as PublicKey, Scalar as SecretKey};
+#
 # let message = "hello interwebz!";
-# let partial_signatures = [
-#     "5a476e0126583e9e0ceebb01a34bdd342c72eab92efbe8a1c7f07e793fd88f96"
-#         .parse::<PartialSignature>()
-#         .unwrap(),
-#     "45ac8a698fc9e82408367e28a2d257edf6fc49f14dcc8a98c43e9693e7265e7e"
-#         .parse::<PartialSignature>()
-#         .unwrap(),
-#     "efd62850b959a76a462f1e42eb3cecc77a5a0982742fff2901456b7d1453a817"
-#         .parse::<PartialSignature>()
-#         .unwrap(),
-# ];
-# let aggregated_nonce = "03f9ce0458831f7f8104f014d940db4048c4e045c369c207ec38530360ce7bfd3e\
-#                         023f5d6a34513458188503e7c48c1a6efd75f52e77da57587f372be8f839ecc1f9"
-#     .parse::<AggNonce>()
-#     .unwrap();
+# let signer_index = 2;
+#
+# // The other two signers. On secp256k1 their values come from the BIP-327
+# // example session; on P-384 and P-521 they sign on the active curve.
+# #[cfg(not(any(feature = "p384", feature = "p521")))]
+# let (key_agg_ctx, seckey, their_pubnonces, their_partial_signatures) = {
+#     let key_agg_ctx =
+#         "0000000003026e14224899cf9c780fef5dd200f92a28cc67f71c0af6fe30b5657ffc943f08f402f3\
+#          b071c064f115ca762ed88c3efd1927ea657c7949698b77255ea25751331f0b03204ea8bc3425b2cb\
+#          c9cb20617f67dc6b202467591d0b26d059e370b71ee392eb"
+#             .parse::<musig2::KeyAggContext>()
+#             .unwrap();
+#     let seckey: SecretKey = "10e7721a3aa6de7a98cecdbd7c706c836a907ca46a43235a7b498b12498f98f0"
+#         .parse()
+#         .unwrap();
+#     let their_pubnonces: [musig2::PubNonce; 2] = [
+#         "02af252206259fc1bf588b1f847e15ac78fa840bfb06014cdbddcfcc0e5876f9c9\
+#          0380ab2fc9abe84ef42a8d87062d5094b9ab03f4150003a5449846744a49394e45",
+#         "020ab52d58f00887d5082c41dc85fd0bd3aaa108c2c980e0337145ac7003c28812\
+#          03956ec5bd53023261e982ac0c6f5f2e4b6c1e14e9b1992fb62c9bdfcf5b27dc8d",
+#     ]
+#     .map(|hex| hex.parse().unwrap());
+#     let sigs: [musig2::PartialSignature; 2] = [
+#         "5a476e0126583e9e0ceebb01a34bdd342c72eab92efbe8a1c7f07e793fd88f96",
+#         "45ac8a698fc9e82408367e28a2d257edf6fc49f14dcc8a98c43e9693e7265e7e",
+#     ]
+#     .map(|hex| hex.parse().unwrap());
+#     (key_agg_ctx, seckey, their_pubnonces, move |_: &musig2::AggNonce| sigs)
+# };
+# #[cfg(any(feature = "p384", feature = "p521"))]
+# let (key_agg_ctx, seckey, their_pubnonces, their_partial_signatures) = {
+#     let key = |i: u8| {
+#         let mut b = [0u8; musig2::widths::SCALAR];
+#         b[b.len() - 1] = i;
+#         secp::Scalar::try_from(b).unwrap()
+#     };
+#     let seckeys = [key(0x11), key(0x22), key(0x33)];
+#     let key_agg_ctx = musig2::KeyAggContext::new(seckeys.map(|k| k.base_point_mul())).unwrap();
+#     let secnonces = [0usize, 1].map(|i| {
+#         musig2::SecNonce::build_with_seckey([0x11 * (i as u8 + 1); musig2::widths::NONCE_SEED], seckeys[i])
+#             .with_key_agg_ctx(&key_agg_ctx)
+#             .with_message(&message)
+#             .build()
+#     });
+#     let their_pubnonces = [secnonces[0].public_nonce(), secnonces[1].public_nonce()];
+#     let ctx = key_agg_ctx.clone();
+#     let sigs = move |aggnonce: &musig2::AggNonce| -> [musig2::PartialSignature; 2] {
+#         let [s0, s1] = secnonces;
+#         [
+#             musig2::sign_partial(&ctx, seckeys[0], s0, aggnonce, message).unwrap(),
+#             musig2::sign_partial(&ctx, seckeys[1], s1, aggnonce, message).unwrap(),
+#         ]
+#     };
+#     (key_agg_ctx, seckeys[2], their_pubnonces, sigs)
+# };
+# let aggregated_pubkey: PublicKey = key_agg_ctx.aggregated_pubkey();
+# let nonce_seed = [0xACu8; musig2::widths::NONCE_SEED];
+# let secnonce = musig2::SecNonce::build_with_seckey(nonce_seed, seckey)
+#     .with_key_agg_ctx(&key_agg_ctx)
+#     .with_message(&message)
+#     .with_extra_input(&(signer_index as u32).to_be_bytes())
+#     .build();
+# let aggregated_nonce = musig2::AggNonce::sum([
+#     their_pubnonces[0].clone(),
+#     their_pubnonces[1].clone(),
+#     secnonce.public_nonce(),
+# ]);
+# let ours: musig2::PartialSignature =
+#     musig2::sign_partial(&key_agg_ctx, seckey, secnonce, &aggregated_nonce, message)?;
+# let [s0, s1] = their_partial_signatures(&aggregated_nonce);
+# let partial_signatures = [s0, s1, ours];
 #
 use musig2::{aggregate_partial_signatures, CompactSignature, LiftedSignature};
 
@@ -526,7 +689,7 @@ let final_signature: LiftedSignature = aggregate_partial_signatures(
 )?;
 
 // Or you can convert it directly to a byte array.
-let final_signature: [u8; 64] = aggregate_partial_signatures(
+let final_signature: [u8; musig2::widths::SIGNATURE] = aggregate_partial_signatures(
     // ...
 #     &key_agg_ctx,
 #     &aggregated_nonce,
@@ -558,7 +721,7 @@ let final_signature: secp256k1::schnorr::Signature = aggregate_partial_signature
     // `R` can be any type that impls `From<secp::Point>`.
     // `s` can be any type that impls `From<secp::MaybeScalar>`.
     let (R, s): (secp::Point, secp::MaybeScalar) = signature.unzip();
-    let (R, s): ([u8; 33], [u8; 32]) = signature.unzip();
+    let (R, s): ([u8; musig2::widths::POINT], [u8; musig2::widths::SCALAR]) = signature.unzip();
     # #[cfg(feature = "secp256k1")]
     let (R, s): (secp256k1::PublicKey, secp::MaybeScalar) = signature.unzip();
     # #[cfg(feature = "k256")]
@@ -609,6 +772,78 @@ If the `serde` feature is enabled, the above types implement [`serde::Serialize`
 ```rust
 # #[cfg(feature = "serde")]
 # {
+# #[cfg(feature = "secp256k1")]
+# use secp256k1::{SecretKey, PublicKey};
+# #[cfg(not(feature = "secp256k1"))]
+# use musig2::secp::{Point as PublicKey, Scalar as SecretKey};
+#
+# let message = "hello interwebz!";
+# let signer_index = 2;
+#
+# // The other two signers. On secp256k1 their values come from the BIP-327
+# // example session; on P-384 and P-521 they sign on the active curve.
+# #[cfg(not(any(feature = "p384", feature = "p521")))]
+# let (key_agg_ctx, seckey, their_pubnonces, their_partial_signatures) = {
+#     let key_agg_ctx =
+#         "0000000003026e14224899cf9c780fef5dd200f92a28cc67f71c0af6fe30b5657ffc943f08f402f3\
+#          b071c064f115ca762ed88c3efd1927ea657c7949698b77255ea25751331f0b03204ea8bc3425b2cb\
+#          c9cb20617f67dc6b202467591d0b26d059e370b71ee392eb"
+#             .parse::<musig2::KeyAggContext>()
+#             .unwrap();
+#     let seckey: SecretKey = "10e7721a3aa6de7a98cecdbd7c706c836a907ca46a43235a7b498b12498f98f0"
+#         .parse()
+#         .unwrap();
+#     let their_pubnonces: [musig2::PubNonce; 2] = [
+#         "02af252206259fc1bf588b1f847e15ac78fa840bfb06014cdbddcfcc0e5876f9c9\
+#          0380ab2fc9abe84ef42a8d87062d5094b9ab03f4150003a5449846744a49394e45",
+#         "020ab52d58f00887d5082c41dc85fd0bd3aaa108c2c980e0337145ac7003c28812\
+#          03956ec5bd53023261e982ac0c6f5f2e4b6c1e14e9b1992fb62c9bdfcf5b27dc8d",
+#     ]
+#     .map(|hex| hex.parse().unwrap());
+#     let sigs: [musig2::PartialSignature; 2] = [
+#         "5a476e0126583e9e0ceebb01a34bdd342c72eab92efbe8a1c7f07e793fd88f96",
+#         "45ac8a698fc9e82408367e28a2d257edf6fc49f14dcc8a98c43e9693e7265e7e",
+#     ]
+#     .map(|hex| hex.parse().unwrap());
+#     (key_agg_ctx, seckey, their_pubnonces, move |_: &musig2::AggNonce| sigs)
+# };
+# #[cfg(any(feature = "p384", feature = "p521"))]
+# let (key_agg_ctx, seckey, their_pubnonces, their_partial_signatures) = {
+#     let key = |i: u8| {
+#         let mut b = [0u8; musig2::widths::SCALAR];
+#         b[b.len() - 1] = i;
+#         secp::Scalar::try_from(b).unwrap()
+#     };
+#     let seckeys = [key(0x11), key(0x22), key(0x33)];
+#     let key_agg_ctx = musig2::KeyAggContext::new(seckeys.map(|k| k.base_point_mul())).unwrap();
+#     let secnonces = [0usize, 1].map(|i| {
+#         musig2::SecNonce::build_with_seckey([0x11 * (i as u8 + 1); musig2::widths::NONCE_SEED], seckeys[i])
+#             .with_key_agg_ctx(&key_agg_ctx)
+#             .with_message(&message)
+#             .build()
+#     });
+#     let their_pubnonces = [secnonces[0].public_nonce(), secnonces[1].public_nonce()];
+#     let ctx = key_agg_ctx.clone();
+#     let sigs = move |aggnonce: &musig2::AggNonce| -> [musig2::PartialSignature; 2] {
+#         let [s0, s1] = secnonces;
+#         [
+#             musig2::sign_partial(&ctx, seckeys[0], s0, aggnonce, message).unwrap(),
+#             musig2::sign_partial(&ctx, seckeys[1], s1, aggnonce, message).unwrap(),
+#         ]
+#     };
+#     (key_agg_ctx, seckeys[2], their_pubnonces, sigs)
+# };
+# let aggregated_pubkey: PublicKey = key_agg_ctx.aggregated_pubkey();
+# let nonce_seed = [0xACu8; musig2::widths::NONCE_SEED];
+# #[cfg(any(feature = "p384", feature = "p521"))]
+# let json_data = format!(
+#     "{{\"key_agg_ctx\": \"{:x}\", \"pubnonces\": [\"{:x}\", \"{:x}\"], \
+#      \"secnonce\": \"{:x}\", \"message\": \"attack at dawn\"}}",
+#     key_agg_ctx,
+#     their_pubnonces[0],
+#     their_pubnonces[1],
+#     musig2::SecNonce::build_with_seckey(nonce_seed, seckey).build(),
+# );
 use musig2::{KeyAggContext, PubNonce, SecNonce};
 
 #[derive(serde::Deserialize)]
@@ -619,6 +854,7 @@ struct CustomSigningSession {
     message: String,
 }
 
+# #[cfg(not(any(feature = "p384", feature = "p521")))]
 let json_data = "{
     \"key_agg_ctx\": \"034191a1714ff295b6bc1008aaab813ac5c47bb7d4e64065c0d488b35ead12e0ba\
                        000000020355d7de59c20355f9d8b14ccb60998983e9d73b38f64c9b9f2c4f868c\
@@ -633,15 +869,15 @@ let json_data = "{
                     95B5CAF28D045B973D63E3C99A44B807BDE375FD6CB39E46DC4A511708D0E9D2\
                     024D4B6CD1361032CA9BD2AEB9D900AA4D45D9EAD80AC9423374C451A7254D0766\",
     \"message\": \"attack at dawn\"
-}";
+}".to_string();
 
-let session: CustomSigningSession = serde_json::from_str(json_data).unwrap();
+let session: CustomSigningSession = serde_json::from_str(&json_data).unwrap();
 
 use musig2::BinaryEncoding;
 
 let key_agg_bytes: Vec<u8> = session.key_agg_ctx.to_bytes();
-let first_pubnonce_bytes: [u8; 66] = session.pubnonces[0].to_bytes();
-let secnonce_bytes = <[u8; 97]>::from(session.secnonce);
+let first_pubnonce_bytes: [u8; musig2::widths::PUB_NONCE] = session.pubnonces[0].to_bytes();
+let secnonce_bytes = <[u8; musig2::widths::SEC_NONCE]>::from(session.secnonce);
 
 let decoded_key_agg_ctx = KeyAggContext::from_bytes(&key_agg_bytes).unwrap();
 let decoded_pubnonce = PubNonce::try_from(&first_pubnonce_bytes).unwrap();
@@ -699,22 +935,65 @@ When using the `FirstRound` API, we recommend enabling the `rand` feature on thi
 # use secp256k1::{SecretKey, PublicKey};
 # #[cfg(not(feature = "secp256k1"))]
 # use musig2::secp::{Point as PublicKey, Scalar as SecretKey};
-# use musig2::KeyAggContext;
 #
-# /// Same pubkeys as in previous example
-# let key_agg_ctx =
-#     "0000000003026e14224899cf9c780fef5dd200f92a28cc67f71c0af6fe30b5657ffc943f08f402f3\
-#      b071c064f115ca762ed88c3efd1927ea657c7949698b77255ea25751331f0b03204ea8bc3425b2cb\
-#      c9cb20617f67dc6b202467591d0b26d059e370b71ee392eb"
-#       .parse::<KeyAggContext>()
-#       .unwrap();
-#
+# let message = "hello interwebz!";
 # let signer_index = 2;
-# let seckey: SecretKey = "10e7721a3aa6de7a98cecdbd7c706c836a907ca46a43235a7b498b12498f98f0"
-#     .parse()
-#     .unwrap();
 #
+# // The other two signers. On secp256k1 their values come from the BIP-327
+# // example session; on P-384 and P-521 they sign on the active curve.
+# #[cfg(not(any(feature = "p384", feature = "p521")))]
+# let (key_agg_ctx, seckey, their_pubnonces, their_partial_signatures) = {
+#     let key_agg_ctx =
+#         "0000000003026e14224899cf9c780fef5dd200f92a28cc67f71c0af6fe30b5657ffc943f08f402f3\
+#          b071c064f115ca762ed88c3efd1927ea657c7949698b77255ea25751331f0b03204ea8bc3425b2cb\
+#          c9cb20617f67dc6b202467591d0b26d059e370b71ee392eb"
+#             .parse::<musig2::KeyAggContext>()
+#             .unwrap();
+#     let seckey: SecretKey = "10e7721a3aa6de7a98cecdbd7c706c836a907ca46a43235a7b498b12498f98f0"
+#         .parse()
+#         .unwrap();
+#     let their_pubnonces: [musig2::PubNonce; 2] = [
+#         "02af252206259fc1bf588b1f847e15ac78fa840bfb06014cdbddcfcc0e5876f9c9\
+#          0380ab2fc9abe84ef42a8d87062d5094b9ab03f4150003a5449846744a49394e45",
+#         "020ab52d58f00887d5082c41dc85fd0bd3aaa108c2c980e0337145ac7003c28812\
+#          03956ec5bd53023261e982ac0c6f5f2e4b6c1e14e9b1992fb62c9bdfcf5b27dc8d",
+#     ]
+#     .map(|hex| hex.parse().unwrap());
+#     let sigs: [musig2::PartialSignature; 2] = [
+#         "5a476e0126583e9e0ceebb01a34bdd342c72eab92efbe8a1c7f07e793fd88f96",
+#         "45ac8a698fc9e82408367e28a2d257edf6fc49f14dcc8a98c43e9693e7265e7e",
+#     ]
+#     .map(|hex| hex.parse().unwrap());
+#     (key_agg_ctx, seckey, their_pubnonces, move |_: &musig2::AggNonce| sigs)
+# };
+# #[cfg(any(feature = "p384", feature = "p521"))]
+# let (key_agg_ctx, seckey, their_pubnonces, their_partial_signatures) = {
+#     let key = |i: u8| {
+#         let mut b = [0u8; musig2::widths::SCALAR];
+#         b[b.len() - 1] = i;
+#         secp::Scalar::try_from(b).unwrap()
+#     };
+#     let seckeys = [key(0x11), key(0x22), key(0x33)];
+#     let key_agg_ctx = musig2::KeyAggContext::new(seckeys.map(|k| k.base_point_mul())).unwrap();
+#     let secnonces = [0usize, 1].map(|i| {
+#         musig2::SecNonce::build_with_seckey([0x11 * (i as u8 + 1); musig2::widths::NONCE_SEED], seckeys[i])
+#             .with_key_agg_ctx(&key_agg_ctx)
+#             .with_message(&message)
+#             .build()
+#     });
+#     let their_pubnonces = [secnonces[0].public_nonce(), secnonces[1].public_nonce()];
+#     let ctx = key_agg_ctx.clone();
+#     let sigs = move |aggnonce: &musig2::AggNonce| -> [musig2::PartialSignature; 2] {
+#         let [s0, s1] = secnonces;
+#         [
+#             musig2::sign_partial(&ctx, seckeys[0], s0, aggnonce, message).unwrap(),
+#             musig2::sign_partial(&ctx, seckeys[1], s1, aggnonce, message).unwrap(),
+#         ]
+#     };
+#     (key_agg_ctx, seckeys[2], their_pubnonces, sigs)
+# };
 # let aggregated_pubkey: PublicKey = key_agg_ctx.aggregated_pubkey();
+# let nonce_seed = [0xACu8; musig2::widths::NONCE_SEED];
 #
 # // The group wants to sign something!
 # let message = "hello interwebz!";

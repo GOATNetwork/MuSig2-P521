@@ -985,8 +985,15 @@ mod encodings {
             #[cfg(feature = "secp256k1")]
             let decode_result = secp256k1::PublicKey::from_slice(bytes);
 
-            #[cfg(all(any(feature = "k256", feature = "p384", feature = "p521"), not(feature = "secp256k1")))]
+            #[cfg(all(any(feature = "k256", feature = "p384"), not(feature = "secp256k1")))]
             let decode_result = k256::PublicKey::from_sec1_bytes(bytes);
+
+            // P-521 takes libp521's packed 66-byte form, and SEC1 as well.
+            #[cfg(feature = "p521")]
+            let decode_result = match crate::backend::unpack(bytes) {
+                Some(sec) => k256::PublicKey::from_sec1_bytes(&sec),
+                None => k256::PublicKey::from_sec1_bytes(bytes),
+            };
 
             decode_result
                 .map(Point::from)

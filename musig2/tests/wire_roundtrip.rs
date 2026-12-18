@@ -18,7 +18,7 @@ use musig2::{BinaryEncoding, PubNonce, SecNonce};
 /// A public nonce must survive encode then decode, on any backend.
 #[test]
 fn pubnonce_round_trips() {
-    let secnonce = SecNonce::build_with_pubkey(&mut rand::rngs::OsRng, Point::generator()).build();
+    let secnonce = SecNonce::build_with_seckey(&mut rand::rngs::OsRng, Scalar::one()).build();
     let pubnonce = secnonce.public_nonce();
 
     let bytes = pubnonce.to_bytes();
@@ -39,7 +39,7 @@ fn pubnonce_round_trips() {
 /// A secret nonce must survive encode then decode.
 #[test]
 fn secnonce_round_trips() {
-    let secnonce = SecNonce::build_with_pubkey(&mut rand::rngs::OsRng, Point::generator()).build();
+    let secnonce = SecNonce::build_with_seckey(&mut rand::rngs::OsRng, Scalar::one()).build();
 
     let bytes = secnonce.to_bytes();
     assert_eq!(bytes.len(), musig2::SEC_NONCE_SIZE);
@@ -48,27 +48,31 @@ fn secnonce_round_trips() {
     assert_eq!(decoded.to_bytes().to_vec(), bytes.to_vec());
 }
 
-/// A point must serialize to exactly `1 + SCALAR` bytes.
+/// A point must serialize to exactly `widths::POINT` bytes.
 ///
 /// This is the invariant whose violation caused the fifth defect. secp256k1
-/// gives 33 = 1 + 32, P-384 gives 49 = 1 + 48, and P-521 gave 133 until it was
-/// switched to the compressed form.
+/// gives 33 = 1 + 32 and P-384 49 = 1 + 48, compressed SEC1. P-521 gave 133
+/// until it was switched to the compressed form, and now gives 66: libp521's
+/// packed form, with Y's parity in a spare bit of X.
 #[test]
-fn point_serializes_to_one_plus_scalar() {
+fn point_serializes_to_point_width() {
     let g = Point::generator();
     let bytes = g.serialize();
     assert_eq!(
         bytes.len(),
-        musig2::widths::SCALAR + 1,
-        "Point::serialize must return 1 + SCALAR bytes"
+        musig2::widths::POINT,
+        "Point::serialize must return widths::POINT bytes"
     );
 
-    // And the first byte is a SEC1 compressed marker.
+    #[cfg(not(feature = "p521"))]
     assert!(
         bytes[0] == 0x02 || bytes[0] == 0x03,
         "first byte must be the compressed marker, got {:#04x}",
         bytes[0]
     );
+    // Packed: only the parity bit and X's high bit may be set.
+    #[cfg(feature = "p521")]
+    assert_eq!(bytes[0] & 0x7e, 0, "spare bits must be clear, got {:#04x}", bytes[0]);
 }
 
 /// An x-only public key must serialize to exactly `SCALAR` bytes.
@@ -84,4 +88,26 @@ fn xonly_serializes_to_scalar() {
 fn scalar_serializes_to_scalar() {
     let s = Scalar::random(&mut rand::rngs::OsRng);
     assert_eq!(s.serialize().len(), musig2::widths::SCALAR);
+}
+/// A key aggregation context, plain and tweaked, must survive encode then
+/// decode. Its encoding once hard-coded secp256k1's 32- and 33-byte widths.
+#[test]
+fn key_agg_ctx_round_trips() {
+    use musig2::KeyAggContext;
+
+    let key = |i: u8| {
+        let mut b = [0u8; musig2::widths::SCALAR];
+        b[b.len() - 1] = i;
+        Scalar::try_from(b).unwrap()
+    };
+    let pubkeys: Vec<Point> = [3u8, 5, 7].iter().map(|&i| key(i).base_point_mul()).collect();
+    let plain = KeyAggContext::new(pubkeys).unwrap();
+    let tweaked = plain.clone().with_plain_tweak(key(9)).unwrap();
+
+    for ctx in [plain, tweaked] {
+        let bytes = ctx.to_bytes();
+        assert_eq!(KeyAggContext::from_bytes(&bytes).unwrap(), ctx);
+        assert_eq!(format!("{:x}", ctx).parse::<KeyAggContext>().unwrap(), ctx);
+        assert!(KeyAggContext::from_bytes(&bytes[..bytes.len() - 1]).is_err());
+    }
 }
