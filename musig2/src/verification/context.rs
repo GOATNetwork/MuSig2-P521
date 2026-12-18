@@ -211,16 +211,51 @@ impl<'a> SessionVerificationContext<'a> {
         if pubkeys.len() != n || pubnonces.len() != n {
             return Err(BatchVerifyError::LengthMismatch);
         }
-        let mut given = pubkeys.to_vec();
-        let mut group = self.key_agg_ctx.ordered_pubkeys.clone();
-        given.sort_unstable();
-        group.sort_unstable();
-        if given != group {
-            return Err(BatchVerifyError::NotCommittee);
-        }
-        if AggNonce::sum(pubnonces) != self.values.aggregated_nonce {
-            return Err(BatchVerifyError::NonceMismatch);
+        match self.committee_mismatch(&sorted_committee(self.key_agg_ctx), pubkeys, pubnonces) {
+            Some(CommitteeMismatch::Keys) => return Err(BatchVerifyError::NotCommittee),
+            Some(CommitteeMismatch::Nonces) => return Err(BatchVerifyError::NonceMismatch),
+            None => {}
         }
         self.verify_batch(rng, partial_signatures, pubkeys, pubnonces)
+    }
+}
+
+/// Why a batch is not a session's complete committee.
+#[cfg(feature = "rand")]
+pub(super) enum CommitteeMismatch {
+    /// The keys are not the group's ordered keys, each exactly once.
+    Keys,
+    /// The public nonces do not sum to the session's aggregated nonce.
+    Nonces,
+}
+
+/// The group's ordered keys, sorted, for comparing as a multiset.
+#[cfg(feature = "rand")]
+pub(super) fn sorted_committee(key_agg_ctx: &KeyAggContext) -> Vec<Point> {
+    let mut keys = key_agg_ctx.ordered_pubkeys.clone();
+    keys.sort_unstable();
+    keys
+}
+
+#[cfg(feature = "rand")]
+impl SessionVerificationContext<'_> {
+    /// Checks, without curve arithmetic, that `pubkeys` are `sorted_committee`
+    /// as a multiset and that `pubnonces` sum to this session's aggregated
+    /// nonce. The lists must have equal lengths.
+    pub(super) fn committee_mismatch(
+        &self,
+        sorted_committee: &[Point],
+        pubkeys: &[Point],
+        pubnonces: &[PubNonce],
+    ) -> Option<CommitteeMismatch> {
+        let mut given = pubkeys.to_vec();
+        given.sort_unstable();
+        if given != sorted_committee {
+            return Some(CommitteeMismatch::Keys);
+        }
+        if AggNonce::sum(pubnonces) != self.values.aggregated_nonce {
+            return Some(CommitteeMismatch::Nonces);
+        }
+        None
     }
 }

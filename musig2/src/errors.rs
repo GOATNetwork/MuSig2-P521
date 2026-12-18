@@ -235,6 +235,12 @@ pub enum CrossSessionVerifyError {
     /// not verify, or a public key outside the group. Each was checked on its
     /// own.
     Invalid(Vec<(usize, usize)>),
+
+    /// This session's public keys are not the committee, each exactly once.
+    NotCommittee(usize),
+
+    /// This session's public nonces do not sum to its aggregated nonce.
+    NonceMismatch(usize),
 }
 impl fmt::Display for CrossSessionVerifyError {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
@@ -243,6 +249,8 @@ impl fmt::Display for CrossSessionVerifyError {
             Self::LengthMismatch(j) => write!(f, "session {j}: batch lists have different lengths"),
             Self::DifferentGroup(j) => write!(f, "session {j} has a different group of signers"),
             Self::Invalid(pairs) => write!(f, "invalid partial signatures at {pairs:?}"),
+            Self::NotCommittee(j) => write!(f, "session {j}: batch keys are not the committee"),
+            Self::NonceMismatch(j) => write!(f, "session {j}: batch nonces do not sum to the aggregated nonce"),
         }
     }
 }

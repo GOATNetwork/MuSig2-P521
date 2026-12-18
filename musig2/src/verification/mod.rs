@@ -25,7 +25,7 @@ pub(crate) use context::SessionValues;
 /// each chunk adds one `s * G` and its own key terms.
 pub const MAX_BATCH_TERMS: usize = 1 << 15;
 #[cfg(feature = "rand")]
-pub use cross_session::{verify_batch_across_sessions, SessionBatch};
+pub use cross_session::{verify_batch_across_sessions, verify_complete_committees_across_sessions, SessionBatch};
 
 use crate::errors::VerifyError;
 use crate::{AggNonce, KeyAggContext, PartialSignature, PubNonce};
