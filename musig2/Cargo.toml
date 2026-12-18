@@ -83,9 +83,19 @@ path = "benches/protocol.rs"
 harness = false
 
 [[bench]]
+name = "libp521"
+path = "benches/libp521.rs"
+harness = false
+required-features = ["p521"]
+
+[[bench]]
 name = "curves"
 path = "benches/curves.rs"
 harness = false
+
+[[test]]
+name = "libp521_vectors"
+path = "tests/libp521_vectors.rs"
 
 [[test]]
 name = "adaptor_rounds"
