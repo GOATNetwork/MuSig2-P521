@@ -440,7 +440,7 @@ impl<M: AsRef<[u8]>> SecondRound<M> {
 #[cfg(all(test, not(feature = "p384"), not(feature = "p521")))]
 mod tests {
     use super::*;
-    use crate::{verify_single, LiftedSignature};
+    use crate::{sign_partial, verify_single, LiftedSignature};
     use secp::Scalar;
 
     #[test]
