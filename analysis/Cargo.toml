@@ -2,7 +2,7 @@
 name = "pqmusig2-analysis"
 version = "0.1.0"
 edition = "2021"
-description = "Width and hash analysis behind the PQMuSig2 fork; the forked crates are musig2/ and secp/"
+description = "Width and hash analysis behind the XMuSig2 fork; the forked crates are musig2/ and secp/"
 license = "Unlicense"
 
 # This crate is the original width analysis, kept for reference. The forked

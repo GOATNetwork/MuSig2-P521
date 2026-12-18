@@ -21,7 +21,7 @@ use secp::{MaybePoint, Scalar};
 use crate::{AdaptorSignature, Keypair, LiftedSignature};
 
 use hmac::digest::FixedOutput as _;
-use hmac::Mac as _;
+use hmac::{KeyInit as _, Mac as _};
 use sha2::Digest as _;
 
 fn hmac_sha256(key: &[u8; 32], msg: &[u8]) -> [u8; 32] {

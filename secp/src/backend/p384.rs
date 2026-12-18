@@ -2,7 +2,7 @@ use once_cell::sync::Lazy;
 
 #[cfg(not(feature = "secp256k1"))]
 use p384::elliptic_curve::point::AffineCoordinates as _;
-use p384::elliptic_curve::sec1::ToEncodedPoint as _;
+use p384::elliptic_curve::sec1::ToSec1Point as _;
 
 use crate::errors::InvalidPointBytes;
 use crate::{MaybePoint, MaybeScalar, Point, Scalar};
@@ -18,17 +18,9 @@ pub(crate) fn scalar_from_be(bytes: &[u8]) -> Option<Scalar> {
     }
     // Reduce the full byte string modulo the group order. For a value already
     // below the order this is the identity.
-    use p384::elliptic_curve::bigint::{ArrayEncoding as _, U384};
     use p384::Scalar as P384Scalar;
-    if bytes.len() != 48 {
-        return None;
-    }
-    use p384::elliptic_curve::generic_array::GenericArray;
-    // from_slice returns Option<&GenericArray>, not a Result.
-    type Fbs = <p384::NistP384 as p384::elliptic_curve::Curve>::FieldBytesSize;
-    // Length is checked above, so from_slice cannot panic here.
-    let arr: GenericArray<u8, Fbs> = *GenericArray::<u8, Fbs>::from_slice(bytes);
-    let fe = P384Scalar::reduce(U384::from_be_byte_array(arr));
+    let arr = p384::FieldBytes::try_from(bytes).ok()?;
+    let fe = <P384Scalar as Reduce<p384::FieldBytes>>::reduce(&arr);
     // CtOption, not Option: convert explicitly.
     let nz = p384::NonZeroScalar::new(fe.into()).into_option()?;
     Some(Scalar::from(nz))
@@ -129,14 +121,10 @@ impl MaybeScalar {
     /// original's reduction circuit.
     fn reduce_from_p384<const N: usize>(z_bytes: &[u8; N]) -> Self {
         // Reduce modulo the group order, not the field prime.
-        use p384::elliptic_curve::bigint::{ArrayEncoding as _, U384};
-        use p384::elliptic_curve::generic_array::GenericArray;
         use p384::elliptic_curve::ops::Reduce;
         use p384::Scalar as P384Scalar;
-        type Fbs = <p384::NistP384 as p384::elliptic_curve::Curve>::FieldBytesSize;
-        let arr: GenericArray<u8, Fbs> =
-            *GenericArray::<u8, Fbs>::from_slice(&z_bytes[..]);
-        let fe = <P384Scalar as Reduce<U384>>::reduce(U384::from_be_byte_array(arr));
+        let arr = p384::FieldBytes::try_from(&z_bytes[..]).expect("48-byte input");
+        let fe = <P384Scalar as Reduce<p384::FieldBytes>>::reduce(&arr);
         match p384::NonZeroScalar::new(fe.into()).into_option() {
             Some(nz) => Self::from(Scalar::from(nz)),
             None => Self::Zero,
@@ -158,14 +146,10 @@ impl From<u128> for MaybeScalar {
         // scalar. A u128 is far below the P-384 order, so the
         // reduction is the identity; this exists to keep the
         // helper total rather than to exercise reduction.
-        use p384::elliptic_curve::generic_array::GenericArray;
         use p384::elliptic_curve::ops::Reduce;
-        use p384::elliptic_curve::bigint::{ArrayEncoding as _, U384};
         use p384::Scalar as P384Scalar;
-        type Fbs = <p384::NistP384 as p384::elliptic_curve::Curve>::FieldBytesSize;
-        let ga: GenericArray<u8, Fbs> =
-            *GenericArray::<u8, Fbs>::from_slice(&arr);
-        let fe = <P384Scalar as Reduce<U384>>::reduce(U384::from_be_byte_array(ga));
+        let ga = p384::FieldBytes::from(arr);
+        let fe = <P384Scalar as Reduce<p384::FieldBytes>>::reduce(&ga);
         match p384::NonZeroScalar::new(fe.into()).into_option() {
             Some(nz) => MaybeScalar::from(Scalar::from(nz)),
             None => MaybeScalar::Zero,
@@ -203,7 +187,7 @@ impl Point {
     /// failing cleanly -- the failure mode is worth naming, because a panic in
     /// a serialization path is how a width bug escapes review.
     pub fn serialize(&self) -> [u8; 49] {
-        let encoded_point = self.inner.to_encoded_point(true);
+        let encoded_point = self.inner.to_sec1_point(true);
         let bytes = encoded_point.as_bytes();
         let mut out = [0u8; 49];
         out.copy_from_slice(bytes);
@@ -229,16 +213,9 @@ impl Point {
     pub fn lift_x(x_bytes: &[u8; 48]) -> Result<Point, InvalidPointBytes> {
         use p384::elliptic_curve::{
             point::{DecompressPoint, NonIdentity},
-            generic_array::GenericArray,
             subtle::Choice,
-            Curve,
         };
-        // Build the field bytes by copy: generic-array's From is not
-        // implemented for a bare array reference. The size type is named
-        // explicitly because inference cannot recover it through the alias.
-        type Fbs = <p384::NistP384 as Curve>::FieldBytesSize;
-        let mut field_bytes: GenericArray<u8, Fbs> = GenericArray::default();
-        field_bytes.copy_from_slice(x_bytes);
+        let field_bytes = p384::FieldBytes::from(*x_bytes);
 
         // DecompressPoint::decompress takes the parity of y, because an
         // x-coordinate alone does not determine the point. BIP340's convention

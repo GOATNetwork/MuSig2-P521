@@ -37,7 +37,7 @@ secp256k1::PublicKey::from(point);
 
 # #[cfg(feature = "k256")]
 # {
-let seckey = k256::SecretKey::random(&mut rand::rngs::OsRng);
+let seckey = k256::SecretKey::from(secp::Scalar::random(&mut rand::rngs::OsRng));
 let scalar = secp::Scalar::from(seckey);
 k256::SecretKey::from(scalar);
 k256::Scalar::from(scalar);

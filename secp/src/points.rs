@@ -15,7 +15,7 @@ use k256::elliptic_curve::point::AffineCoordinates as _;
 use crate::k256;
 
 #[cfg(any(feature = "k256", feature = "p384", feature = "p521"))]
-use k256::elliptic_curve::sec1::ToEncodedPoint as _;
+use k256::elliptic_curve::sec1::ToSec1Point as _;
 
 use crate::backend::GENERATOR_POINT_BYTES;
 pub use crate::backend::{COMPRESSED_POINT_BYTES, UNCOMPRESSED_POINT_BYTES};
@@ -94,7 +94,7 @@ impl Point {
 
         #[cfg(all(any(feature = "k256", feature = "p384", feature = "p521"), not(feature = "secp256k1")))]
         return {
-            let encoded_point = self.inner.to_encoded_point(false);
+            let encoded_point = self.inner.to_sec1_point(false);
             <[u8; UNCOMPRESSED_POINT_BYTES]>::try_from(encoded_point.as_bytes()).unwrap()
         };
     }
@@ -583,8 +583,8 @@ mod std_traits {
                 // The `k256` crate implements `Ord` based on uncompressed encoding.
                 // To match BIP327, we must sort keys based on their compressed encoding.
                 self.inner
-                    .to_encoded_point(true)
-                    .cmp(&other.inner.to_encoded_point(true))
+                    .to_sec1_point(true)
+                    .cmp(&other.inner.to_sec1_point(true))
             }
         }
 
@@ -746,7 +746,7 @@ mod conversions {
                 fn from(pubkey: k256::PublicKey) -> Self {
                     #[cfg(feature = "secp256k1")]
                     let inner = {
-                        let encoded_point = pubkey.to_encoded_point(false);
+                        let encoded_point = pubkey.to_sec1_point(false);
                         secp256k1::PublicKey::from_slice(encoded_point.as_bytes()).unwrap()
                     };
 
@@ -785,16 +785,16 @@ mod conversions {
         mod encoded_point {
             use super::*;
 
-            impl TryFrom<k256::EncodedPoint> for Point {
+            impl TryFrom<k256::Sec1Point> for Point {
                 type Error = InvalidPointBytes;
-                fn try_from(encoded_point: k256::EncodedPoint) -> Result<Self, Self::Error> {
+                fn try_from(encoded_point: k256::Sec1Point) -> Result<Self, Self::Error> {
                     Self::from_slice(encoded_point.as_bytes())
                 }
             }
 
-            impl TryFrom<k256::EncodedPoint> for MaybePoint {
+            impl TryFrom<k256::Sec1Point> for MaybePoint {
                 type Error = InvalidPointBytes;
-                fn try_from(encoded_point: k256::EncodedPoint) -> Result<Self, Self::Error> {
+                fn try_from(encoded_point: k256::Sec1Point) -> Result<Self, Self::Error> {
                     if encoded_point.is_identity() {
                         return Ok(MaybePoint::Infinity);
                     }
@@ -802,21 +802,21 @@ mod conversions {
                 }
             }
 
-            impl From<Point> for k256::EncodedPoint {
+            impl From<Point> for k256::Sec1Point {
                 fn from(point: Point) -> Self {
-                    k256::EncodedPoint::from(MaybePoint::Valid(point))
+                    k256::Sec1Point::from(MaybePoint::Valid(point))
                 }
             }
 
-            impl From<MaybePoint> for k256::EncodedPoint {
+            impl From<MaybePoint> for k256::Sec1Point {
                 /// Encodes a valid point uncompressed, and infinity as the SEC1
                 /// identity.
                 fn from(maybe_point: MaybePoint) -> Self {
                     match maybe_point {
                         Valid(point) => {
-                            k256::EncodedPoint::from_bytes(point.serialize_uncompressed()).unwrap()
+                            k256::Sec1Point::from_bytes(point.serialize_uncompressed()).unwrap()
                         }
-                        Infinity => k256::EncodedPoint::identity(),
+                        Infinity => k256::Sec1Point::identity(),
                     }
                 }
             }
@@ -835,7 +835,7 @@ mod conversions {
             impl From<k256::AffinePoint> for MaybePoint {
                 fn from(affine_point: k256::AffinePoint) -> Self {
                     #[cfg(feature = "secp256k1")]
-                    return MaybePoint::try_from(affine_point.to_encoded_point(false)).unwrap();
+                    return MaybePoint::try_from(affine_point.to_sec1_point(false)).unwrap();
 
                     #[cfg(not(feature = "secp256k1"))]
                     return Point::try_from(affine_point)
@@ -1295,7 +1295,7 @@ mod tests {
         assert_eq!(
             GENERATOR_POINT_BYTES,
             k256::AffinePoint::GENERATOR
-                .to_encoded_point(false)
+                .to_sec1_point(false)
                 .as_bytes(),
         );
 

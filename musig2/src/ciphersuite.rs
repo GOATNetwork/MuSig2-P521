@@ -108,7 +108,7 @@ mod suite {
 #[cfg(feature = "p384")]
 mod suite {
     use super::{dst, widths, MaybeScalar};
-    use p384::elliptic_curve::hash2curve::{hash_to_field, ExpandMsg, ExpandMsgXmd, Expander};
+    use p384::hash2curve::{hash_to_field, ExpandMsg, ExpandMsgXmd, Expander};
 
     type Expand = ExpandMsgXmd<sha2::Sha384>;
 
@@ -121,9 +121,11 @@ mod suite {
         let dst = dst(tag);
         let dsts = [dst.as_slice()];
         let mut out = vec![0u8; widths::HASH];
-        Expand::expand_message(&[&msg], &dsts, out.len())
+        let len = core::num::NonZeroU16::new(widths::HASH as u16).expect("48 is nonzero");
+        <Expand as ExpandMsg<p384::elliptic_curve::consts::U24>>::expand_message(&[&msg], &dsts, len)
             .expect("expand_message_xmd accepts a 48-byte output and a short DST")
-            .fill_bytes(&mut out);
+            .fill_bytes(&mut out)
+            .expect("the expander holds exactly 48 bytes");
         out
     }
 
@@ -132,8 +134,8 @@ mod suite {
         let msg: &[u8] = &msg;
         let dst = dst(tag);
         let dsts = [dst.as_slice()];
-        let mut out = [p384::Scalar::ZERO];
-        hash_to_field::<Expand, p384::Scalar>(&[msg], &dsts, &mut out)
+        use p384::elliptic_curve::consts::{U24, U72};
+        let out: [p384::Scalar; 1] = hash_to_field::<1, Expand, U24, p384::Scalar, U72>(&[msg], &dsts)
             .expect("hash_to_field accepts a 72-byte expansion and a short DST");
         MaybeScalar::from(out[0])
     }
@@ -191,11 +193,11 @@ mod suite {
 
     /// Reduces 66 bytes modulo the group order, over all 528 bits.
     pub(crate) fn reduce(bytes: &[u8; 66]) -> p521::Scalar {
-        use p521::elliptic_curve::bigint::{Encoding as _, NonZero, U576};
+        use p521::elliptic_curve::bigint::{NonZero, U576};
         use p521::elliptic_curve::{Curve as _, PrimeField as _};
         let mut wide = [0u8; 72];
         wide[6..].copy_from_slice(bytes);
-        let n = NonZero::new(p521::NistP521::ORDER).unwrap();
+        let n = NonZero::new(*p521::NistP521::ORDER.as_ref()).unwrap();
         let r = U576::from_be_slice(&wide).rem(&n);
         let mut repr = p521::FieldBytes::default();
         repr.copy_from_slice(&r.to_be_bytes()[6..]);

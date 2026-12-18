@@ -106,7 +106,21 @@ impl Scalar {
         let inner = secp256k1::SecretKey::new(rng);
 
         #[cfg(all(any(feature = "k256", feature = "p384", feature = "p521"), not(feature = "secp256k1")))]
-        let inner = k256::NonZeroScalar::random(rng);
+        let inner = {
+            // Rejection sampling over the scalar width. RustCrypto 0.14 takes
+            // rand_core 0.10 RNGs, so draw bytes from the rand 0.8 RNG here.
+            let mut bytes = k256::FieldBytes::default();
+            loop {
+                rng.fill_bytes(&mut bytes);
+                #[cfg(feature = "p521")]
+                {
+                    bytes[0] &= 0x01;
+                }
+                if let Some(nz) = k256::NonZeroScalar::from_repr(bytes).into_option() {
+                    break nz;
+                }
+            }
+        };
 
         Scalar::from(inner)
     }
@@ -170,23 +184,20 @@ impl Scalar {
         // Excluding p384 explicitly keeps the two branches mutually exclusive.
         #[cfg(all(not(feature = "k256"), not(feature = "p384"), not(feature = "p521")))]
         return {
-            use crypto_bigint::modular::constant_mod::ResidueParams as _;
-            use crypto_bigint::Encoding as _;
-            use crypto_bigint::Invert as _;
+            use crypto_bigint::modular::ConstMontyForm;
 
-            crypto_bigint::impl_modulus!(
+            crypto_bigint::const_monty_params!(
                 CurveModulus,
                 crypto_bigint::U256,
                 "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141" // curve order
             );
 
-            let bigint = crypto_bigint::U256::from_be_bytes(self.serialize());
-            let residue = crypto_bigint::const_residue!(bigint, CurveModulus);
-            let nz_residue: crypto_bigint::NonZero<_> =
-                crypto_bigint::NonZero::new(residue).unwrap();
-            let inverted_bytes = nz_residue.invert().retrieve().to_be_bytes();
+            let bigint = crypto_bigint::U256::from_be_slice(&self.serialize());
+            let residue = ConstMontyForm::<CurveModulus, { crypto_bigint::U256::LIMBS }>::new(&bigint);
+            // A Scalar is nonzero, so the inverse exists.
+            let inverted_bytes = residue.invert().unwrap().retrieve().to_be_bytes();
 
-            Self::try_from(&inverted_bytes).unwrap()
+            Self::try_from(inverted_bytes.as_ref()).unwrap()
         };
     }
 }
@@ -1720,16 +1731,15 @@ mod tests {
 
             #[cfg(any(feature = "k256", feature = "p384", feature = "p521"))]
             {
-                use crypto_bigint::U256;
                 use k256::elliptic_curve::ops::{Reduce, ReduceNonZero};
 
                 let input_field_bytes = k256::FieldBytes::from(input);
                 let expected =
                     <[u8; 32]>::from(k256::FieldBytes::from(
-                        <k256::Scalar as Reduce<U256>>::reduce_bytes(&input_field_bytes),
+                        <k256::Scalar as Reduce<k256::FieldBytes>>::reduce(&input_field_bytes),
                     ));
                 let nonzero_expected = <[u8; 32]>::from(k256::FieldBytes::from(
-                    <k256::NonZeroScalar as ReduceNonZero<U256>>::reduce_nonzero_bytes(
+                    <k256::NonZeroScalar as ReduceNonZero<k256::FieldBytes>>::reduce_nonzero(
                         &input_field_bytes,
                     ),
                 ));

@@ -8,7 +8,7 @@ use k256::elliptic_curve::point::AffineCoordinates as _;
 use k256::elliptic_curve::point::DecompactPoint as _;
 
 #[cfg(feature = "k256")]
-use k256::elliptic_curve::sec1::ToEncodedPoint as _;
+use k256::elliptic_curve::sec1::ToSec1Point as _;
 
 use crate::errors::InvalidPointBytes;
 use crate::scalars::ct_slice_lex_cmp;
@@ -237,7 +237,7 @@ impl Point {
 
         #[cfg(feature = "k256")]
         return {
-            let encoded_point = self.inner.to_encoded_point(true);
+            let encoded_point = self.inner.to_sec1_point(true);
             <[u8; 33]>::try_from(encoded_point.as_bytes()).unwrap()
         };
     }
