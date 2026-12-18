@@ -67,6 +67,26 @@ impl MaybePoint {
     }
 }
 
+impl MaybePoint {
+    /// [`MaybePoint::lincomb_vartime`] for a number of terms known only at run
+    /// time, such as a batch of signatures. Public inputs only; see the
+    /// [module documentation](crate::vartime).
+    pub fn lincomb_vartime_slice(terms: &[(MaybePoint, MaybeScalar)]) -> MaybePoint {
+        #[cfg(feature = "secp256k1")]
+        return terms.iter().map(|&(p, k)| k * p).sum();
+
+        #[cfg(all(any(feature = "k256", feature = "p384", feature = "p521"), not(feature = "secp256k1")))]
+        return {
+            use k256::elliptic_curve::ops::LinearCombination as _;
+            let terms: Vec<(k256::ProjectivePoint, k256::Scalar)> = terms
+                .iter()
+                .map(|(p, k)| (projective(p), k256::Scalar::from(*k)))
+                .collect();
+            from_projective(k256::ProjectivePoint::lincomb_vartime(terms.as_slice()))
+        };
+    }
+}
+
 #[cfg(all(test, feature = "rand"))]
 mod tests {
     use crate::{MaybePoint, MaybeScalar, Scalar, G};
@@ -93,6 +113,17 @@ mod tests {
             assert_eq!(MaybePoint::lincomb_vartime([(p, short)]), short * p);
         }
         assert_eq!(MaybeScalar::Zero.base_point_mul_vartime(), MaybePoint::Infinity);
+        let terms: Vec<(MaybePoint, MaybeScalar)> = (0..9)
+            .map(|_| {
+                (
+                    MaybePoint::from(Scalar::random(&mut rng) * G),
+                    MaybeScalar::from(Scalar::random(&mut rng)),
+                )
+            })
+            .collect();
+        let expected: MaybePoint = terms.iter().map(|&(p, k)| k * p).sum();
+        assert_eq!(MaybePoint::lincomb_vartime_slice(&terms), expected);
+        assert_eq!(MaybePoint::lincomb_vartime_slice(&[]), MaybePoint::Infinity);
         let p = MaybePoint::from(Scalar::one() * G);
         assert_eq!(
             MaybePoint::lincomb_vartime([(p, MaybeScalar::one()), (-p, MaybeScalar::one())]),

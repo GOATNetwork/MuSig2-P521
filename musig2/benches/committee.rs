@@ -8,6 +8,8 @@
 //! - `verify_all_partials_shared`: the same checks through one
 //!   `SessionVerificationContext`, built inside the timed loop, so the
 //!   session's `b`, final nonce and challenge are computed once.
+//! - `verify_all_partials_batch`: one `verify_batch` call on that context, a
+//!   single random linear combination with 256-bit weights.
 //! - `aggregate_and_verify`: `aggregate_partial_signatures`, which checks the
 //!   final signature, plus a separate `verify_single`.
 //!
@@ -75,6 +77,16 @@ fn bench_committee(c: &mut Criterion) {
             for i in 0..SIGNERS {
                 ctx.verify(psigs[i], pubkeys[i], &pubnonces[i]).expect("verify partial");
             }
+        })
+    });
+
+    group.bench_function("verify_all_partials_batch", |b| {
+        let mut rng = rand::thread_rng();
+        b.iter(|| {
+            SessionVerificationContext::new(&keyagg, &aggnonce, MaybePoint::Infinity, message)
+                .expect("session")
+                .verify_batch(&mut rng, &psigs, &pubkeys, &pubnonces)
+                .expect("verify batch");
         })
     });
 

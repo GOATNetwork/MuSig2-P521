@@ -183,6 +183,31 @@ impl fmt::Display for VerifyError {
 }
 impl Error for VerifyError {}
 
+/// Error returned when a batch of partial signatures fails to verify.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub enum BatchVerifyError {
+    /// The partial signature, public key and public nonce lists have
+    /// different lengths.
+    LengthMismatch,
+
+    /// The batch is empty.
+    Empty,
+
+    /// These positions in the batch hold a partial signature that does not
+    /// verify, or a public key outside the group. Each was checked on its own.
+    Invalid(Vec<usize>),
+}
+impl fmt::Display for BatchVerifyError {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Self::LengthMismatch => write!(f, "batch lists have different lengths"),
+            Self::Empty => write!(f, "batch is empty"),
+            Self::Invalid(indices) => write!(f, "invalid partial signatures at {indices:?}"),
+        }
+    }
+}
+impl Error for BatchVerifyError {}
+
 impl From<VerifyError> for SigningError {
     fn from(_: VerifyError) -> Self {
         SigningError::SelfVerifyFail
