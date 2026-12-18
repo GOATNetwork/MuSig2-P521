@@ -73,7 +73,7 @@ fn bench_session(c: &mut Criterion) {
 
             let psigs: Vec<PartialSignature> = keypairs
                 .iter()
-                .zip(secnonces.iter().cloned())
+                .zip(secnonces.into_iter())
                 .map(|(kp, sn)| {
                     sign_partial(&keyagg, *kp, sn, &aggnonce, message)
                         .expect("partial sign")

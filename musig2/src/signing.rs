@@ -411,7 +411,7 @@ mod tests {
             let partial_signature: PartialSignature = sign_partial(
                 &key_agg_ctx,
                 vectors.seckey,
-                secnonce.clone(),
+                secnonce.duplicate(),
                 &aggregated_nonce,
                 message,
             )
@@ -428,7 +428,7 @@ mod tests {
             let partial_adaptor_signature: PartialSignature = sign_partial_adaptor(
                 &key_agg_ctx,
                 vectors.seckey,
-                secnonce.clone(),
+                secnonce.duplicate(),
                 &aggregated_nonce,
                 adaptor_point,
                 message,
@@ -495,7 +495,7 @@ mod tests {
                 sign_partial::<PartialSignature>(
                     &key_agg_ctx,
                     vectors.seckey,
-                    secnonce.clone(),
+                    secnonce.duplicate(),
                     &aggregated_nonce,
                     message,
                 ),
@@ -733,7 +733,7 @@ mod tests {
             let partial_signature: PartialSignature = sign_partial(
                 &key_agg_ctx,
                 vectors.seckey,
-                vectors.secret_nonces.clone(),
+                vectors.secret_nonces.duplicate(),
                 &vectors.aggregated_nonce,
                 &vectors.message,
             )

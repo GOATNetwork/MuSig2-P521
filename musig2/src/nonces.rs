@@ -486,11 +486,54 @@ impl<'snb> SecNonceBuilder<'snb> {
 /// serialized format matches the 97-byte encoding of BIP-327, which embeds the
 /// signing public key alongside the two secret nonce scalars, so signing can
 /// reject incorrect secret keys.
-#[derive(Debug, Eq, PartialEq, Clone)]
+///
+/// `SecNonce` is not `Clone`: a secret nonce must be used at most once, and
+/// signing consumes it. Its scalars are overwritten when it is dropped.
+/// `Scalar` is `Copy`, so this clears only the `SecNonce` itself, not copies
+/// a caller made of its fields or of its serialized bytes.
+///
+/// ```compile_fail
+/// fn needs_clone<T: Clone>() {}
+/// needs_clone::<musig2::SecNonce>();
+/// ```
+#[derive(Debug, Eq, PartialEq)]
 pub struct SecNonce {
     pub(crate) k1: Scalar,
     pub(crate) k2: Scalar,
     pub(crate) pubkey: Point,
+}
+
+impl zeroize::Zeroize for SecNonce {
+    fn zeroize(&mut self) {
+        // A `Scalar` cannot be zero, so overwrite each with one. Volatile
+        // writes and the fence keep the compiler from eliding the stores.
+        unsafe {
+            core::ptr::write_volatile(&mut self.k1, Scalar::one());
+            core::ptr::write_volatile(&mut self.k2, Scalar::one());
+        }
+        core::sync::atomic::compiler_fence(core::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+impl Drop for SecNonce {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(self);
+    }
+}
+
+impl zeroize::ZeroizeOnDrop for SecNonce {}
+
+#[cfg(test)]
+impl SecNonce {
+    /// Test-only copy, so a test can sign twice with one nonce to check
+    /// rejection paths. Production code cannot duplicate a `SecNonce`.
+    pub(crate) fn duplicate(&self) -> SecNonce {
+        SecNonce {
+            k1: self.k1,
+            k2: self.k2,
+            pubkey: self.pubkey,
+        }
+    }
 }
 
 impl SecNonce {
@@ -1079,7 +1122,7 @@ mod tests {
         let s1: MaybeScalar = crate::sign_partial(
             &key_agg_ctx,
             alice_seckey,
-            alice_secnonce.clone(),
+            alice_secnonce.duplicate(),
             &aggnonce_1,
             message,
         )
@@ -1091,7 +1134,7 @@ mod tests {
         let s2: MaybeScalar = crate::sign_partial(
             &key_agg_ctx,
             alice_seckey,
-            alice_secnonce.clone(),
+            alice_secnonce.duplicate(),
             &aggnonce_2,
             message,
         )
@@ -1103,7 +1146,7 @@ mod tests {
         let s3: MaybeScalar = crate::sign_partial(
             &key_agg_ctx,
             alice_seckey,
-            alice_secnonce.clone(),
+            alice_secnonce.duplicate(),
             &aggnonce_3,
             message,
         )
@@ -1168,6 +1211,16 @@ mod tests {
 #[cfg(test)]
 mod width_tests {
     use super::*;
+
+    #[test]
+    fn secnonce_zeroize_overwrites_scalars() {
+        use zeroize::Zeroize as _;
+        let mut secnonce = sample_secnonce();
+        assert_ne!(secnonce.k1, Scalar::one());
+        secnonce.zeroize();
+        assert_eq!(secnonce.k1, Scalar::one());
+        assert_eq!(secnonce.k2, Scalar::one());
+    }
 
     fn sample_secnonce() -> SecNonce {
         SecNonce::new(

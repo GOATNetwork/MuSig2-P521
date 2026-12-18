@@ -172,6 +172,10 @@ version = "0.3"
 default-features = false
 path = "../secp"
 
+[dependencies.zeroize]
+version = "1"
+default-features = false
+
 [dependencies.p521]
 version = "0.13"
 optional = true
