@@ -88,6 +88,11 @@ path = "benches/curves.rs"
 harness = false
 
 [[test]]
+name = "adaptor_rounds"
+path = "tests/adaptor_rounds.rs"
+required-features = ["rand"]
+
+[[test]]
 name = "wire_roundtrip"
 path = "tests/wire_roundtrip.rs"
 required-features = ["rand"]

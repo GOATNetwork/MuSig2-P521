@@ -112,9 +112,11 @@ let adaptor_point = adaptor_secret.base_point_mul();
         .with_message(&message);
 
     let mut first_rounds = vec![
-        FirstRound::new(key_agg_ctx.clone(), [0x11; 32], 0, spiced(0)).unwrap(),
-        FirstRound::new(key_agg_ctx.clone(), [0x22; 32], 1, spiced(1)).unwrap(),
-        FirstRound::new(key_agg_ctx.clone(), [0x33; 32], 2, spiced(2)).unwrap(),
+        // The adaptor point is fixed when the session starts, before any
+        // public nonce is shared.
+        FirstRound::new_adaptor(key_agg_ctx.clone(), [0x11; 32], 0, adaptor_point, spiced(0)).unwrap(),
+        FirstRound::new_adaptor(key_agg_ctx.clone(), [0x22; 32], 1, adaptor_point, spiced(1)).unwrap(),
+        FirstRound::new_adaptor(key_agg_ctx.clone(), [0x33; 32], 2, adaptor_point, spiced(2)).unwrap(),
     ];
 
     let public_nonces = [
@@ -129,12 +131,11 @@ let adaptor_point = adaptor_secret.base_point_mul();
         round.receive_nonce(2, public_nonces[2].clone()).unwrap();
     }
 
-    // The `finalize_adaptor` method must be used instead of `finalize`, on
-    // both first and second rounds.
+    // The second round must be finished with `finalize_adaptor`.
     let mut second_rounds: Vec<SecondRound<&str>> = first_rounds
         .into_iter()
         .enumerate()
-        .map(|(i, round)| round.finalize_adaptor(seckeys[i], adaptor_point, message).unwrap())
+        .map(|(i, round)| round.finalize(seckeys[i], message).unwrap())
         .collect();
 
     let partial_sigs: [PartialSignature; 3] = [

@@ -1,6 +1,6 @@
 use crate::errors::{RoundContributionError, RoundFinalizeError, RoundSetupError, SigningError};
 use crate::{
-    sign_partial, AdaptorSignature, AggNonce, KeyAggContext, Keypair, LiftedSignature, NonceSeed,
+    AdaptorSignature, AggNonce, KeyAggContext, Keypair, LiftedSignature, NonceSeed,
     PartialSignature, PubNonce, SecNonce, SecNonceSpices,
 };
 
@@ -78,6 +78,7 @@ pub struct FirstRound {
     key_agg_ctx: KeyAggContext,
     signer_index: usize, // Our key's index in `key_agg_ctx`
     secnonce: SecNonce,  // Our secret nonce.
+    adaptor_point: MaybePoint, // Fixed before our public nonce exists.
     pubnonce_slots: Slots<PubNonce>,
 }
 
@@ -97,12 +98,44 @@ impl FirstRound {
     /// Returns [`RoundSetupError::InvalidSignerIndex`] if the given `signer_index` is
     /// out of range, or [`RoundSetupError::MismatchingSecretKey`] if a secret key given
     /// in `spices` does not match the public key for the signer index passed to [`FirstRound::new`].
+    ///
+    /// The session signs without an adaptor point. To make adaptor
+    /// signatures, use [`FirstRound::new_adaptor`].
     pub fn new(
         key_agg_ctx: KeyAggContext,
         nonce_seed: impl Into<NonceSeed>,
         signer_index: usize,
         spices: SecNonceSpices<'_>,
     ) -> Result<FirstRound, RoundSetupError> {
+        Self::new_adaptor(
+            key_agg_ctx,
+            nonce_seed,
+            signer_index,
+            MaybePoint::Infinity,
+            spices,
+        )
+    }
+
+    /// Start the first round of a MuSig2 signing session which produces
+    /// adaptor signatures encrypted under `adaptor_point`.
+    ///
+    /// The adaptor point is fixed here, before this signer's public nonce
+    /// exists, and cannot be changed later. Every signer must pass the same
+    /// point. This rules out choosing the adaptor point after the nonce
+    /// exchange, which this crate's nonce coefficient does not bind and which
+    /// would allow a Wagner-style forgery across concurrent sessions (see
+    /// ADVERSARIAL.md, defect 16).
+    ///
+    /// Passing [`MaybePoint::Infinity`] is the same as [`FirstRound::new`].
+    /// Errors are as for [`FirstRound::new`].
+    pub fn new_adaptor(
+        key_agg_ctx: KeyAggContext,
+        nonce_seed: impl Into<NonceSeed>,
+        signer_index: usize,
+        adaptor_point: impl Into<MaybePoint>,
+        spices: SecNonceSpices<'_>,
+    ) -> Result<FirstRound, RoundSetupError> {
+        let adaptor_point: MaybePoint = adaptor_point.into();
         let signer_pubkey: Point = key_agg_ctx.get_pubkey(signer_index).ok_or_else(|| {
             RoundSetupError::signer_index(signer_index, key_agg_ctx.pubkeys().len())
         })?;
@@ -130,6 +163,7 @@ impl FirstRound {
             key_agg_ctx,
             secnonce,
             signer_index,
+            adaptor_point,
             pubnonce_slots,
         })
     }
@@ -137,6 +171,12 @@ impl FirstRound {
     /// Returns the public nonce which should be shared with other signers.
     pub fn our_public_nonce(&self) -> PubNonce {
         self.secnonce.public_nonce()
+    }
+
+    /// Returns the adaptor point fixed when this session was created, or
+    /// [`MaybePoint::Infinity`] for a session without one.
+    pub fn adaptor_point(&self) -> MaybePoint {
+        self.adaptor_point
     }
 
     /// Returns a slice of all signer indexes who we have yet to receive a
@@ -180,9 +220,10 @@ impl FirstRound {
     /// For all partial signatures to be valid, everyone must naturally be signing the
     /// same message.
     ///
-    /// This method is effectively the same as invoking
-    /// [`finalize_adaptor`][Self::finalize_adaptor], but passing [`MaybePoint::Infinity`]
-    /// as the adaptor point.
+    /// If the session was created with [`FirstRound::new_adaptor`], the partial
+    /// signature is an adaptor signature under that session's adaptor point,
+    /// and the second round must be finished with
+    /// [`SecondRound::finalize_adaptor`].
     pub fn finalize<M>(
         self,
         seckey: impl Into<Keypair>,
@@ -191,41 +232,7 @@ impl FirstRound {
     where
         M: AsRef<[u8]>,
     {
-        self.finalize_adaptor(seckey, MaybePoint::Infinity, message)
-    }
-
-    /// Finishes the first round once all nonces are received, combining nonces
-    /// into an aggregated nonce, and creating a partial adaptor signature using
-    /// `seckey` on a given `message`, both of which are stored in the returned
-    /// `SecondRound`.
-    ///
-    /// The `adaptor_point` is used to verifiably encrypt the partial signature, so that
-    /// the final aggregated signature will need to be adapted with the discrete log
-    /// of `adaptor_point` before the signature can be considered valid. All signers
-    /// must agree on and use the same adaptor point for the final signature to be valid.
-    ///
-    /// See [`SecondRound::aggregated_nonce`] to access the aggregated nonce,
-    /// and [`SecondRound::our_signature`] to access the partial signature.
-    ///
-    /// This method intentionally consumes the `FirstRound`, to avoid accidentally
-    /// reusing a secret-nonce.
-    ///
-    /// This method should only be invoked once [`is_complete`][Self::is_complete]
-    /// returns true, otherwise it will fail. Can also return an error if partial
-    /// signing fails, probably because the wrong secret key was given.
-    ///
-    /// For all partial signatures to be valid, everyone must naturally be signing the
-    /// same message.
-    pub fn finalize_adaptor<M>(
-        self,
-        seckey: impl Into<Keypair>,
-        adaptor_point: impl Into<MaybePoint>,
-        message: M,
-    ) -> Result<SecondRound<M>, RoundFinalizeError>
-    where
-        M: AsRef<[u8]>,
-    {
-        let adaptor_point: MaybePoint = adaptor_point.into();
+        let adaptor_point = self.adaptor_point;
         let pubnonces: Vec<PubNonce> = self.pubnonce_slots.finalize()?;
         let aggnonce = pubnonces.iter().sum();
 
@@ -277,53 +284,12 @@ impl FirstRound {
     ///
     /// [See the top-level crate documentation for an example](.#single-aggregator).
     ///
-    /// Invoking this method is essentially the same as invoking
-    /// [`sign_for_aggregator_adaptor`][Self::sign_for_aggregator_adaptor],
-    /// but passing [`MaybePoint::Infinity`] as the adaptor point.
+    /// If the session was created with [`FirstRound::new_adaptor`], the result
+    /// is a partial adaptor signature under that session's adaptor point,
+    /// verifiable with [`adaptor::verify_partial`][crate::adaptor::verify_partial].
     pub fn sign_for_aggregator<T>(
         self,
         seckey: impl Into<Keypair>,
-        message: impl AsRef<[u8]>,
-        aggregated_nonce: &AggNonce,
-    ) -> Result<T, SigningError>
-    where
-        T: From<PartialSignature>,
-    {
-        sign_partial(
-            &self.key_agg_ctx,
-            seckey,
-            self.secnonce,
-            aggregated_nonce,
-            &message,
-        )
-    }
-
-    /// As an alternative to collecting nonces and partial signatures one-by-one from
-    /// everyone in the group, signers can opt instead to nominate an _aggregator node_
-    /// whose duty is to collect nonces and signatures from all other signers, and
-    /// then broadcast the aggregated signature once they receive all partial signatures.
-    /// Doing this dramatically decreases the number of network round-trips required
-    /// for large groups of signers, and doesn't require any trust in the aggregator node
-    /// beyond the possibility that they may refuse to reveal the final signature.
-    ///
-    /// To use this API with a single aggregator node:
-    ///
-    /// - The group must agree on an `adaptor_point` which will be used to encrypt signatures.
-    /// - Instantiate the `FirstRound`.
-    /// - Send the output of [`FirstRound::our_public_nonce`] to the aggregator.
-    /// - The aggregator node should reply with an [`AggNonce`].
-    /// - Once you receive the aggregated nonce, use [`FirstRound::sign_for_aggregator_adaptor`]
-    ///   instead of [`finalize_adaptor`][Self::finalize_adaptor] to consume the `FirstRound`
-    ///   and return a partial signature.
-    /// - Send this partial signature to the aggregator.
-    /// - The aggregator (if they are honest) will reply with the aggregated Schnorr signature,
-    ///   which can be verified with [`adaptor::verify_single`][crate::adaptor::verify_single]
-    ///
-    /// [See the top-level crate documentation for an example](.#single-aggregator).
-    pub fn sign_for_aggregator_adaptor<T>(
-        self,
-        seckey: impl Into<Keypair>,
-        adaptor_point: impl Into<MaybePoint>,
         message: impl AsRef<[u8]>,
         aggregated_nonce: &AggNonce,
     ) -> Result<T, SigningError>
@@ -335,7 +301,7 @@ impl FirstRound {
             seckey,
             self.secnonce,
             aggregated_nonce,
-            adaptor_point,
+            self.adaptor_point,
             &message,
         )
     }
@@ -425,8 +391,8 @@ impl<M: AsRef<[u8]>> SecondRound<M> {
     /// signature aggregation fails, but if [`receive_signature`][Self::receive_signature]
     /// didn't complain, then finalizing will succeed with overwhelming probability.
     ///
-    /// If the [`FirstRound`] was finalized with [`FirstRound::finalize_adaptor`], then
-    /// the second round must also be finalized with [`SecondRound::finalize_adaptor`],
+    /// If the [`FirstRound`] was created with [`FirstRound::new_adaptor`], then
+    /// the second round must be finalized with [`SecondRound::finalize_adaptor`],
     /// otherwise this method will return [`RoundFinalizeError::InvalidAggregatedSignature`].
     pub fn finalize<T>(self) -> Result<T, RoundFinalizeError>
     where
@@ -445,7 +411,7 @@ impl<M: AsRef<[u8]>> SecondRound<M> {
     /// given to [`FirstRound::finalize`].
     ///
     /// To make this signature valid, it must then be adapted with the discrete log
-    /// of the adaptor point given to [`FirstRound::finalize`].
+    /// of the adaptor point given to [`FirstRound::new_adaptor`].
     ///
     /// This method should only be invoked once [`is_complete`][Self::is_complete]
     /// returns true, otherwise it will fail. Can also return an error if partial
