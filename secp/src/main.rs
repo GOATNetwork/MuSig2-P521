@@ -1,7 +1,13 @@
 #[cfg(all(not(feature = "secp256k1"), not(feature = "k256"), not(feature = "p384"), not(feature = "p521")))]
 compile_error!(
-    "At least one of the `secp256k1`, `k256` or `p384` features must be enabled."
+    "At least one of the `secp256k1`, `k256`, `p384` or `p521` features must be enabled."
 );
+
+#[cfg(all(feature = "p384", not(feature = "p521")))]
+pub use p384 as k256;
+
+#[cfg(feature = "p521")]
+pub use p521 as k256;
 
 mod arithmetic;
 mod backend;
