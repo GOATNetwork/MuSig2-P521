@@ -137,6 +137,11 @@ fn infinity_round_trips() {
         inf.to_string(),
     ] {
         assert_eq!(hex.parse::<MaybePoint>().unwrap(), inf);
+        #[cfg(feature = "p521")]
+        if hex.len() == 2 * COMPRESSED_POINT_BYTES {
+            assert!(hex.parse::<Point>().is_ok());
+            continue;
+        }
         assert!(hex.parse::<Point>().is_err());
     }
 
@@ -146,6 +151,9 @@ fn infinity_round_trips() {
     assert_eq!(MaybePoint::from_slice(&uncompressed).unwrap(), inf);
     assert_eq!(MaybePoint::try_from(compressed).unwrap(), inf);
     assert_eq!(MaybePoint::try_from(uncompressed).unwrap(), inf);
+    #[cfg(feature = "p521")]
+    assert!(Point::from_slice(&compressed).is_ok());
+    #[cfg(not(feature = "p521"))]
     assert!(Point::from_slice(&compressed).is_err());
     assert!(Point::from_slice(&uncompressed).is_err());
 }
