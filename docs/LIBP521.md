@@ -70,13 +70,15 @@ feature, and the Draft 4 `packed66` vectors without it. Where the short challeng
 
 - **Single Schnorr verification** computes `e·Q` as its own wNAF, which skips
   the leading zero digits: 1.16 ms under Draft 4, 0.66 ms under Draft 5 on
-  P-521, with no code of its own.
+  P-521 in one Criterion run, 1.40 ms and 0.90 ms in the benchmark matrix,
+  with no code of its own.
 - **One-session batch verification** factors the session's `b` and `e` out of
   the combination, `(Σρ_i s_i)G = X + b·Y ± e·Z` with `X = Σρ_i R1_i`,
   `Y = Σρ_i R2_i`, `Z = Σρ_i A_i`, so every per-signer scalar is a 256-bit
-  weight. This holds under both drafts: 100 signers verify in 27 ms against
-  40 ms before. With the challenge applied to `Z` only once, Draft 5 adds
-  little on top here.
+  weight. This holds under both drafts: 100 signers verify in about 36 ms,
+  against 161 ms with a shared context and 273 ms share by share
+  ([BENCHMARK-MATRIX.md](BENCHMARK-MATRIX.md)). With the challenge applied
+  to `Z` only once, Draft 5 adds nothing measurable here.
 - **A single partial signature** gains only additions: its `e·A_i` term
   shares the doublings of the full-width `b·R2` term.
 

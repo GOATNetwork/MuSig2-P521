@@ -56,38 +56,47 @@ workload (`musig2/benches/committee.rs`):
 |---|---:|---:|---:|---:|
 | Key aggregation | 5.0 ms | 8.8 ms | 110 ms | 82 ms |
 | Verify all 100 partial signatures | 19.2 ms | 30.3 ms | 283 ms | 214 ms |
-| Same, through one `SessionVerificationContext` | | | | 108 ms |
-| Same, as one batch (`verify_batch`) | | | | 44 ms |
-| Find one bad share among 100 (`verify_batch`, bisection) | | | | 95 ms |
 | Aggregate and verify the final signature | 0.27 ms | 0.44 ms | 4.1 ms | 3.6 ms |
 
 Before the generator tables and variable-time verification, the P-521
-column read 125 ms, 522 ms and 9.5 ms. `SessionVerificationContext` computes
-the session's nonce coefficient, final nonce and challenge once instead of per
-signer; in a separate run on the same machine it took 108 ms where
-`verify_partial` for each signer took 202 ms. `verify_batch` checks all 100 as one random
-linear combination with 256-bit weights; in a later, noisier run it took
-44 ms where the shared context took 137 ms. When a batch fails, `verify_batch` finds the bad
-shares by bisection; for one bad share among 100 that took 95 ms where a
-failed batch followed by checking every share took 151 ms.
+column read 125 ms, 522 ms and 9.5 ms.
 
-Many sessions by the same committee (`musig2/benches/cross_session.rs`),
-P-521, 100 signers per session:
+### P-521 verification paths, libp521 Draft 4 and Draft 5
 
-| Median time | 1 session | 10 sessions |
-|---|---:|---:|
-| `verify_batch` once per session | 51 ms | 473 ms |
-| `verify_batch_across_sessions` | 51 ms | 246 ms |
+`musig2/benches/matrix.rs` times every way to check partial signatures,
+under Draft 4 (`p521`) and Draft 5 (`p521-short-challenge`, the 256-bit
+challenge). Session contexts are built inside the timed operation. Full
+tables for 10, 32, 100 and 256 signers, peak heap and method:
+[docs/BENCHMARK-MATRIX.md](docs/BENCHMARK-MATRIX.md).
 
-Across sessions, each signer's effective-key terms merge into one, so ten
-sessions combine about 2,100 points instead of 3,000. From 512 points,
-`secp::vartime` switches from interleaved wNAF to Pippenger's bucket method
-with signed digits; before that switch the ten-session row read 312 ms. The
-10-session rows are from a later run than the 1-session rows' first
-measurement, on the same machine.
+| Median time, P-521 | 100 signers, v4 | 100 signers, v5 | 256 signers, v4 | 256 signers, v5 |
+|---|---:|---:|---:|---:|
+| Verify the aggregated signature (`verify_single`) | 1.40 ms | 0.90 ms | 1.42 ms | 0.91 ms |
+| `verify_partial` for each share | 273 ms | 262 ms | 692 ms | 669 ms |
+| One `SessionVerificationContext`, `verify` for each share | 161 ms | 153 ms | 408 ms | 386 ms |
+| One batch (`verify_batch`) | 36 ms | 36 ms | 85 ms | 85 ms |
+| Find one bad share (`verify_batch`, bisection) | 107 ms | 108 ms | 244 ms | 245 ms |
+| 10 sessions, `verify_batch` each | 344 ms | 360 ms | 807 ms | 828 ms |
+| 10 sessions, one `verify_batch_across_sessions` | 234 ms | 245 ms | 514 ms | 522 ms |
+
+- **Draft 5 speeds up single Schnorr verification only**, by 36%. The
+  partial-signature paths are unchanged within this machine's noise (about
+  ±5%).
+- **The verifier-side techniques do the rest under either draft.**
+  - `SessionVerificationContext` computes the session's `b`, final nonce and
+    challenge once.
+  - `verify_batch` checks all shares as one random linear combination with
+    256-bit weights, with the session's `b` and `e` factored out of it.
+  - `verify_batch_across_sessions` merges each signer's key terms across
+    sessions.
+- **Failures are traced.** When a batch fails, bisection finds the bad shares,
+  and each reported share is confirmed on its own.
+- **Memory is bounded.** Batches are checked in chunks of at most
+  `MAX_BATCH_TERMS` terms. With 100 signers per session, the batch-memory
+  bench peaks under 22 MiB however many sessions are batched.
 
 Criterion, one pinned core of a shared Xeon Platinum 8375C, rustc 1.100,
-2026-12-18, RustCrypto curves on the 0.14 line. All columns are from one run;
+2026-12-18, RustCrypto curves on the 0.14 line. All columns of each table are from one run;
 this machine was noisier than on 2026-12-09, when libsecp256k1 signed in 37 µs.
 
 ## Run
