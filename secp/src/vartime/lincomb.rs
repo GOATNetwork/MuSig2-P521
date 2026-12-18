@@ -33,17 +33,27 @@ impl MaybePoint {
         #[cfg(all(any(feature = "k256", feature = "p384", feature = "p521"), not(feature = "secp256k1")))]
         return {
             // Measured on P-521: interleaved wNAF and Pippenger tie near 300
-            // terms; from 1,000 terms Pippenger is clearly faster.
+            // terms; from 1,000 terms Pippenger is clearly faster. See
+            // benches/msm.rs.
             if terms.len() >= PIPPENGER_THRESHOLD {
-                let window = (terms.len().ilog2() as usize).saturating_sub(3).clamp(4, 10);
-                return pippenger(terms, window);
+                return pippenger(terms, pippenger_window(terms.len()));
             }
-            use k256::elliptic_curve::ops::LinearCombination as _;
-            let terms: Vec<(k256::ProjectivePoint, k256::Scalar)> = terms
-                .iter()
-                .map(|(p, k)| (projective(p), k256::Scalar::from(*k)))
-                .collect();
-            from_projective(k256::ProjectivePoint::lincomb_vartime(terms.as_slice()))
+            wnaf(terms)
         };
     }
+}
+
+/// The Pippenger window for `n` terms: `log2(n) - 3`, clamped to `4..=10`.
+#[cfg(all(any(feature = "k256", feature = "p384", feature = "p521"), not(feature = "secp256k1")))]
+pub(super) fn pippenger_window(n: usize) -> usize {
+    (n.max(1).ilog2() as usize).saturating_sub(3).clamp(4, 10)
+}
+
+/// Interleaved wNAF over all terms, `primeorder`'s `lincomb_vartime`.
+#[cfg(all(any(feature = "k256", feature = "p384", feature = "p521"), not(feature = "secp256k1")))]
+pub(super) fn wnaf(terms: &[(MaybePoint, MaybeScalar)]) -> MaybePoint {
+    use k256::elliptic_curve::ops::LinearCombination as _;
+    let terms: Vec<(k256::ProjectivePoint, k256::Scalar)> =
+        terms.iter().map(|(p, k)| (projective(p), k256::Scalar::from(*k))).collect();
+    from_projective(k256::ProjectivePoint::lincomb_vartime(terms.as_slice()))
 }

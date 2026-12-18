@@ -18,6 +18,35 @@ mod tests;
 
 #[cfg(all(any(feature = "k256", feature = "p384", feature = "p521"), not(feature = "secp256k1")))]
 use pippenger::{pippenger, PIPPENGER_THRESHOLD};
+#[cfg(all(any(feature = "k256", feature = "p384", feature = "p521"), not(feature = "secp256k1")))]
+use lincomb::{pippenger_window, wnaf};
+
+/// The two multi-scalar multiplication methods behind
+/// [`MaybePoint::lincomb_vartime_slice`], each on its own, for benchmarks
+/// and tests. Not a stable API.
+#[doc(hidden)]
+#[cfg(all(any(feature = "k256", feature = "p384", feature = "p521"), not(feature = "secp256k1")))]
+pub mod msm {
+    use crate::{MaybePoint, MaybeScalar};
+
+    /// From this many terms the dispatcher uses Pippenger.
+    pub const PIPPENGER_THRESHOLD: usize = super::PIPPENGER_THRESHOLD;
+
+    /// Interleaved wNAF, whatever the number of terms.
+    pub fn wnaf(terms: &[(MaybePoint, MaybeScalar)]) -> MaybePoint {
+        super::wnaf(terms)
+    }
+
+    /// Pippenger with the given window.
+    pub fn pippenger(terms: &[(MaybePoint, MaybeScalar)], window: usize) -> MaybePoint {
+        super::pippenger(terms, window)
+    }
+
+    /// The window the dispatcher picks for `n` terms.
+    pub fn pippenger_window(n: usize) -> usize {
+        super::pippenger_window(n)
+    }
+}
 
 #[cfg(all(any(feature = "k256", feature = "p384", feature = "p521"), not(feature = "secp256k1")))]
 use crate::MaybePoint;
