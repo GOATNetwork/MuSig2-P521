@@ -281,7 +281,7 @@ mod batch {
 mod cross_session {
     use super::*;
     use musig2::errors::CrossSessionVerifyError;
-    use musig2::{verify_batch_across_sessions, SessionBatch};
+    use musig2::{verify_batch_across_sessions, verify_complete_committees_across_sessions, SessionBatch};
 
     struct Group {
         keypairs: Vec<Keypair>,
@@ -396,6 +396,87 @@ mod cross_session {
         assert_eq!(
             check(&g, &signed, &psigs),
             Err(CrossSessionVerifyError::Invalid(vec![(0, 1), (1, 1)]))
+        );
+    }
+
+    /// `verify_complete_committees_across_sessions` with per-session keys,
+    /// nonces and shares, each list given in full.
+    fn check_committees(
+        signed: &[Signed],
+        psigs: &[Vec<PartialSignature>],
+        keys: &[Vec<Point>],
+        nonces: &[Vec<PubNonce>],
+    ) -> Result<(), CrossSessionVerifyError> {
+        let contexts: Vec<SessionVerificationContext> = signed
+            .iter()
+            .map(|s| SessionVerificationContext::new(&s.keyagg, &s.aggnonce, MaybePoint::Infinity, &s.message).unwrap())
+            .collect();
+        let batches: Vec<SessionBatch> = (0..signed.len())
+            .map(|j| SessionBatch {
+                context: &contexts[j],
+                partial_signatures: &psigs[j],
+                pubkeys: &keys[j],
+                pubnonces: &nonces[j],
+            })
+            .collect();
+        verify_complete_committees_across_sessions(&mut rand::thread_rng(), &batches)
+    }
+
+    #[test]
+    fn complete_committees_across_sessions() {
+        let g = group(5);
+        let signed = sessions(&g, 3);
+        let psigs = honest(&signed);
+        let keys: Vec<Vec<Point>> = signed.iter().map(|_| g.pubkeys.clone()).collect();
+        let nonces: Vec<Vec<PubNonce>> = signed.iter().map(|s| s.pubnonces.clone()).collect();
+        check_committees(&signed, &psigs, &keys, &nonces).unwrap();
+
+        // Session 1 without its last signer: every share given is valid, so
+        // the plain cross-session batch accepts it.
+        let mut short_psigs = psigs.clone();
+        let mut short_keys = keys.clone();
+        let mut short_nonces = nonces.clone();
+        short_psigs[1].pop();
+        short_keys[1].pop();
+        short_nonces[1].pop();
+        assert_eq!(
+            check_committees(&signed, &short_psigs, &short_keys, &short_nonces),
+            Err(CrossSessionVerifyError::NotCommittee(1))
+        );
+
+        // Session 2 lists signer 0 twice in place of signer 4.
+        let mut dup_keys = keys.clone();
+        dup_keys[2][4] = dup_keys[2][0];
+        assert_eq!(
+            check_committees(&signed, &psigs, &dup_keys, &nonces),
+            Err(CrossSessionVerifyError::NotCommittee(2))
+        );
+
+        // Session 3 (the tweaked one) carries a nonce from session 0.
+        let mut mixed_nonces = nonces.clone();
+        mixed_nonces[3][2] = nonces[0][2].clone();
+        assert_eq!(
+            check_committees(&signed, &psigs, &keys, &mixed_nonces),
+            Err(CrossSessionVerifyError::NonceMismatch(3))
+        );
+
+        // A complete committee with a bad share still names it.
+        let mut bad = psigs.clone();
+        bad[2][3] = MaybeScalar::from(bad[2][3]) + MaybeScalar::one();
+        assert_eq!(
+            check_committees(&signed, &bad, &keys, &nonces),
+            Err(CrossSessionVerifyError::Invalid(vec![(2, 3)]))
+        );
+
+        let mut uneven = psigs.clone();
+        uneven[0].pop();
+        assert_eq!(
+            check_committees(&signed, &uneven, &keys, &nonces),
+            Err(CrossSessionVerifyError::LengthMismatch(0))
+        );
+        assert_eq!(
+            verify_complete_committees_across_sessions(&mut rand::thread_rng(), &[]),
+            Err(CrossSessionVerifyError::Empty)
         );
     }
 

@@ -71,8 +71,11 @@ pub(super) fn hash_to_scalar(tag: &'static [u8], fields: &[Vec<u8>]) -> MaybeSca
     if CHALLENGE_BYTES != widths::HASH && tag == crate::hash::tags::BIP0340_CHALLENGE {
         let mut out = [0u8; widths::HASH];
         out[widths::HASH - CHALLENGE_BYTES..].copy_from_slice(&hash_to_bytes(tag, fields, CHALLENGE_BYTES));
-        // Below 2^256 < n, so reduce is the identity here.
-        return MaybeScalar::from(reduce(&out));
+        // Below 2^256 < n, so the encoding is already canonical.
+        use p521::elliptic_curve::PrimeField as _;
+        let mut repr = p521::FieldBytes::default();
+        repr.copy_from_slice(&out);
+        return MaybeScalar::from(p521::Scalar::from_repr(repr).expect("a 256-bit integer is below n"));
     }
     let mut out = [0u8; widths::HASH];
     out.copy_from_slice(&hash_to_bytes(tag, fields, widths::HASH));

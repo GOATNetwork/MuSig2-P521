@@ -2,6 +2,15 @@ use super::SessionBatch;
 use crate::KeyAggContext;
 use secp::{MaybePoint, MaybeScalar};
 
+/// From this many items of one session, [`combination_holds`] uses the
+/// factored form. Below it, one small merged MSM beats three MSMs plus the
+/// final combination. Measured on P-521 (`factored_vs_merged_timing`):
+/// factored/merged time is 1.78 at 2 signers, 1.15 at 5, 0.90 at 10, and
+/// 0.67 to 0.85 from 20 to 1024 signers, with no crossover at the Pippenger
+/// threshold.
+#[cfg(feature = "rand")]
+const FACTORED_MIN_ITEMS: usize = 8;
+
 /// Checks one random linear combination of the given items' verification
 /// equations, merging each signer's effective-key terms. A single item is
 /// verified directly. An item whose key is outside `group` fails.
@@ -18,7 +27,7 @@ pub(super) fn combination_holds<R: rand::RngCore + rand::CryptoRng>(
     }
 
     if let Some(&(first, _)) = items.first() {
-        if items.iter().all(|&(j, _)| j == first) {
+        if items.len() >= FACTORED_MIN_ITEMS && items.iter().all(|&(j, _)| j == first) {
             return session_combination_holds(rng, &sessions[first], group, items);
         }
     }
@@ -51,9 +60,9 @@ fn merged_combination_holds<R: rand::RngCore + rand::CryptoRng>(
         let weight = if k == 0 { MaybeScalar::one() } else { batch_weight(rng) };
         lhs += weight * MaybeScalar::from(session.partial_signatures[i]);
         let nonce = &session.pubnonces[i];
-        terms.push((MaybePoint::from(nonce.R1).negate_if(ctx.nonce_parity), weight));
-        terms.push((MaybePoint::from(nonce.R2).negate_if(ctx.nonce_parity), weight * ctx.b));
-        key_coefficients[index] += weight * ctx.e.negate_if(ctx.challenge_parity);
+        terms.push((MaybePoint::from(nonce.R1).negate_if(ctx.values.nonce_parity), weight));
+        terms.push((MaybePoint::from(nonce.R2).negate_if(ctx.values.nonce_parity), weight * ctx.values.b));
+        key_coefficients[index] += weight * ctx.values.e.negate_if(ctx.values.challenge_parity);
     }
     terms.extend(
         group
@@ -100,8 +109,8 @@ fn session_combination_holds<R: rand::RngCore + rand::CryptoRng>(
         let weight = if k == 0 { MaybeScalar::one() } else { batch_weight(rng) };
         lhs += weight * MaybeScalar::from(session.partial_signatures[i]);
         let nonce = &session.pubnonces[i];
-        r1.push((MaybePoint::from(nonce.R1).negate_if(ctx.nonce_parity), weight));
-        r2.push((MaybePoint::from(nonce.R2).negate_if(ctx.nonce_parity), weight));
+        r1.push((MaybePoint::from(nonce.R1).negate_if(ctx.values.nonce_parity), weight));
+        r2.push((MaybePoint::from(nonce.R2).negate_if(ctx.values.nonce_parity), weight));
         key_weights[index] += weight;
     }
     let keys: Vec<(MaybePoint, MaybeScalar)> = group
@@ -115,7 +124,7 @@ fn session_combination_holds<R: rand::RngCore + rand::CryptoRng>(
     let x = MaybePoint::lincomb_vartime_slice(&r1);
     let y = MaybePoint::lincomb_vartime_slice(&r2);
     let z = MaybePoint::lincomb_vartime_slice(&keys);
-    let rhs = MaybePoint::lincomb_vartime([(x, MaybeScalar::one()), (y, ctx.b), (z.negate_if(ctx.challenge_parity), ctx.e)]);
+    let rhs = MaybePoint::lincomb_vartime([(x, MaybeScalar::one()), (y, ctx.values.b), (z.negate_if(ctx.values.challenge_parity), ctx.values.e)]);
     lhs.base_point_mul_vartime() == rhs
 }
 
@@ -183,6 +192,53 @@ mod tests {
                 assert_eq!(factored, merged, "seed {seed}");
                 assert_eq!(factored, valid, "seed {seed}");
             }
+        }
+    }
+
+    /// Factored against merged evaluation of one session's batch, across
+    /// committee sizes, to see where (if anywhere) the merged form wins. The
+    /// merged form's single MSM crosses the Pippenger threshold at 171
+    /// signers (3 * 171 = 513 terms), the factored form's three MSMs only at
+    /// 512 signers.
+    ///
+    /// `cargo test --release -p musig2 --no-default-features --features p521,rand
+    ///  --lib factored_vs_merged_timing -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn factored_vs_merged_timing() {
+        use std::time::Instant;
+        let mut rng = rand::thread_rng();
+        println!("{:>8} {:>12} {:>12} {:>8}", "signers", "factored ms", "merged ms", "ratio");
+        for n in [2usize, 5, 10, 20, 32, 50, 100, 128, 170, 171, 200, 256, 511, 512, 1024] {
+            let keypairs: Vec<Keypair> = (0..n).map(|_| Keypair::new(Scalar::random(&mut rng))).collect();
+            let pubkeys: Vec<Point> = keypairs.iter().map(|kp| kp.pubkey()).collect();
+            let group = KeyAggContext::new(pubkeys.clone()).unwrap();
+            let message = b"factored vs merged";
+            let secnonces: Vec<SecNonce> =
+                keypairs.iter().map(|kp| SecNonce::build_with_seckey(&mut rng, *kp).build()).collect();
+            let pubnonces: Vec<PubNonce> = secnonces.iter().map(|n| n.public_nonce()).collect();
+            let aggnonce = AggNonce::sum(pubnonces.iter());
+            let psigs: Vec<MaybeScalar> = keypairs
+                .iter()
+                .zip(secnonces)
+                .map(|(kp, sn)| sign_partial(&group, *kp, sn, &aggnonce, message).unwrap())
+                .collect();
+            let context = SessionVerificationContext::new(&group, &aggnonce, MaybePoint::Infinity, message).unwrap();
+            let batch = [SessionBatch { context: &context, partial_signatures: &psigs, pubkeys: &pubkeys, pubnonces: &pubnonces }];
+            let items: Vec<(usize, usize)> = (0..n).map(|i| (0, i)).collect();
+
+            let reps = (2000 / n).clamp(3, 200);
+            let mut time = |f: &mut dyn FnMut() -> bool| {
+                assert!(f());
+                let start = Instant::now();
+                for _ in 0..reps {
+                    assert!(std::hint::black_box(f()));
+                }
+                start.elapsed().as_secs_f64() * 1e3 / reps as f64
+            };
+            let factored = time(&mut || session_combination_holds(&mut rand::thread_rng(), &batch[0], &group, &items));
+            let merged = time(&mut || merged_combination_holds(&mut rand::thread_rng(), &batch, &group, &items));
+            println!("{n:>8} {factored:>12.2} {merged:>12.2} {:>8.2}", factored / merged);
         }
     }
 }
