@@ -144,6 +144,8 @@ pub use nonces::*;
 pub use rounds::*;
 pub use sig_agg::aggregate_partial_signatures;
 pub use signature::*;
+#[cfg(feature = "rand")]
+pub use signing::{verify_batch_across_sessions, SessionBatch};
 pub use signing::{
     compute_challenge_hash_tweak, sign_partial, verify_partial, PartialSignature, SessionVerificationContext,
     PARTIAL_SIGNATURE_SIZE,

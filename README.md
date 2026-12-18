@@ -68,6 +68,17 @@ signer; in a separate run on the same machine it took 108 ms where
 linear combination with 256-bit weights; in a later, noisier run it took
 44 ms where the shared context took 137 ms.
 
+Many sessions by the same committee (`musig2/benches/cross_session.rs`),
+P-521, 100 signers per session:
+
+| Median time | 1 session | 10 sessions |
+|---|---:|---:|
+| `verify_batch` once per session | 51 ms | 473 ms |
+| `verify_batch_across_sessions` | 51 ms | 312 ms |
+
+Across sessions, each signer's effective-key terms merge into one, so ten
+sessions combine about 2,100 points instead of 3,000.
+
 Criterion, one pinned core of a shared Xeon Platinum 8375C, rustc 1.100,
 2026-12-18, RustCrypto curves on the 0.14 line. All columns are from one run;
 this machine was noisier than on 2026-12-09, when libsecp256k1 signed in 37 µs.
@@ -81,6 +92,7 @@ for f in k256 p384 p521; do cargo test --no-default-features --features $f,rand 
 python3 -I reference/suites.py --check                        # regenerate the suite vectors
 cargo bench --features rand                                   # secp256k1 (libsecp256k1)
 cargo bench --no-default-features --features p521,rand --bench committee   # 100 signers
+cargo bench --no-default-features --features p521,rand --bench cross_session   # 100 signers, 10 sessions
 cargo bench --no-default-features --features p521,rand        # or k256, p384
 ```
 

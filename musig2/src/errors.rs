@@ -208,6 +208,38 @@ impl fmt::Display for BatchVerifyError {
 }
 impl Error for BatchVerifyError {}
 
+/// Error returned when a cross-session batch of partial signatures fails to
+/// verify.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub enum CrossSessionVerifyError {
+    /// No sessions, or a session with no partial signatures.
+    Empty,
+
+    /// In this session, the partial signature, public key and public nonce
+    /// lists have different lengths.
+    LengthMismatch(usize),
+
+    /// This session's group of signers has different effective public keys
+    /// from the first session's, so their key terms cannot be merged.
+    DifferentGroup(usize),
+
+    /// These `(session, position)` pairs hold a partial signature that does
+    /// not verify, or a public key outside the group. Each was checked on its
+    /// own.
+    Invalid(Vec<(usize, usize)>),
+}
+impl fmt::Display for CrossSessionVerifyError {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Self::Empty => write!(f, "batch has no sessions or an empty session"),
+            Self::LengthMismatch(j) => write!(f, "session {j}: batch lists have different lengths"),
+            Self::DifferentGroup(j) => write!(f, "session {j} has a different group of signers"),
+            Self::Invalid(pairs) => write!(f, "invalid partial signatures at {pairs:?}"),
+        }
+    }
+}
+impl Error for CrossSessionVerifyError {}
+
 impl From<VerifyError> for SigningError {
     fn from(_: VerifyError) -> Self {
         SigningError::SelfVerifyFail

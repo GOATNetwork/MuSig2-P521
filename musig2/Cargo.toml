@@ -89,6 +89,12 @@ harness = false
 required-features = ["rand"]
 
 [[bench]]
+name = "cross_session"
+path = "benches/cross_session.rs"
+harness = false
+required-features = ["rand"]
+
+[[bench]]
 name = "curves"
 path = "benches/curves.rs"
 harness = false
