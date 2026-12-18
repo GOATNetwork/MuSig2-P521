@@ -203,6 +203,6 @@ mod suite {
     }
 }
 
-#[cfg(all(test, feature = "p521", feature = "rand"))]
+#[cfg(all(test, any(feature = "p384", feature = "p521"), feature = "rand"))]
 #[path = "ct_tests.rs"]
 mod ct_tests;
