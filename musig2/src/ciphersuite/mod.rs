@@ -33,6 +33,8 @@ use secp::MaybeScalar;
 use crate::widths;
 
 pub use suite::ID;
+#[cfg(feature = "p521")]
+pub use suite::CHALLENGE_BYTES;
 
 #[cfg(all(
     not(feature = "p384"),

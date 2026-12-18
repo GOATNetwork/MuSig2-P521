@@ -1,4 +1,10 @@
-//! libp521 draft 4 on P-521: framed SHAKE256 and packed points.
+//! libp521 on P-521: framed SHAKE256 and packed points.
+//!
+//! Draft 4 (`libp521/v4`) by default. With the `p521-short-challenge`
+//! feature, Draft 5 (`libp521/v5`): the profile ID changes, and the Schnorr
+//! challenge is a 32-byte draw read as a 256-bit integer, which is below `n`
+//! and so is used unreduced. Every other draw stays 66 bytes. Signatures,
+//! keys and nonces of the two drafts are not interchangeable.
 
 use crate::widths;
 use secp::{MaybePoint, MaybeScalar, Point};
@@ -6,7 +12,22 @@ use subtle::Choice;
 use sha3::digest::{ExtendableOutput as _, Update as _, XofReader as _};
 
 /// The active suite's ID, libp521's profile.
+#[cfg(not(feature = "p521-short-challenge"))]
 pub const ID: &str = "libp521/v4";
+
+/// The active suite's ID, libp521's profile.
+#[cfg(feature = "p521-short-challenge")]
+pub const ID: &str = "libp521/v5";
+
+/// The width of the Schnorr challenge draw: 66 bytes reduced mod `n` in
+/// Draft 4, 32 bytes unreduced in Draft 5.
+#[cfg(not(feature = "p521-short-challenge"))]
+pub const CHALLENGE_BYTES: usize = widths::HASH;
+
+/// The width of the Schnorr challenge draw: 66 bytes reduced mod `n` in
+/// Draft 4, 32 bytes unreduced in Draft 5.
+#[cfg(feature = "p521-short-challenge")]
+pub const CHALLENGE_BYTES: usize = 32;
 
 /// libp521's name for each protocol hash. Tags without a BIP-327
 /// counterpart are libp521's own and pass through.
@@ -44,7 +65,15 @@ pub(super) fn hash_to_bytes(tag: &'static [u8], fields: &[Vec<u8>], len: usize) 
 }
 
 /// libp521's `H`: `D(66, ...)` as a big-endian integer, reduced mod n.
+///
+/// In Draft 5 the challenge is instead `D(32, ...)` as a 256-bit integer.
 pub(super) fn hash_to_scalar(tag: &'static [u8], fields: &[Vec<u8>]) -> MaybeScalar {
+    if CHALLENGE_BYTES != widths::HASH && tag == crate::hash::tags::BIP0340_CHALLENGE {
+        let mut out = [0u8; widths::HASH];
+        out[widths::HASH - CHALLENGE_BYTES..].copy_from_slice(&hash_to_bytes(tag, fields, CHALLENGE_BYTES));
+        // Below 2^256 < n, so reduce is the identity here.
+        return MaybeScalar::from(reduce(&out));
+    }
     let mut out = [0u8; widths::HASH];
     out.copy_from_slice(&hash_to_bytes(tag, fields, widths::HASH));
     MaybeScalar::from(reduce(&out))

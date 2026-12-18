@@ -18,6 +18,7 @@ not change.
 | `BIP327` | secp256k1 | BIP-340 tagged SHA-256 | 32 | 32 | 128 |
 | `PQMuSig2-P384-SHA384-v0` | P-384 | RFC 9380 `expand_message_xmd`, SHA-384 | 48 | 72 | 192 |
 | `libp521/v4` | P-521 | libp521 draft 4: framed SHAKE256 | 66 | 66 | 256 |
+| `libp521/v5` | P-521 | libp521 draft 5 (`p521-short-challenge`): as v4, 32-byte challenge | 66 | 66 (challenge 32) | 256 |
 
 `B` is the scalar width in bytes, `L` the length hashed before reduction to a
 scalar, and `k` the target security level in bits. Each backend feature selects

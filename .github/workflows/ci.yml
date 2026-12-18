@@ -33,6 +33,19 @@ jobs:
       - name: benches build
         run: cargo bench -p musig2 --no-run --no-default-features --features ${{ matrix.backend }},rand
 
+  # libp521 Draft 5 (256-bit challenge), musig2 only: secp has no draft
+  # features, the curve is plain P-521.
+  p521-short-challenge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: p521-short-challenge
+      - run: cargo test -p musig2 --no-default-features --features p521-short-challenge,rand,serde
+      - run: cargo bench -p musig2 --no-run --no-default-features --features p521-short-challenge,rand
+
   secp256k1-invert:
     runs-on: ubuntu-latest
     steps:

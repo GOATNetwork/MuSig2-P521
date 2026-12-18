@@ -15,6 +15,9 @@ functions are the same as on secp256k1: `KeyAggContext`, `SecNonce`,
 `verify_single` and the `adaptor` module. On P-521 they compute what libp521
 specifies, below.
 
+With the experimental `p521-short-challenge` feature the crate runs libp521
+Draft 5 instead ([below](#draft-5-256-bit-challenge-experimental)).
+
 ## What P-521 computes
 
 All of it is libp521 draft 4; the crate adds nothing of its own here.
@@ -42,8 +45,32 @@ All of it is libp521 draft 4; the crate adds nothing of its own here.
 The crate's API keeps its BIP-327 tag names; on P-521 they map to libp521's
 (`KeyAgg list` to `musig/list`, `KeyAgg coefficient` to `musig/weight`,
 `MuSig/noncecoef` to `musig/binding`, `BIP0340/*` to `schnorr/*`). A
-[`TaggedHash`](../musig2/src/ciphersuite.rs) field is one frame, so
+[`TaggedHash`](../musig2/src/ciphersuite/mod.rs) field is one frame, so
 `update(a).update(b)` hashes `F(a) ‖ F(b)`.
+
+## Draft 5: 256-bit challenge (experimental)
+
+`--features p521-short-challenge` replaces Draft 4 with libp521 Draft 5
+(profile `libp521/v5`, libp521 commit
+[7e50470](https://github.com/Roasbeef/libp521/tree/7e5047059d3e74c72c6b2e7e0d2bc7379571faba)).
+It differs from Draft 4 in two places only:
+
+- **Profile ID.** Every draw frames `F("libp521/v5")` instead of
+  `F("libp521/v4")`, so keys aggregate, nonces derive and signatures verify
+  differently. Nothing crosses between the drafts.
+- **Challenge.** `e = int(D(32, "schnorr/challenge", C(R), C(Q), m))`, a
+  256-bit integer used unreduced (it is below `n`). Every other draw, `b`,
+  the key weights and the nonces, stays `D(66, …)` reduced mod n.
+
+Sizes, encodings and the API are unchanged. `musig2::ciphersuite::ID` is
+`libp521/v5` and `musig2::ciphersuite::CHALLENGE_BYTES` is 32.
+`tests/libp521_vectors.rs` replays libp521's `testdata/short256` vectors
+(Schnorr, adaptor, session, preprocess, tweaked) byte for byte under this
+feature, and the Draft 4 `packed66` vectors without it. This phase changes no
+verification arithmetic. A lone 256-bit scalar is cheaper in wNAF, which skips
+leading zero digits, but in a linear combination the doublings are shared with
+full-width terms such as `b`. Verifiers that take advantage of the short
+challenge are later work.
 
 ### NonceGen
 
