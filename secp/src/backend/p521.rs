@@ -2,7 +2,7 @@ use once_cell::sync::Lazy;
 
 #[cfg(not(feature = "secp256k1"))]
 use p521::elliptic_curve::point::AffineCoordinates as _;
-use p521::elliptic_curve::sec1::ToEncodedPoint as _;
+use p521::elliptic_curve::sec1::ToSec1Point as _;
 
 use crate::errors::InvalidPointBytes;
 use crate::{MaybePoint, MaybeScalar, Point, Scalar};
@@ -13,14 +13,10 @@ use crate::{MaybePoint, MaybeScalar, Point, Scalar};
 /// 521-bit order about 99.2% of the time. Reduction by a 528-bit draw has
 /// relative bias (2^528 mod n)/2^528, which is negligible.
 pub(crate) fn scalar_from_be(bytes: &[u8]) -> Option<Scalar> {
-    use p521::elliptic_curve::{generic_array::GenericArray, ops::Reduce, Curve};
-    if bytes.len() != SCALAR_BYTES {
-        return None;
-    }
-    type Fbs = <p521::NistP521 as Curve>::FieldBytesSize;
-    let arr_ref = GenericArray::<u8, Fbs>::from_slice(bytes);
+    use p521::elliptic_curve::ops::Reduce;
+    let fb = p521::FieldBytes::try_from(bytes).ok()?;
     // Reduce modulo the group order, not the field prime.
-    let s = <p521::Scalar as Reduce<_>>::reduce_bytes(arr_ref);
+    let s = <p521::Scalar as Reduce<p521::FieldBytes>>::reduce(&fb);
     p521::NonZeroScalar::new(s.into()).into_option().map(Scalar::from)
 }
 
@@ -128,10 +124,9 @@ impl MaybeScalar {
 
     /// P-521 reduction. Fork addition; see the note on `reduce_from_p384`.
     fn reduce_from_p521(z_bytes: &[u8; 66]) -> Self {
-        use p521::elliptic_curve::{generic_array::GenericArray, ops::Reduce, Curve};
-        type Fbs = <p521::NistP521 as Curve>::FieldBytesSize;
-        let ga = GenericArray::<u8, Fbs>::from_slice(&z_bytes[..]);
-        let s = <p521::Scalar as Reduce<_>>::reduce_bytes(ga);
+        use p521::elliptic_curve::ops::Reduce;
+        let fb = p521::FieldBytes::from(*z_bytes);
+        let s = <p521::Scalar as Reduce<p521::FieldBytes>>::reduce(&fb);
         match p521::NonZeroScalar::new(s.into()).into_option() {
             Some(nz) => Self::from(Scalar::from(nz)),
             None => Self::Zero,
@@ -151,14 +146,9 @@ impl From<u128> for MaybeScalar {
 
         // As for P-384: a u128 is far below the P-521 order, so the
         // reduction is the identity. This keeps the helper total.
-        use p521::elliptic_curve::{
-            generic_array::GenericArray,
-            ops::Reduce,
-            Curve,
-        };
-        type Fbs = <p521::NistP521 as Curve>::FieldBytesSize;
-        let ga = GenericArray::<u8, Fbs>::from_slice(&arr);
-        let s = <p521::Scalar as Reduce<_>>::reduce_bytes(ga);
+        use p521::elliptic_curve::ops::Reduce;
+        let fb = p521::FieldBytes::from(arr);
+        let s = <p521::Scalar as Reduce<p521::FieldBytes>>::reduce(&fb);
         match p521::NonZeroScalar::new(s.into()).into_option() {
             Some(nz) => MaybeScalar::from(Scalar::from(nz)),
             None => MaybeScalar::Zero,
@@ -204,7 +194,7 @@ impl Point {
 
     /// The compressed SEC1 encoding, 67 bytes.
     pub fn serialize_sec1(&self) -> [u8; 67] {
-        let encoded_point = self.inner.to_encoded_point(true);
+        let encoded_point = self.inner.to_sec1_point(true);
         let mut out = [0u8; 67];
         out.copy_from_slice(encoded_point.as_bytes());
         out
@@ -230,16 +220,12 @@ impl Point {
     /// square root is x^((p+1)/4).
     pub fn lift_x(x_bytes: &[u8; 66]) -> Result<Point, InvalidPointBytes> {
         use p521::elliptic_curve::{
-            generic_array::GenericArray,
             point::{DecompressPoint, NonIdentity},
             subtle::Choice,
-            Curve,
         };
         // Name the size type explicitly: inference cannot recover it through
         // the FieldBytes alias.
-        type Fbs = <p521::NistP521 as Curve>::FieldBytesSize;
-        let mut field_bytes: GenericArray<u8, Fbs> = GenericArray::default();
-        field_bytes.copy_from_slice(x_bytes);
+        let field_bytes = p521::FieldBytes::from(*x_bytes);
 
         // Fully qualify: DecompressPoint is parameterised by the curve, which
         // is not inferable from the call alone.

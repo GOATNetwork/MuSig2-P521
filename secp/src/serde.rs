@@ -64,6 +64,15 @@ impl<'de> Deserialize<'de> for Point {
 
 impl Serialize for MaybePoint {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        // On P-521, 66 zero bytes are the packed point with x = 0, so infinity
+        // uses the uncompressed zeros, the only encoding that decodes to it.
+        #[cfg(feature = "p521")]
+        if *self == MaybePoint::Infinity {
+            return serdect::array::serialize_hex_lower_or_bin(
+                &[0u8; UNCOMPRESSED_POINT_BYTES],
+                serializer,
+            );
+        }
         serdect::array::serialize_hex_lower_or_bin(&self.serialize(), serializer)
     }
 }

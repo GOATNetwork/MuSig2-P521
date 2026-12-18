@@ -35,24 +35,24 @@ version = "0.2"
 default-features = false
 
 [dependencies.crypto-bigint]
-version = "0.5"
+version = "0.7"
 optional = true
 default-features = false
 
 [dependencies.p521]
-version = "0.13"
+version = "0.14"
 optional = true
 default-features = false
 features = ["arithmetic", "ecdsa"]
 
 [dependencies.p384]
-version = "0.13"
+version = "0.14"
 optional = true
 default-features = false
 features = ["arithmetic"]
 
 [dependencies.k256]
-version = "0.13"
+version = "0.14"
 features = [
     "std",
     "arithmetic",
@@ -101,7 +101,7 @@ features = [
 default-features = false
 
 [dev-dependencies.crypto-bigint]
-version = "0.5.3"
+version = "0.7"
 
 [dev-dependencies.hex]
 version = "0.4.3"

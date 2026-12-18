@@ -207,15 +207,15 @@ fn encoded_point_round_trips() {
     use crate::k256;
 
     let point = sample_point();
-    let encoded = k256::EncodedPoint::from(point);
+    let encoded = k256::Sec1Point::from(point);
     assert_eq!(encoded.as_bytes(), &point.serialize_uncompressed()[..]);
     assert_eq!(Point::try_from(encoded).unwrap(), point);
     assert_eq!(
-        MaybePoint::try_from(k256::EncodedPoint::from(MaybePoint::Valid(point))).unwrap(),
+        MaybePoint::try_from(k256::Sec1Point::from(MaybePoint::Valid(point))).unwrap(),
         MaybePoint::Valid(point)
     );
 
-    let inf = k256::EncodedPoint::from(MaybePoint::Infinity);
+    let inf = k256::Sec1Point::from(MaybePoint::Infinity);
     assert!(inf.is_identity());
     assert_eq!(MaybePoint::try_from(inf).unwrap(), MaybePoint::Infinity);
 }
@@ -254,7 +254,14 @@ fn serde_round_trips() {
     let inf = serde_json::to_string(&MaybePoint::Infinity).unwrap();
     assert_eq!(
         inf,
-        format!("\"{}\"", "0".repeat(2 * COMPRESSED_POINT_BYTES))
+        format!(
+            "\"{}\"",
+            "0".repeat(2 * if cfg!(feature = "p521") {
+                UNCOMPRESSED_POINT_BYTES
+            } else {
+                COMPRESSED_POINT_BYTES
+            })
+        )
     );
     assert_eq!(
         serde_json::from_str::<MaybePoint>(&inf).unwrap(),

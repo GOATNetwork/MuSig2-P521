@@ -204,15 +204,13 @@ fn the_overshoot_makes_naive_draws_fail() {
 #[test]
 fn p521_supports_point_compression() {
     use p521::elliptic_curve::{
-        generic_array::GenericArray,
         point::{AffineCoordinates as _, DecompressPoint},
-        sec1::ToEncodedPoint,
+        sec1::ToSec1Point,
         subtle::Choice,
-        Curve,
     };
 
     let affine = p521::ProjectivePoint::GENERATOR.to_affine();
-    let uncompressed = affine.to_encoded_point(false);
+    let uncompressed = affine.to_sec1_point(false);
     assert_eq!(uncompressed.as_bytes().len(), 133);
 
     // Build the compressed form by hand: prefix + x, per SEC1 2.3.3.
@@ -228,8 +226,7 @@ fn p521_supports_point_compression() {
     assert_eq!(compressed.len(), 67, "compressed P-521 point is 67 bytes");
 
     // The crate's own decompression round-trips it.
-    type Fbs = <p521::NistP521 as Curve>::FieldBytesSize;
-    let x: GenericArray<u8, Fbs> = GenericArray::clone_from_slice(&compressed[1..]);
+    let x = p521::FieldBytes::try_from(&compressed[1..]).unwrap();
     let choice = Choice::from(lsb);
     let recovered =
         <p521::AffinePoint as DecompressPoint<p521::NistP521>>::decompress(&x, choice)
