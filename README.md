@@ -1,4 +1,4 @@
-# PQMuSig2
+# XMuSig2
 
 MuSig2 Schnorr multisignatures on secp256k1, P-384 and P-521. A fork
 of [musig2](https://github.com/conduition/musig2) 0.1.1 and
