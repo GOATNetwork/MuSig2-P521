@@ -118,6 +118,7 @@ mod rounds;
 mod sig_agg;
 mod signature;
 mod signing;
+mod verification;
 
 #[doc = include_str!("../doc/adaptor_signatures.md")]
 pub mod adaptor {
@@ -126,7 +127,7 @@ pub mod adaptor {
     pub use crate::sig_agg::aggregate_partial_adaptor_signatures as aggregate_partial_signatures;
     pub use crate::signature::AdaptorSignature;
     pub use crate::signing::sign_partial_adaptor as sign_partial;
-    pub use crate::signing::verify_partial_adaptor as verify_partial;
+    pub use crate::verification::verify_partial_adaptor as verify_partial;
 }
 
 pub mod ciphersuite;
@@ -144,12 +145,10 @@ pub use nonces::*;
 pub use rounds::*;
 pub use sig_agg::aggregate_partial_signatures;
 pub use signature::*;
+pub use signing::{compute_challenge_hash_tweak, sign_partial, PartialSignature, PARTIAL_SIGNATURE_SIZE};
 #[cfg(feature = "rand")]
-pub use signing::{verify_batch_across_sessions, SessionBatch};
-pub use signing::{
-    compute_challenge_hash_tweak, sign_partial, verify_partial, PartialSignature, SessionVerificationContext,
-    PARTIAL_SIGNATURE_SIZE,
-};
+pub use verification::{verify_batch_across_sessions, SessionBatch};
+pub use verification::{verify_partial, SessionVerificationContext};
 
 #[cfg(test)]
 pub(crate) mod testhex;
