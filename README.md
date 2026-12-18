@@ -13,6 +13,10 @@ time.
   independent Python implementation generates their test vectors
   ([`docs/CIPHERSUITES.md`](docs/CIPHERSUITES.md)).
 
+On P-521 the crate also implements the libp521 draft 4 scheme, the one
+proposed for Waystone's P-521 key type, in `musig2::libp521`, checked byte for
+byte against libp521's vectors ([`docs/LIBP521.md`](docs/LIBP521.md)).
+
 None of these curves resists a quantum computer. The repo measures what moving
 BitVM2's MuSig2 off secp256k1 onto a wider curve costs.
 
@@ -57,6 +61,7 @@ for f in k256 p384 p521; do cargo test --no-default-features --features $f,rand 
 python3 -I reference/suites.py --check                        # regenerate the suite vectors
 cargo bench --features rand                                   # secp256k1 (libsecp256k1)
 cargo bench --no-default-features --features p521,rand        # or k256, p384
+cargo bench --no-default-features --features p521,rand --bench libp521
 ```
 
 ## Docs
@@ -65,6 +70,7 @@ cargo bench --no-default-features --features p521,rand        # or k256, p384
 |---|---|
 | [`ADVERSARIAL.md`](ADVERSARIAL.md) | Every defect, fixed and open |
 | [`docs/CIPHERSUITES.md`](docs/CIPHERSUITES.md) | The P-384 and P-521 suites and their test vectors |
+| [`docs/LIBP521.md`](docs/LIBP521.md) | The libp521 draft 4 scheme: differences, conformance, performance |
 | [`docs/FOUR-CURVES.md`](docs/FOUR-CURVES.md) | Test results, including sessions of 3 to 21 parties |
 | [`docs/WIDTH-ANALYSIS.md`](docs/WIDTH-ANALYSIS.md) | Why a wider curve is a different scheme |
 | [`docs/PROVENANCE.md`](docs/PROVENANCE.md) | What changed from upstream |
