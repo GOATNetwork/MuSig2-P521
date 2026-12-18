@@ -5,6 +5,9 @@
 //! - `key_agg`: `KeyAggContext::new` over 100 keys.
 //! - `verify_all_partials`: `verify_partial` for every signer, as a
 //!   coordinator does before aggregating.
+//! - `verify_all_partials_shared`: the same checks through one
+//!   `SessionVerificationContext`, built inside the timed loop, so the
+//!   session's `b`, final nonce and challenge are computed once.
 //! - `aggregate_and_verify`: `aggregate_partial_signatures`, which checks the
 //!   final signature, plus a separate `verify_single`.
 //!
@@ -15,10 +18,11 @@ use std::hint::black_box;
 use std::time::Duration;
 
 use criterion::{criterion_group, criterion_main, Criterion};
-use musig2::secp::{Point, Scalar};
+use musig2::secp::{MaybePoint, Point, Scalar};
 use musig2::{
     aggregate_partial_signatures, sign_partial, verify_partial, AggNonce, CompactSignature,
     KeyAggContext, Keypair, LiftedSignature, PartialSignature, PubNonce, SecNonce,
+    SessionVerificationContext,
 };
 
 const SIGNERS: usize = 100;
@@ -60,6 +64,16 @@ fn bench_committee(c: &mut Criterion) {
             for i in 0..SIGNERS {
                 verify_partial(&keyagg, psigs[i], &aggnonce, pubkeys[i], &pubnonces[i], message)
                     .expect("verify partial");
+            }
+        })
+    });
+
+    group.bench_function("verify_all_partials_shared", |b| {
+        b.iter(|| {
+            let ctx = SessionVerificationContext::new(&keyagg, &aggnonce, MaybePoint::Infinity, message)
+                .expect("session");
+            for i in 0..SIGNERS {
+                ctx.verify(psigs[i], pubkeys[i], &pubnonces[i]).expect("verify partial");
             }
         })
     });

@@ -145,7 +145,7 @@ pub use rounds::*;
 pub use sig_agg::aggregate_partial_signatures;
 pub use signature::*;
 pub use signing::{
-    compute_challenge_hash_tweak, sign_partial, verify_partial, PartialSignature,
+    compute_challenge_hash_tweak, sign_partial, verify_partial, PartialSignature, SessionVerificationContext,
     PARTIAL_SIGNATURE_SIZE,
 };
 

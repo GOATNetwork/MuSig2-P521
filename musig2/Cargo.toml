@@ -146,6 +146,11 @@ path = "tests/p384_e2e.rs"
 required-features = ["rand"]
 
 [[test]]
+name = "session_verification"
+path = "tests/session_verification.rs"
+required-features = ["rand"]
+
+[[test]]
 name = "bip327_vectors"
 path = "tests/bip327_vectors.rs"
 
