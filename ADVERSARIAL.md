@@ -24,7 +24,7 @@ nonce range is.
 | 4 | taproot tweak exposed on wide curves | API hazard | no | **fixed** |
 | 5 | hardcoded widths in wire serialization | correctness | no | **fixed** |
 | 6 | P-521 points serialized uncompressed | correctness | no | **fixed** |
-| 7 | P-521 reduction not constant-time-audited | assurance | unknown | open |
+| 7 | P-521 reduction not constant-time-audited | assurance | none found by measurement | measured on P-521; P-384 open |
 | 8 | No adversarial testing beyond happy path | assurance | unknown | open |
 | 9 | `Scalar::reduce_from` panics on wide curves | correctness | panic on a chosen input | **fixed** |
 | 10 | `sufficient_for` ignored a fixed hasher's width | API hazard | no | **fixed** |
@@ -286,30 +286,56 @@ the first byte is a SEC1 compressed marker.
 ## 7. P-384 and P-521 reduction is not constant-time audited
 
 **Location** `secp/src/backend/p384.rs` and `p521.rs`, the
-`reduce_from_p384` and `reduce_from_p521` paths.
+`reduce_from_p384` and `reduce_from_p521` paths; and on P-521 the libp521
+hash reduction, `reduce` in `musig2/src/ciphersuite.rs`, which reduces every
+libp521 hash, the nonce hashes over the secret key among them.
 
 The original `secp` crate hand-rolls a constant-time reduction circuit. This
-fork defers to `elliptic-curve`'s `Reduce` instead, because porting the circuit
-was out of scope.
+fork defers to `elliptic-curve`'s `Reduce` and to `crypto-bigint`'s `rem`
+instead, because porting the circuit was out of scope.
 
-**What is known.** The `p521` crate's own documentation states:
+**What is known from the source.** The `p521` crate's own documentation states:
 
 > The elliptic curve arithmetic contained in this crate has never been
 > independently audited! ... it has not been thoroughly assessed to ensure that
 > generated assembly is constant time on common CPU architectures.
 
-That caveat is RustCrypto's, and it applies to every curve crate. It is
-reproduced here because this fork's *reduction* path adds a second layer on top
-of it.
+`Scalar::reduce_from` (defect 9) and the libp521 reduction call
+`crypto-bigint` 0.5.5's `Uint::rem`. That is a shift-and-subtract loop whose
+round count depends only on the modulus, each round choosing its result with a
+branch-free select (`ct_select`), and the crate documents it as constant-time
+in the dividend for a fixed modulus. So the source is constant-time by
+construction; whether the compiler keeps it so is the open part.
 
-**What is not known.** Whether the generated code is constant-time. No unit
-test can determine this; it requires measurement or audit.
+**What was measured.** `musig2/src/ct_tests.rs` is a dudect-style test
+(Reparaz, Balasch and Verbauwhede, DATE 2017): a fixed input against uniformly
+random inputs, interleaved at random, timed with `rdtsc`, compared with Welch's
+t-test at several crop percentiles. |t| > 4.5 is a leak. A control with a
+deliberate early exit checks that the harness can see one. The tests are
+ignored by default; the command is in the file's header.
 
-`Scalar::reduce_from` on these curves now goes through `crypto-bigint`'s
-`rem` (defect 9), which that crate documents as constant-time in the dividend
-for a fixed modulus. The same caveat applies to it.
+Release build, pinned to one core of an Intel Xeon Platinum 8375C, rustc 1.100,
+2026-12-18:
 
-**Status** open. Unresolved, and not resolvable by testing.
+| Target | Samples | Median (cycles) | max \|t\| |
+|---|---:|---:|---:|
+| control: early-exit compare | 200,000 | 120 | **807.0** |
+| libp521 hash reduction (`reduce`) | 200,000 | 2,382 | 1.94 |
+| `secp::Scalar::reduce_from` | 200,000 | 2,476 | 0.44 |
+| `secp::MaybeScalar::reduce_from` | 200,000 | 690 | 1.44 |
+| libp521 NonceGen (`SecNonce` build, incl. `dG`), secret key as class | 100,000 | 2,270,140 | 0.70 |
+| `sign_solo`, secret key as class | 20,000 | 2,262,280 | 2.19 |
+
+The control is caught at once; no P-521 target comes near the threshold.
+
+**What this does and does not show.** No timing difference between the classes
+was found on this CPU, compiler and sample size. That is evidence, not proof:
+a smaller leak, another input class, another CPU or compiler, or a cache or
+power side channel can escape a test like this. The machine code was not
+inspected. P-384 was not measured.
+
+**Status** measured on P-521 (no leak found on x86-64); P-384 open. Closing it
+fully needs an audit of the generated code.
 
 ---
 
