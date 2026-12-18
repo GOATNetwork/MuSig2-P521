@@ -325,8 +325,11 @@ Release build, pinned to one core of an Intel Xeon Platinum 8375C, rustc 1.100,
 | `secp::MaybeScalar::reduce_from` | 200,000 | 690 | 1.44 |
 | libp521 NonceGen (`SecNonce` build, incl. `dG`), secret key as class | 100,000 | 2,270,140 | 0.70 |
 | `sign_solo`, secret key as class | 20,000 | 2,262,280 | 2.19 |
+| `Scalar::base_point_mul` (`dG`), key 1 vs random | 200,000 | 2,252,500 | 1.36 |
+| `Scalar::base_point_mul` (`dG`), dense fixed key vs random | 200,000 | 2,248,698 | 1.47 |
 
-The control is caught at once; no P-521 target comes near the threshold.
+The control is caught at once; no P-521 target comes near the threshold,
+including `dG` with the sparse key 1 that shows a difference on P-384 below.
 
 P-384, same machine, setup and date. `--features p384,rand`; the P-384
 suite's hash to scalar is RFC 9380 `hash_to_field` over a 72-byte
