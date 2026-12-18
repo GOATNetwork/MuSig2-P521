@@ -69,6 +69,13 @@ five bits between must be zero, so the encoding is canonical. It is not in
 libp521 draft 4, which keeps 132 bytes; the default encoding here is draft 4's.
 The signature and its verification do not change.
 
+A `CompactSignature` holds R as unchecked bytes, so its `to_packed131` returns
+`None` for a non-canonical R header, and its decoders (draft 4 and packed)
+check R's header but not that R is on the curve. Parse with `LiftedSignature`
+where every field must be validated. Expected 131-byte encodings of the
+Schnorr and MuSig2 vectors, computed independently from the layout, are in
+the conformance test.
+
 ## Conformance
 
 [`musig2/tests/libp521_vectors.rs`](../musig2/tests/libp521_vectors.rs)
@@ -82,9 +89,11 @@ replays every protocol vector in libp521's `testdata/packed66` at commit
   (`preprocess.txt`), and with tweaks 7 and 11 where one signer reserves
   early (`tweaked.txt`).
 
-It also checks packed decoding (parity flip, spare bits, x = p, SEC1 input),
-the roster rules, the refusal of x-only tweaks, and that signatures keep an
-odd-Y `R`. The expected outputs are embedded in the test, not copied as files,
+It also checks packed decoding (parity flip, spare bits, x = p, SEC1 input,
+all-zero bytes as the finite point x = 0), the roster rules, the refusal of
+x-only tweaks, that signatures keep an odd-Y `R`, and the three session rules
+below: an infinite aggregate nonce, duplicate nonce pairs and a changed message
+are rejected. The expected outputs are embedded in the test, not copied as files,
 because libp521 carries no licence. HD derivation (`hd.txt`) is not
 implemented.
 
@@ -103,14 +112,22 @@ These come from keeping BIP-327's API. None affects an honest session.
   either is present, `fresh = D(32, "pqmusig2/nonce/salt", seed, [C(Q)],
   extra...)`. With neither, `fresh` is the seed and the output is libp521's.
   `FirstRound` always adds the signer index, so its nonces are salted too.
-- **Message binding is not enforced.** libp521 refuses to sign a message
-  other than the one a nonce was generated for. Here, as on secp256k1, the
-  caller supplies the message at signing.
-- **Infinity.** libp521 rejects an aggregate nonce `U` or `V`, or a final
-  `R`, at infinity. This crate keeps BIP-327's handling: an infinite `R`
-  becomes `G`, and an infinite point serializes as 66 zero bytes. In libp521
-  those bytes are the valid point with x = 0, so the two disagree only on
-  inputs a malicious signer constructs.
+- **Message binding is enforced by `FirstRound` only.** A `FirstRound` whose
+  spices carry a message refuses to sign another (`SigningError::MessageMismatch`),
+  as libp521 does. The functional API cannot check: a `SecNonce` does not
+  record the message it was generated for, and its encoding has no room for
+  one. Callers of `sign_partial` must pass the same message themselves.
+- **Duplicate nonce pairs are rejected by `FirstRound` only.**
+  `receive_nonce` refuses a pair another occupied slot already holds,
+  including our own (`ContributionFaultReason::DuplicateNonce`); the same pair
+  again in the same slot stays a no-op. `AggNonce::sum` over raw nonces does
+  not check.
+- **Infinity can still be serialized.** As libp521 requires, 66 zero bytes
+  decode as the finite point x = 0, and signing, partial verification and
+  aggregation reject an aggregate nonce with `U`, `V` or `R` at infinity
+  (`SigningError::InvalidAggregatedNonce`) instead of substituting `G` as
+  BIP-327 does. The crate's `MaybePoint::Infinity` still serializes as 66 zero
+  bytes, which then decode as that finite point: infinity has no encoding.
 - **Zero nonces become one**, as elsewhere in the crate, where libp521
   rejects them. The probability is 2^-521.
 - **Single-signer signing does not verify itself.** libp521's `Sign` checks
@@ -129,12 +146,17 @@ These come from keeping BIP-327's API. None affects an honest session.
 
 ## Not covered
 
-- **Constant time.** As before, the P-521 path has no constant-time audit
-  (ADVERSARIAL.md #7). Reduction uses `crypto-bigint`'s `rem`, documented as
-  constant-time in the dividend.
-- **The signature size.** Waystone states P-521 signatures as 131 bytes.
-  libp521's draft, and this crate, use 132. Wuille has proposed bit-packing to
-  131, and no packed layout is specified yet.
+- **Constant time.** There is no constant-time audit. A statistical timing
+  test found no leak in the reductions, nonce generation or solo signing on
+  x86-64 (ADVERSARIAL.md #7); MuSig2 partial signing and adaptor signing are
+  not yet measured.
+- **The signature size.** The default encoding follows libp521 draft 4, 132
+  bytes. The experimental 131-byte encoding above implements the bit-packing
+  layout proposed by Osuntokun on Delving Bitcoin; the final Waystone
+  encoding is still to be specified.
+- **The 256-bit challenge** Wuille proposes in the same thread is not
+  implemented: it changes signing and verification, and its security
+  analysis is open.
 - **Security proofs.** libp521's Lean proofs cover Schnorr unforgeability in an
   ideal-XOF model, and a MuSig2 game for an untweaked roster known at nonce
   generation. None of that transfers to this crate, which is checked only

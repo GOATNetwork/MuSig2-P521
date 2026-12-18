@@ -296,6 +296,11 @@ mod encodings {
             let w = crate::widths::SCALAR;
             let rx = <[u8; crate::widths::XONLY_PUBKEY]>::try_from(&signature_bytes[..w])
                 .expect("signature length checked above");
+            // libp521: a packed point's first byte has bits 6 through 1 clear.
+            #[cfg(feature = "p521")]
+            if rx[0] & 0x7E != 0 {
+                return Err(DecodeError::new(crate::errors::DecodeFailureReason::InvalidPoint));
+            }
             let s = MaybeScalar::try_from(&signature_bytes[w..])?;
             Ok(CompactSignature { rx, s })
         }
@@ -484,10 +489,16 @@ mod width_tests {
             compact
         );
 
-        for adaptor in [
+        // libp521 gives infinity no encoding, so on P-521 an adaptor signature
+        // with an infinite R does not round-trip; signing never produces one.
+        #[cfg(feature = "p521")]
+        let adaptors = [AdaptorSignature::new(R, s)];
+        #[cfg(not(feature = "p521"))]
+        let adaptors = [
             AdaptorSignature::new(R, s),
             AdaptorSignature::new(MaybePoint::Infinity, s),
-        ] {
+        ];
+        for adaptor in adaptors {
             assert!(format!("{:?}", adaptor).contains(&format!("{:?}", adaptor.R)));
             assert_eq!(adaptor.to_string().len(), 2 * ADAPTOR_SIGNATURE_SIZE);
             assert_eq!(
@@ -563,8 +574,16 @@ mod packed131 {
     impl CompactSignature {
         /// Encodes the signature in the experimental 131-byte form. See
         /// [`PACKED_SIGNATURE_SIZE`].
-        pub fn to_packed131(&self) -> [u8; PACKED_SIGNATURE_SIZE] {
-            pack(&self.to_bytes())
+        ///
+        /// Returns `None` if `rx` is not a canonical packed point header (any of
+        /// bits 6 through 1 of its first byte set): `rx` is public, unchecked
+        /// bytes, and packing such a value would not round-trip. A
+        /// [`LiftedSignature`] always encodes.
+        pub fn to_packed131(&self) -> Option<[u8; PACKED_SIGNATURE_SIZE]> {
+            if self.rx[0] & 0x7E != 0 {
+                return None;
+            }
+            Some(pack(&self.to_bytes()))
         }
 
         /// Decodes the experimental 131-byte form, rejecting set reserved

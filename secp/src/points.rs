@@ -360,6 +360,12 @@ impl MaybePoint {
             .as_bytes()
             .ct_eq(POINT_INFINITY_UNCOMPRESSED_STR.as_bytes());
 
+        // On P-521 the packed zeros are a finite point; see `TryFrom<&[u8]>`.
+        #[cfg(feature = "p521")]
+        let is_compressed_inf = {
+            let _ = is_compressed_inf;
+            subtle::Choice::from(0)
+        };
         if bool::from(is_compressed_inf | is_uncompressed_inf) {
             return Ok(MaybePoint::Infinity);
         }
@@ -1013,11 +1019,17 @@ mod encodings {
         ///
         /// Also accepts zero bytes of either width, which is interpreted as the
         /// point at infinity.
+        ///
+        /// On P-521 the 66 zero bytes are the packed encoding of a finite
+        /// point (x = 0), and libp521 gives infinity no encoding, so they
+        /// decode to that point; only the uncompressed zeros mean infinity.
         fn try_from(bytes: &[u8]) -> Result<Self, Self::Error> {
-            if bool::from(
-                bytes.ct_eq(&[0; COMPRESSED_POINT_BYTES])
-                    | bytes.ct_eq(&[0; UNCOMPRESSED_POINT_BYTES]),
-            ) {
+            #[cfg(not(feature = "p521"))]
+            let infinity = bytes.ct_eq(&[0; COMPRESSED_POINT_BYTES])
+                | bytes.ct_eq(&[0; UNCOMPRESSED_POINT_BYTES]);
+            #[cfg(feature = "p521")]
+            let infinity = bytes.ct_eq(&[0; UNCOMPRESSED_POINT_BYTES]);
+            if bool::from(infinity) {
                 return Ok(MaybePoint::Infinity);
             }
             Point::try_from(bytes).map(Valid)
@@ -1044,6 +1056,8 @@ mod encodings {
         ///
         /// Also accepts [`COMPRESSED_POINT_BYTES`] zero bytes, which is interpreted as the point at infinity.
         fn try_from(bytes: &[u8; COMPRESSED_POINT_BYTES]) -> Result<Self, Self::Error> {
+            // On P-521 the packed zeros are a finite point; see `TryFrom<&[u8]>`.
+            #[cfg(not(feature = "p521"))]
             if bool::from(bytes.ct_eq(&[0; COMPRESSED_POINT_BYTES])) {
                 return Ok(MaybePoint::Infinity);
             }

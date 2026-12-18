@@ -272,7 +272,7 @@ fn packed131_round_trips_and_verifies() {
     let pk = d.base_point_mul();
     let sig: CompactSignature = sign_solo(d, b"libp521", int32(4));
     let draft4 = get(SCHNORR, "signature");
-    let packed = sig.to_packed131();
+    let packed = sig.to_packed131().unwrap();
     assert_eq!(packed.len(), PACKED_SIGNATURE_SIZE);
     assert_eq!(packed[0], draft4[0] | (draft4[66] << 1));
     assert_eq!(&packed[1..66], &draft4[1..66]);
@@ -282,7 +282,8 @@ fn packed131_round_trips_and_verifies() {
     assert_eq!(back, sig);
     verify_single(pk, back, b"libp521").unwrap();
 
-    // Every header combination of R's parity, R's top bit and s's top bit.
+    // Real signatures, whatever headers they happen to produce; every
+    // header byte is covered deterministically in packed131_header_space.
     let mut seen = std::collections::HashSet::new();
     for i in 0u32..400 {
         let sig: LiftedSignature = sign_solo(d, i.to_be_bytes(), int32(4));
@@ -292,7 +293,6 @@ fn packed131_round_trips_and_verifies() {
         verify_single(pk, LiftedSignature::from_packed131(&packed).unwrap(), i.to_be_bytes()).unwrap();
     }
     assert!(seen.iter().all(|h| h & 0x7C == 0));
-    assert!(seen.len() >= 4, "headers seen: {seen:?}");
 }
 
 #[test]
@@ -300,7 +300,7 @@ fn packed131_rejects_non_canonical_input() {
     use musig2::LiftedSignature;
 
     let sig: CompactSignature = sign_solo(scalar(3), b"libp521", int32(4));
-    let packed = sig.to_packed131();
+    let packed = sig.to_packed131().unwrap();
 
     for bit in 2..7 {
         let mut bad = packed;
@@ -317,4 +317,147 @@ fn packed131_rejects_non_canonical_input() {
     big_s[0] |= 0b10;
     big_s[66..].fill(0xFF);
     assert!(CompactSignature::from_packed131(&big_s).is_err());
+}
+
+/// Expected 131-byte encodings computed independently of this crate, from
+/// the draft 4 vectors by integer arithmetic on the layout (x and s split at
+/// bit 520, y from bit 527 of the packed R). The MuSig2 one is the combined
+/// signature of libp521's two-signer session.
+const PACKED131: &[(&str, &str)] = &[
+    ("schnorr", "80171d8a76808f07ca12a70df738d1fedacc28658e4b7589802de0a81dec7705365718512ca9a473735a7fb4f7859e7efa4230f880545104632f09996cf82b127462ca5c2ad3cbd08d25d2b4e09307c697533a57358e3030b6ebc908cf0e02de3a56dc83de9202b24b3175a900ed76a8607acf5361c25f79f21e69e5e4b6ce31fa0112"),
+    ("musig2", "0396eb42fbff2682ca5cce3f65e9e9bf88bd36c1540ee30e8076c0c70866f08dbee2bd869e5b6db292e6e8fa85627b79b8d53121d7a1b4e137fd81bc3af0c7283bae4207b87e7eba04b8efd933ce0a8946a713b275695145c5db024f6b053db91b6ca4e4b4106bbdfc6fd8d6f147803f6d49c05a1742f3f4b512216ab2e198e4d59666"),
+];
+
+#[test]
+fn packed131_matches_independent_vectors() {
+    use musig2::{BinaryEncoding, LiftedSignature};
+    for (label, draft4) in [("schnorr", get(SCHNORR, "signature")), ("musig2", get(SESSION, "combined"))] {
+        let sig = LiftedSignature::from_bytes(&draft4).unwrap();
+        let expected = get(PACKED131, label);
+        assert_eq!(sig.to_packed131().to_vec(), expected, "{label}");
+        assert_eq!(LiftedSignature::from_packed131(&expected).unwrap(), sig, "{label}");
+    }
+}
+
+/// All 256 header bytes: exactly the eight with bits 2 to 6 clear decode,
+/// each back to the draft 4 header bytes it came from.
+#[test]
+fn packed131_header_space() {
+    let sig: CompactSignature = sign_solo(scalar(3), b"libp521", int32(4));
+    let base = sig.to_packed131().unwrap();
+    let mut valid = Vec::new();
+    for header in 0u8..=255 {
+        let mut bytes = base;
+        bytes[0] = header;
+        match CompactSignature::from_packed131(&bytes) {
+            Ok(decoded) => {
+                valid.push(header);
+                let draft4 = musig2::BinaryEncoding::to_bytes(&decoded);
+                assert_eq!(draft4[0], header & 0x81);
+                assert_eq!(draft4[66], (header >> 1) & 1);
+                assert_eq!(decoded.to_packed131().unwrap(), bytes);
+            }
+            Err(_) => assert_ne!(header & 0x7C, 0, "header {header:#04x} rejected"),
+        }
+    }
+    assert_eq!(valid, [0x00, 0x01, 0x02, 0x03, 0x80, 0x81, 0x82, 0x83]);
+}
+
+/// A draft 4 signature whose R header has any of bits 6 through 1 set is not
+/// a canonical packed point, and a `CompactSignature` built by hand with such
+/// an `rx` refuses to pack.
+#[test]
+fn non_canonical_r_header_is_rejected() {
+    use musig2::BinaryEncoding;
+    let sig: CompactSignature = sign_solo(scalar(3), b"libp521", int32(4));
+    for bit in 1..7 {
+        let mut bytes = sig.to_bytes();
+        bytes[0] |= 1 << bit;
+        assert!(CompactSignature::from_bytes(&bytes).is_err(), "bit {bit}");
+        let mut forged = sig;
+        forged.rx[0] |= 1 << bit;
+        assert!(forged.to_packed131().is_none(), "bit {bit}");
+    }
+}
+
+/// libp521: infinity has no encoding, and 66 zero bytes are the finite point
+/// with x = 0.
+#[test]
+fn packed_zeros_are_a_finite_point() {
+    let zeros = [0u8; 66];
+    let p = Point::try_from(&zeros[..]).unwrap();
+    assert_eq!(MaybePoint::try_from(&zeros[..]).unwrap(), MaybePoint::Valid(p));
+    assert_eq!(format!("{:x}", p).parse::<MaybePoint>().unwrap(), MaybePoint::Valid(p));
+}
+
+/// libp521 rejects infinity for U, V and R = U + bV instead of substituting
+/// the generator.
+#[test]
+fn infinite_aggregate_nonce_is_rejected() {
+    use musig2::errors::SigningError;
+    let seckeys = [scalar(3), scalar(5)];
+    let ctx = musig2::KeyAggContext::new(seckeys.map(|k| k.base_point_mul())).unwrap();
+    let secnonce = musig2::SecNonce::build_with_seckey(int32(1), seckeys[0])
+        .with_key_agg_ctx(&ctx)
+        .with_message(b"m")
+        .build();
+    let ours = secnonce.public_nonce();
+    // A cosigner who sends the negation of our pair cancels both columns.
+    let theirs = musig2::PubNonce::new(-ours.R1, -ours.R2);
+    let aggnonce = musig2::AggNonce::sum([ours, theirs]);
+    let err = musig2::sign_partial::<musig2::PartialSignature>(&ctx, seckeys[0], secnonce, &aggnonce, b"m")
+        .unwrap_err();
+    assert_eq!(err, SigningError::InvalidAggregatedNonce);
+}
+
+/// libp521 rejects a nonce pair that another signer already sent, while the
+/// same pair again in the same slot stays a no-op.
+#[test]
+fn duplicate_nonce_pairs_are_rejected() {
+    use musig2::errors::ContributionFaultReason;
+    let seckeys = [scalar(3), scalar(5), scalar(7)];
+    let ctx = musig2::KeyAggContext::new(seckeys.map(|k| k.base_point_mul())).unwrap();
+    let spices = musig2::SecNonceSpices::new().with_seckey(seckeys[0]).with_message(b"m");
+    let mut round = musig2::FirstRound::new(ctx.clone(), int32(1), 0, spices).unwrap();
+    let ours = round.our_public_nonce();
+
+    // Echoing our own pair back is rejected.
+    let err = round.receive_nonce(1, ours.clone()).unwrap_err();
+    assert_eq!(err.reason, ContributionFaultReason::DuplicateNonce);
+
+    let other = musig2::SecNonce::build_with_seckey(int32(2), seckeys[1])
+        .with_key_agg_ctx(&ctx)
+        .build()
+        .public_nonce();
+    round.receive_nonce(1, other.clone()).unwrap();
+    round.receive_nonce(1, other.clone()).unwrap(); // idempotent
+    let err = round.receive_nonce(2, other).unwrap_err();
+    assert_eq!(err.reason, ContributionFaultReason::DuplicateNonce);
+}
+
+/// libp521 requires the message given at nonce generation at signing.
+#[test]
+fn first_round_enforces_the_bound_message() {
+    use musig2::errors::{RoundFinalizeError, SigningError};
+    let seckeys = [scalar(3), scalar(5)];
+    let ctx = musig2::KeyAggContext::new(seckeys.map(|k| k.base_point_mul())).unwrap();
+    let mut rounds: Vec<musig2::FirstRound> = (0..2)
+        .map(|i| {
+            let spices = musig2::SecNonceSpices::new().with_seckey(seckeys[i]).with_message(b"bound");
+            musig2::FirstRound::new(ctx.clone(), int32(i as u8 + 1), i, spices).unwrap()
+        })
+        .collect();
+    let nonces: Vec<_> = rounds.iter().map(|r| r.our_public_nonce()).collect();
+    for r in rounds.iter_mut() {
+        for (i, n) in nonces.iter().enumerate() {
+            r.receive_nonce(i, n.clone()).unwrap();
+        }
+    }
+    let second = rounds.pop().unwrap();
+    let first = rounds.pop().unwrap();
+    assert!(matches!(
+        first.finalize(seckeys[0], b"other".as_slice()),
+        Err(RoundFinalizeError::SigningError(SigningError::MessageMismatch))
+    ));
+    assert!(second.finalize(seckeys[1], b"bound".as_slice()).is_ok());
 }

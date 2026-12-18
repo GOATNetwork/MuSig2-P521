@@ -130,6 +130,15 @@ pub enum SigningError {
     /// produce a signature which could reveal our secret key. The
     /// signing session should be aborted and retried with new nonces.
     SelfVerifyFail,
+
+    /// On P-521, the aggregated nonce has a point at infinity: `U`, `V` or
+    /// `R = U + bV`. libp521 rejects the session rather than substituting the
+    /// generator as BIP-327 does.
+    InvalidAggregatedNonce,
+
+    /// On P-521, the message being signed differs from the one the nonce was
+    /// generated for. libp521 requires that message at signing.
+    MessageMismatch,
 }
 impl fmt::Display for SigningError {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
@@ -141,6 +150,8 @@ impl fmt::Display for SigningError {
                 Self::SecNoncePubkeyMismatch =>
                     "secret nonce public key does not match signing key",
                 Self::SelfVerifyFail => "failed to verify our own signature; something is wrong",
+                Self::InvalidAggregatedNonce => "aggregated nonce has a point at infinity",
+                Self::MessageMismatch => "message differs from the one the nonce was generated for",
             }
         )
     }
@@ -198,6 +209,11 @@ pub enum ContributionFaultReason {
     /// Indicates we received an invalid partial signature. Only returned by
     /// [`SecondRound::receive_signature`][crate::SecondRound::receive_signature].
     InvalidSignature,
+
+    /// On P-521, this signer sent the same nonce pair as another signer.
+    /// libp521 rejects duplicate pairs across the roster. Only returned by
+    /// [`FirstRound::receive_nonce`][crate::FirstRound::receive_nonce].
+    DuplicateNonce,
 }
 
 /// This error is returned by when a peer provides an invalid contribution
@@ -252,6 +268,7 @@ impl fmt::Display for RoundContributionError {
                 InconsistentContribution =>
                     "received inconsistent contributions from same signer".to_string(),
                 InvalidSignature => "received invalid partial signature from peer".to_string(),
+                DuplicateNonce => "received a nonce pair another signer already sent".to_string(),
             }
         )
     }
