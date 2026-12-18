@@ -14,27 +14,39 @@ pub(super) const PIPPENGER_THRESHOLD: usize = 512;
 /// a window needs only `2^(window-1)` buckets; a negative digit adds the
 /// negated point, which is free for an affine point. Each window costs one
 /// mixed addition per term plus about `2^window` additions to fold the
-/// buckets, and all windows share one chain of doublings.
+/// buckets, and all windows share one chain of doublings. Only the bits up
+/// to the widest scalar's length are recoded.
 #[cfg(all(any(feature = "k256", feature = "p384", feature = "p521"), not(feature = "secp256k1")))]
 pub(crate) fn pippenger(terms: &[(MaybePoint, MaybeScalar)], window: usize) -> MaybePoint {
     #[allow(unused_imports)]
     use k256::elliptic_curve::{group::Group as _, PrimeField as _};
 
     let bytes = crate::SCALAR_BYTES;
-    let bits = 8 * bytes;
-    // One extra window holds the final carry of the signed recoding.
-    let windows = bits.div_ceil(window) + 1;
-    let half = 1i32 << (window - 1);
 
     let mut points: Vec<k256::AffinePoint> = Vec::with_capacity(terms.len());
-    let mut digits: Vec<i32> = Vec::with_capacity(terms.len() * windows);
+    let mut reprs: Vec<k256::FieldBytes> = Vec::with_capacity(terms.len());
     for (point, scalar) in terms {
         let MaybePoint::Valid(point) = point else { continue };
         if *scalar == MaybeScalar::Zero {
             continue;
         }
         points.push(*point.inner.as_affine());
-        let repr = k256::Scalar::from(*scalar).to_repr();
+        reprs.push(k256::Scalar::from(*scalar).to_repr());
+    }
+
+    // Recode only as many bits as the widest scalar has, so that a batch of
+    // short scalars (256-bit weights or challenges on P-521) skips the empty
+    // top windows: their doublings, bucket resets and folds.
+    let bits = reprs.iter().map(|repr| significant_bits(repr)).max().unwrap_or(0);
+    if bits == 0 {
+        return MaybePoint::Infinity;
+    }
+    // One extra window holds the final carry of the signed recoding.
+    let windows = bits.div_ceil(window) + 1;
+    let half = 1i32 << (window - 1);
+
+    let mut digits: Vec<i32> = Vec::with_capacity(points.len() * windows);
+    for repr in &reprs {
         let mut carry = 0i32;
         for w in 0..windows {
             let mut raw = 0i32;
@@ -77,4 +89,13 @@ pub(crate) fn pippenger(terms: &[(MaybePoint, MaybeScalar)], window: usize) -> M
         result += sum;
     }
     from_projective(result)
+}
+
+/// The bit length of a big-endian scalar encoding.
+#[cfg(all(any(feature = "k256", feature = "p384", feature = "p521"), not(feature = "secp256k1")))]
+pub(super) fn significant_bits(repr: &[u8]) -> usize {
+    match repr.iter().position(|&b| b != 0) {
+        Some(i) => 8 * (repr.len() - i) - repr[i].leading_zeros() as usize,
+        None => 0,
+    }
 }
