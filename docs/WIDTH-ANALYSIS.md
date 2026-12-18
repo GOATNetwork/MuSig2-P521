@@ -24,9 +24,10 @@ coefficient, the key aggregation coefficients and the nonce itself — so a
 wider-curve MuSig2 is a *different scheme*, not the same scheme with a parameter
 changed.
 
-So the fork names those schemes. Each wide curve has a ciphersuite with its own
-ID, `PQMuSig2-P384-SHA384-v0` and `PQMuSig2-P521-SHAKE256-v0`. Its hashes are
-RFC 9380 constructions, domain-separated by that ID. `docs/CIPHERSUITES.md`
+So the fork names those schemes. P-384 has a ciphersuite with its own ID,
+`PQMuSig2-P384-SHA384-v0`, whose hashes are RFC 9380 constructions
+domain-separated by that ID. P-521 runs libp521 draft 4, `libp521/v4`
+([LIBP521.md](LIBP521.md)), and earlier ran `PQMuSig2-P521-SHAKE256-v0`. `docs/CIPHERSUITES.md`
 specifies them, with test vectors from an independent Python implementation.
 secp256k1 stays BIP-327, byte for byte.
 

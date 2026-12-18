@@ -140,16 +140,20 @@ impl FirstRound {
             RoundSetupError::signer_index(signer_index, key_agg_ctx.pubkeys().len())
         })?;
 
-        let aggregated_pubkey: Point = key_agg_ctx.aggregated_pubkey();
-
         if let Some(ref keypair) = spices.seckey {
             if keypair.pubkey() != signer_pubkey {
                 return Err(RoundSetupError::MismatchingSecretKey);
             }
         }
 
+        // libp521 derives nonces from the secret key.
+        #[cfg(feature = "p521")]
+        if spices.seckey.is_none() {
+            return Err(RoundSetupError::MismatchingSecretKey);
+        }
+
         let secnonce = SecNonce::build_with_pubkey(nonce_seed, signer_pubkey)
-            .with_aggregated_pubkey(aggregated_pubkey)
+            .with_key_agg_ctx(&key_agg_ctx)
             .with_extra_input(&(signer_index as u32).to_be_bytes())
             .with_spices(spices)
             .build();

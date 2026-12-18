@@ -37,7 +37,7 @@ pub fn sign_solo_adaptor(
     let seckey: Scalar = keypair.seckey();
     let pubkey: Point = keypair.pubkey();
     let nonce_seed: NonceSeed = nonce_seed.into();
-    let d = seckey.negate_if(pubkey.parity());
+    let d = seckey.negate_if(crate::curve::parity(&pubkey));
 
     let h = crate::ciphersuite::TaggedHash::new(crate::hash::tags::BIP0340_AUX)
         .update(&nonce_seed.0)
@@ -45,9 +45,29 @@ pub fn sign_solo_adaptor(
 
     let t = crate::nonces::xor_slices(&h, &d.serialize());
 
+    let adaptor_point: MaybePoint = adaptor_point.into();
+
+    // libp521 derives an adaptor pre-signature's nonce under its own tag and
+    // binds the adaptor point: k = H("schnorr/adaptor/nonce", w, C(P), C(T), m).
+    #[cfg(feature = "p521")]
+    let rand = match adaptor_point {
+        MaybePoint::Infinity => crate::ciphersuite::TaggedHash::new(crate::hash::tags::BIP0340_NONCE)
+            .update(&t)
+            .update(&crate::curve::encode(pubkey))
+            .update(message.as_ref())
+            .to_scalar(),
+        MaybePoint::Valid(_) => crate::ciphersuite::TaggedHash::new(b"schnorr/adaptor/nonce")
+            .update(&t)
+            .update(&crate::curve::encode(pubkey))
+            .update(&adaptor_point.serialize())
+            .update(message.as_ref())
+            .to_scalar(),
+    };
+
+    #[cfg(not(feature = "p521"))]
     let rand = crate::ciphersuite::TaggedHash::new(crate::hash::tags::BIP0340_NONCE)
         .update(&t)
-        .update(&pubkey.serialize_xonly())
+        .update(&crate::curve::encode(pubkey))
         .update(message.as_ref())
         .to_scalar();
 
@@ -59,13 +79,13 @@ pub fn sign_solo_adaptor(
     };
 
     let R = prenonce * G; // encrypted nonce
-    let adapted_nonce = R + adaptor_point.into();
+    let adapted_nonce = R + adaptor_point;
 
     // If the adapted nonce is odd-parity, we must negate our nonce and
     // later also negate the adaptor secret at decryption time.
-    let k = prenonce.negate_if(adapted_nonce.parity());
+    let k = prenonce.negate_if(crate::curve::parity_maybe(adapted_nonce));
 
-    let nonce_x_bytes = adapted_nonce.serialize_xonly();
+    let nonce_x_bytes = crate::curve::encode(adapted_nonce);
     let e: MaybeScalar = compute_challenge_hash_tweak(&nonce_x_bytes, &pubkey, message);
 
     let s = k + e * d;
@@ -117,17 +137,17 @@ pub fn verify_single_adaptor(
 ) -> Result<(), VerifyError> {
     use VerifyError::BadSignature;
 
-    let pubkey: Point = pubkey.into().to_even_y(); // lift_x(x(P))
+    let pubkey: Point = crate::curve::signing_key(pubkey.into()); // lift_x(x(P))
 
     let &AdaptorSignature { R, s } = adaptor_signature;
 
     let adapted_nonce = R + adaptor_point.into();
-    let nonce_x_bytes = adapted_nonce.serialize_xonly();
+    let nonce_x_bytes = crate::curve::encode(adapted_nonce);
     let e: MaybeScalar = compute_challenge_hash_tweak(&nonce_x_bytes, &pubkey, message);
 
     // If the adapted nonce is odd-parity, the signer should have negated their nonce
     // when signing.
-    let effective_nonce = if adapted_nonce.has_even_y() { R } else { -R };
+    let effective_nonce = if bool::from(crate::curve::parity_maybe(adapted_nonce)) { -R } else { R };
 
     // sG = R + eD
     if s * G != effective_nonce + e * pubkey {
@@ -152,7 +172,7 @@ pub fn verify_single(
 ) -> Result<(), VerifyError> {
     use VerifyError::BadSignature;
 
-    let pubkey: Point = pubkey.into().to_even_y(); // lift_x(x(P))
+    let pubkey: Point = crate::curve::signing_key(pubkey.into()); // lift_x(x(P))
     let CompactSignature { rx, s } = signature.try_into().map_err(|_| BadSignature)?;
     let e: MaybeScalar = compute_challenge_hash_tweak(&rx, &pubkey, message);
 
@@ -162,11 +182,11 @@ pub fn verify_single(
     // sG = R + eD
     // R = sG - eD
     let verification_point = (s * G - e * pubkey).not_inf().map_err(|_| BadSignature)?;
-    if verification_point.has_odd_y() {
+    if bool::from(crate::curve::parity(&verification_point)) {
         return Err(BadSignature);
     }
 
-    let valid = verification_point.serialize_xonly().ct_eq(&rx);
+    let valid = crate::curve::encode(verification_point).ct_eq(&rx);
     if bool::from(valid) {
         Ok(())
     } else {
@@ -198,7 +218,7 @@ impl BatchVerificationRow {
     ) -> Self {
         let pubkey = pubkey.into();
         let challenge =
-            compute_challenge_hash_tweak(&signature.R.serialize_xonly(), &pubkey, message.as_ref());
+            compute_challenge_hash_tweak(&crate::curve::encode(signature.R), &pubkey, message.as_ref());
 
         BatchVerificationRow {
             pubkey,
@@ -220,14 +240,14 @@ impl BatchVerificationRow {
 
         // If the adapted nonce is odd-parity, the signer should have negated their nonce
         // when signing.
-        let effective_nonce = if adapted_nonce.has_even_y() {
-            adaptor_signature.R
-        } else {
+        let effective_nonce = if bool::from(crate::curve::parity_maybe(adapted_nonce)) {
             -adaptor_signature.R
+        } else {
+            adaptor_signature.R
         };
 
         let challenge = compute_challenge_hash_tweak(
-            &adapted_nonce.serialize_xonly(),
+            &crate::curve::encode(adapted_nonce),
             &pubkey,
             message.as_ref(),
         );
@@ -291,7 +311,7 @@ pub fn verify_batch(rows: &[BatchVerificationRow]) -> Result<(), VerifyError> {
             Scalar::random(&mut rng)
         };
 
-        let pubkey = row.pubkey.to_even_y(); // lift_x on all pubkeys
+        let pubkey = crate::curve::signing_key(row.pubkey); // lift_x on all pubkeys
 
         lhs += row.s * random;
         rhs_terms.push(row.R * random);

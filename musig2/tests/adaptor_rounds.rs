@@ -89,7 +89,9 @@ fn adaptor_signature_does_not_verify_under_another_point() {
 #[test]
 fn plain_first_round_has_no_adaptor_point() {
     let sk = Scalar::random(&mut rand::rngs::OsRng);
-    let ctx = KeyAggContext::new([sk.base_point_mul()]).unwrap();
-    let round = FirstRound::new(ctx, &mut rand::rngs::OsRng, 0, SecNonceSpices::new()).unwrap();
+    let other = Scalar::random(&mut rand::rngs::OsRng);
+    let ctx = KeyAggContext::new([sk.base_point_mul(), other.base_point_mul()]).unwrap();
+    let spices = SecNonceSpices::new().with_seckey(sk);
+    let round = FirstRound::new(ctx, &mut rand::rngs::OsRng, 0, spices).unwrap();
     assert_eq!(round.adaptor_point(), musig2::secp::MaybePoint::Infinity);
 }

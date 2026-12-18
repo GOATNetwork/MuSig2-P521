@@ -27,6 +27,10 @@ fn point_widths_match_the_backend_encodings() {
         point.serialize_uncompressed().len(),
         UNCOMPRESSED_POINT_BYTES
     );
+    // P-521 packs Y's parity into X's spare bits; the others add a tag byte.
+    #[cfg(feature = "p521")]
+    assert_eq!(COMPRESSED_POINT_BYTES, SCALAR_BYTES);
+    #[cfg(not(feature = "p521"))]
     assert_eq!(COMPRESSED_POINT_BYTES, 1 + SCALAR_BYTES);
     assert_eq!(UNCOMPRESSED_POINT_BYTES, 1 + 2 * SCALAR_BYTES);
 }

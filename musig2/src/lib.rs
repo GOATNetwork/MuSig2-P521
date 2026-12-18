@@ -43,14 +43,30 @@ pub mod widths {
     ))]
     pub const SCALAR: usize = 32;
 
-    /// Byte width of a MuSig2 secret nonce: two scalars and the signer's
-    /// compressed public key, as BIP-327 encodes it.
-    pub const SEC_NONCE: usize = 2 * SCALAR + (1 + SCALAR);
+    /// Byte width of a serialized point. A compressed SEC1 point is one tag
+    /// byte plus the scalar width; on P-521 it is libp521's packed form,
+    /// with Y's parity in a spare bit of X, and so one scalar wide.
+    #[cfg(feature = "p521")]
+    pub const POINT: usize = SCALAR;
 
-    /// Byte width of a MuSig2 public nonce: two compressed points.
-    ///
-    /// A compressed point is one tag byte plus the scalar width.
-    pub const PUB_NONCE: usize = 2 * (1 + SCALAR);
+    #[cfg(not(feature = "p521"))]
+    pub const POINT: usize = 1 + SCALAR;
+
+    /// Byte width of a MuSig2 secret nonce: two scalars and the signer's
+    /// public key, as BIP-327 encodes it.
+    pub const SEC_NONCE: usize = 2 * SCALAR + POINT;
+
+    /// Byte width of a MuSig2 public nonce: two points.
+    pub const PUB_NONCE: usize = 2 * POINT;
+
+    /// Byte width of a nonce seed, the fresh randomness for NonceGen and the
+    /// auxiliary input to single-signer signing. libp521 takes 32 bytes, as
+    /// BIP-327 does; the P-384 suite takes one scalar.
+    #[cfg(feature = "p384")]
+    pub const NONCE_SEED: usize = SCALAR;
+
+    #[cfg(not(feature = "p384"))]
+    pub const NONCE_SEED: usize = 32;
 
     /// Byte width of a partial signature: one scalar.
     pub const PARTIAL_SIG: usize = SCALAR;
@@ -93,6 +109,7 @@ pub mod widths {
 mod binary_encoding;
 
 mod bip340;
+mod curve;
 mod key_agg;
 mod keypair;
 mod key_sort;
@@ -113,8 +130,6 @@ pub mod adaptor {
 }
 
 pub mod ciphersuite;
-#[cfg(feature = "p521")]
-pub mod libp521;
 #[cfg(not(any(feature = "p384", feature = "p521")))]
 pub mod deterministic;
 pub mod hash;

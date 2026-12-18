@@ -42,7 +42,7 @@ repository with the source named, which is what this is.
 | Widths | `SCALAR_BYTES`, `COMPRESSED_POINT_BYTES` and `UNCOMPRESSED_POINT_BYTES` derived per backend rather than fixed at 32, 33 and 65; hex, `Debug`, serde, array conversions and zero and infinity detection use them |
 | `k256::EncodedPoint` from `MaybePoint` | encodes the point, or infinity as the SEC1 identity. Upstream secp 0.7.0 cuts off the tag byte and panics |
 | `scalar_from_be` | per-backend construction; P-521 reduces rather than range-checks |
-| `Point::serialize` | per-backend widths; P-521 compressed at 67 bytes |
+| `Point::serialize` | per-backend widths; P-521 packed at 66 bytes, as libp521 encodes it |
 | `Point::serialize_xonly` | per-backend widths |
 | `Point::lift_x` | per-backend decompression |
 | `secp256k1::Scalar` conversion | a zero scalar no longer panics, from upstream secp 0.7.0 |

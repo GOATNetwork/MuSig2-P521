@@ -276,7 +276,8 @@ the codebase's own invariant.
 A false belief about a curve is not a harmless error. It propagated into a
 design decision, and the design decision broke something.
 
-**Status** fixed. P-521 now serializes compressed at 67 bytes.
+**Status** fixed. P-521 serialized compressed at 67 bytes, and now serializes in
+libp521's packed form at 66 bytes (docs/LIBP521.md).
 `point_serialization_is_compressed_67_bytes` asserts both the width and that
 the first byte is a SEC1 compressed marker.
 
@@ -617,8 +618,9 @@ cases and the sign-error cases that catch defect 11, and the in-crate tests
 skipped error cases by index. That is why a passing suite showed neither defect
 11 nor 12.
 
-P-384 and P-521 have no external vectors to check against, so the fork makes
-its own. `suite_p384_vectors.json` and `suite_p521_vectors.json` come from
+P-521 runs libp521 draft 4 and is checked against libp521's own vectors
+(`tests/libp521_vectors.rs`). P-384 has no external vectors to check against,
+so the fork makes its own. `suite_p384_vectors.json` comes from
 `musig2/reference/suites.py`, a Python implementation written from
 `docs/CIPHERSUITES.md` that shares no code with the crate, and
 `tests/suite_vectors.rs` checks the crate against them. Both implementations

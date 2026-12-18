@@ -27,23 +27,23 @@ pub fn aggregate_partial_adaptor_signatures<S: Into<PartialSignature>>(
     let b: MaybeScalar = aggregated_nonce.nonce_coefficient(aggregated_pubkey, &message);
     let final_nonce: Point = aggregated_nonce.final_nonce(b);
     let adapted_nonce = final_nonce + adaptor_point;
-    let nonce_x_bytes = adapted_nonce.serialize_xonly();
+    let nonce_x_bytes = crate::curve::encode(adapted_nonce);
     let e: MaybeScalar = compute_challenge_hash_tweak(&nonce_x_bytes, &aggregated_pubkey, &message);
 
     let aggregated_signature = partial_signatures
         .into_iter()
         .map(|sig| sig.into())
         .sum::<PartialSignature>()
-        + (e * key_agg_ctx.tweak_acc).negate_if(aggregated_pubkey.parity());
+        + (e * key_agg_ctx.tweak_acc).negate_if(crate::curve::parity(&aggregated_pubkey));
 
-    let effective_nonce = if adapted_nonce.has_even_y() {
-        final_nonce
-    } else {
+    let effective_nonce = if bool::from(crate::curve::parity_maybe(adapted_nonce)) {
         -final_nonce
+    } else {
+        final_nonce
     };
 
     // Ensure the signature will verify as valid.
-    if aggregated_signature * G != effective_nonce + e * aggregated_pubkey.to_even_y() {
+    if aggregated_signature * G != effective_nonce + e * crate::curve::signing_key(aggregated_pubkey) {
         return Err(VerifyError::BadSignature);
     }
 

@@ -21,18 +21,18 @@ pub const PUB_NONCE_SIZE: usize = crate::widths::PUB_NONCE;
 /// [BIP-0340](https://github.com/bitcoin/bips/blob/master/bip-0340.mediawiki)
 /// Fork addition: width derived from the active backend. secp256k1 gives 32,
 /// unchanged; P-384 gives 48.
-pub struct NonceSeed(pub [u8; crate::widths::SCALAR]);
+pub struct NonceSeed(pub [u8; crate::widths::NONCE_SEED]);
 
-impl From<[u8; crate::widths::SCALAR]> for NonceSeed {
+impl From<[u8; crate::widths::NONCE_SEED]> for NonceSeed {
     /// Converts a byte array to a `NonceSeed` by moving.
-    fn from(bytes: [u8; crate::widths::SCALAR]) -> Self {
+    fn from(bytes: [u8; crate::widths::NONCE_SEED]) -> Self {
         NonceSeed(bytes)
     }
 }
 
-impl From<&[u8; crate::widths::SCALAR]> for NonceSeed {
+impl From<&[u8; crate::widths::NONCE_SEED]> for NonceSeed {
     /// Converts a reference to a byte array to a `NonceSeed` by copying.
-    fn from(bytes: &[u8; crate::widths::SCALAR]) -> Self {
+    fn from(bytes: &[u8; crate::widths::NONCE_SEED]) -> Self {
         NonceSeed(*bytes)
     }
 }
@@ -43,7 +43,7 @@ impl<T: rand::RngCore + rand::CryptoRng> From<&mut T> for NonceSeed {
     /// to a CSPRNG. Panics if the RNG fails to fill the seed with
     /// `widths::SCALAR` random bytes.
     fn from(rng: &mut T) -> NonceSeed {
-        let mut bytes = [0u8; crate::widths::SCALAR];
+        let mut bytes = [0u8; crate::widths::NONCE_SEED];
         rng.try_fill_bytes(&mut bytes)
             .expect("error generating secure secret nonce seed");
         NonceSeed(bytes)
@@ -190,12 +190,13 @@ impl<'ns> SecNonceSpices<'ns> {
 /// );
 /// ```
 pub struct SecNonceBuilder<'snb> {
-    nonce_seed_bytes: [u8; crate::widths::SCALAR],
+    nonce_seed_bytes: [u8; crate::widths::NONCE_SEED],
     seckey: Option<Scalar>,
     pubkey: Point,
     aggregated_pubkey: Option<Point>,
     message: Option<&'snb [u8]>,
     extra_inputs: Vec<&'snb dyn AsRef<[u8]>>,
+    key_list: Option<Vec<u8>>,
 }
 
 impl<'snb> SecNonceBuilder<'snb> {
@@ -251,6 +252,7 @@ impl<'snb> SecNonceBuilder<'snb> {
             aggregated_pubkey: None,
             message: None,
             extra_inputs: Vec::new(),
+            key_list: None,
         }
     }
 
@@ -309,6 +311,7 @@ impl<'snb> SecNonceBuilder<'snb> {
             aggregated_pubkey: None,
             message: None,
             extra_inputs: Vec::new(),
+            key_list: None,
         }
     }
 
@@ -353,6 +356,19 @@ impl<'snb> SecNonceBuilder<'snb> {
     ///     .with_extra_input(&String::from("What's up buttercup?"))
     ///     .build();
     /// ```
+    /// Binds the nonce to a signing session: the aggregated key, and on
+    /// P-521 also the roster digest `L`, which libp521's known-roster
+    /// NonceGen hashes. Prefer this to
+    /// [`with_aggregated_pubkey`][Self::with_aggregated_pubkey] when the
+    /// context is at hand.
+    pub fn with_key_agg_ctx(self, key_agg_ctx: &crate::KeyAggContext) -> SecNonceBuilder<'snb> {
+        SecNonceBuilder {
+            aggregated_pubkey: Some(key_agg_ctx.aggregated_pubkey()),
+            key_list: Some(key_agg_ctx.key_list_hash()),
+            ..self
+        }
+    }
+
     pub fn with_extra_input<E: AsRef<[u8]>>(
         mut self,
         extra_input: &'snb E,
@@ -395,6 +411,75 @@ impl<'snb> SecNonceBuilder<'snb> {
     /// [BIP327](https://github.com/bitcoin/bips/blob/master/bip-0327.mediawiki),
     /// except in the extremely unlikely case of a hash reducing to zero.
     pub fn build(self) -> SecNonce {
+        #[cfg(feature = "p521")]
+        return self.build_libp521();
+
+        #[cfg(not(feature = "p521"))]
+        self.build_bip327()
+    }
+
+    /// libp521 draft 4 NonceGen. The mode follows from what was supplied:
+    ///
+    /// - with [`with_key_agg_ctx`][Self::with_key_agg_ctx], the known-roster
+    ///   mode over `fresh, S(d), C(P), L, C(Q)`, with the message appended
+    ///   and tags `musig/nonce1`/`musig/nonce2` if a message was given, or
+    ///   tags `musig/pre/nonce1`/`musig/pre/nonce2` if not;
+    /// - otherwise early reservation, over `fresh, S(d), C(P)` with tags
+    ///   `musig/early/nonce1`/`musig/early/nonce2`. An aggregated key given
+    ///   alone, without the roster, is not used.
+    ///
+    /// The nonce seed is `fresh`. Extra inputs are not part of libp521's
+    /// NonceGen and are not used.
+    ///
+    /// # Panics
+    ///
+    /// If no secret key was given: libp521 derives nonces from `S(d)`. Use
+    /// [`from_seckey`][Self::from_seckey] or spices with a secret key.
+    #[cfg(feature = "p521")]
+    fn build_libp521(self) -> SecNonce {
+        use crate::ciphersuite::TaggedHash;
+        let seckey = self
+            .seckey
+            .expect("P-521 (libp521) nonce generation needs the signer's secret key");
+        let secret = seckey.serialize();
+        let pubkey = self.pubkey.serialize();
+        let aggregated = self.aggregated_pubkey.map(|q| q.serialize());
+
+        let mut fields: Vec<&[u8]> = vec![&self.nonce_seed_bytes, &secret, &pubkey];
+        let tags: (&'static [u8], &'static [u8]) = match (&self.key_list, &aggregated) {
+            (Some(list), Some(q)) => {
+                fields.push(list);
+                fields.push(q);
+                match self.message {
+                    Some(m) => {
+                        fields.push(m);
+                        (b"musig/nonce1", b"musig/nonce2")
+                    }
+                    None => (b"musig/pre/nonce1", b"musig/pre/nonce2"),
+                }
+            }
+            _ => (b"musig/early/nonce1", b"musig/early/nonce2"),
+        };
+        let draw = |tag: &'static [u8]| {
+            let mut h = TaggedHash::new(tag);
+            for field in &fields {
+                h.update(field);
+            }
+            // libp521 rejects a zero nonce; it occurs with probability 2^-521.
+            match h.to_scalar() {
+                MaybeScalar::Zero => Scalar::one(),
+                MaybeScalar::Valid(k) => k,
+            }
+        };
+        SecNonce {
+            k1: draw(tags.0),
+            k2: draw(tags.1),
+            pubkey: self.pubkey,
+        }
+    }
+
+    #[cfg(not(feature = "p521"))]
+    fn build_bip327(self) -> SecNonce {
         let mut nonce_input = match self.seckey {
             Some(seckey) => {
                 let nonce_seed_hash =
@@ -747,7 +832,7 @@ impl AggNonce {
         let b = crate::ciphersuite::TaggedHash::new(crate::hash::tags::MUSIG_NONCECOEF)
             .update(&self.R1.serialize())
             .update(&self.R2.serialize())
-            .update(&aggregated_pubkey.into().serialize_xonly())
+            .update(&crate::curve::encode(aggregated_pubkey.into()))
             .update(message.as_ref())
             .to_scalar();
 

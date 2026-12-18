@@ -153,33 +153,26 @@ fn reduce_from_n_minus_one_is_valid() {
 }
 
 #[test]
-fn point_serialization_is_compressed_67_bytes() {
-    // Fork fix. This asserted 133 bytes, the crate's uncompressed default.
-    // That broke the invariant the rest of the codebase depends on:
-    // `serialize().len() == 1 + SCALAR`. secp256k1 gives 33 = 1 + 32, P-384
-    // gives 49 = 1 + 48, and P-521 at 133 gave nothing.
-    //
-    // The consequence was a panic in `PubNonce::to_bytes`, which splits a
-    // 134-byte buffer in half and expects 67-byte points. No test caught it
-    // because no test serialized a PubNonce.
-    //
-    // Compression is available -- p = 2^521 - 1 is 3 mod 4 -- so the fix is to
-    // use it, matching the other backends.
+fn point_serialization_is_packed_66_bytes() {
+    // History: this asserted 133 bytes, the crate's uncompressed default,
+    // which panicked `PubNonce::to_bytes`; it was fixed to compressed SEC1 at
+    // 67. P-521 now serializes in libp521's packed form: X as 66 big-endian
+    // bytes with Y's parity in bit 527, since X takes only 521 of 528 bits.
     let g = Point::generator();
-    assert_eq!(g.serialize().len(), 67);
-    assert_eq!(
-        g.serialize().len(),
-        crate::scalars::SCALAR_BYTES + 1,
-        "serialize must return 1 + SCALAR, as every backend does"
-    );
-
-    // The prefix byte is a SEC1 compressed marker.
     let bytes = g.serialize();
-    assert!(
-        bytes[0] == 0x02 || bytes[0] == 0x03,
-        "first byte must be the compressed marker, got {:#04x}",
-        bytes[0]
-    );
+    assert_eq!(bytes.len(), 66);
+    assert_eq!(bytes.len(), crate::scalars::SCALAR_BYTES);
+    assert_eq!(bytes[0] & 0x7e, 0, "only the parity bit and X's high bit may be set");
+
+    // The packed form is the SEC1 form with the tag folded into bit 7.
+    let sec = g.serialize_sec1();
+    assert_eq!(&bytes[1..], &sec[2..]);
+    assert_eq!(bytes[0] & 0x7f, sec[1]);
+    assert_eq!(bytes[0] >> 7, sec[0] & 1);
+
+    // Both decode to the same point.
+    assert_eq!(Point::try_from(&bytes[..]).unwrap(), g);
+    assert_eq!(Point::try_from(&sec[..]).unwrap(), g);
 }
 
 #[test]

@@ -30,8 +30,13 @@ pub(crate) fn scalar_from_be(bytes: &[u8]) -> Option<Scalar> {
 /// ADVERSARIAL.md at the repository root.
 pub const SCALAR_BYTES: usize = 66;
 
-/// Width of a compressed SEC1 point: a tag byte and the X coordinate.
-pub const COMPRESSED_POINT_BYTES: usize = 67;
+/// Width of a packed point, libp521's `C(P)`: the X coordinate as 66
+/// big-endian bytes, with the parity of Y in the top spare bit (bit 527).
+/// P-521's X takes 521 of the 528 bits, so no tag byte is needed.
+pub const COMPRESSED_POINT_BYTES: usize = 66;
+
+/// Width of a compressed SEC1 point, still accepted on input.
+pub const SEC1_COMPRESSED_POINT_BYTES: usize = 67;
 
 /// Width of an uncompressed SEC1 point: a tag byte and both coordinates.
 pub const UNCOMPRESSED_POINT_BYTES: usize = 133;
@@ -186,30 +191,22 @@ pub(crate) const GENERATOR_POINT_BYTES: [u8; 133] = [
 ];
 
 impl Point {
-    /// P-521 serialization. Fork addition.
-    ///
-    /// The `p521` crate's default is uncompressed, at 133 bytes. This fork
-    /// compresses instead, to 67 bytes, for two reasons.
-    ///
-    /// First, compression is available: P-521's field prime is 2^521 - 1, which
-    /// is 3 mod 4, so SEC1 compressed encoding works. An earlier revision of
-    /// this fork claimed otherwise, on the strength of the crate's
-    /// `PointCompression = false`. That flag selects the default form; it says
-    /// nothing about whether compression is possible.
-    ///
-    /// Second, and decisively, the rest of the codebase assumes
-    /// `serialize().len() == 1 + SCALAR`. secp256k1 returns 33 = 1 + 32 and
-    /// P-384 returns 49 = 1 + 48, both compressed. Returning 133 here broke
-    /// that invariant and panicked `PubNonce::to_bytes`, which splits a
-    /// 134-byte buffer in half and expects 67-byte points. No test caught it
-    /// because no test serializes a `PubNonce`.
-    ///
-    /// So this is compressed, at 67 bytes, matching the other backends.
-    pub fn serialize(&self) -> [u8; 67] {
+    /// P-521 serialization: libp521's packed encoding,
+    /// `BE66(x + 2^527 * (y mod 2))`. The first byte is `00`, `01`, `80` or
+    /// `81`: bit 7 is Y's parity, bit 0 is X's high bit, the rest are zero.
+    pub fn serialize(&self) -> [u8; 66] {
+        let sec = self.serialize_sec1();
+        let mut out = [0u8; 66];
+        out.copy_from_slice(&sec[1..]);
+        out[0] |= (sec[0] & 1) << 7;
+        out
+    }
+
+    /// The compressed SEC1 encoding, 67 bytes.
+    pub fn serialize_sec1(&self) -> [u8; 67] {
         let encoded_point = self.inner.to_encoded_point(true);
-        let bytes = encoded_point.as_bytes();
         let mut out = [0u8; 67];
-        out.copy_from_slice(bytes);
+        out.copy_from_slice(encoded_point.as_bytes());
         out
     }
 
@@ -264,12 +261,14 @@ impl Point {
 }
 
 impl MaybePoint {
-    /// P-521 variant. Fork addition; see `Point::serialize`. Compressed, 67
-    /// bytes, matching the `1 + SCALAR` invariant the other backends hold.
-    pub fn serialize(&self) -> [u8; 67] {
+    /// P-521 variant: packed, 66 bytes; see `Point::serialize`. Infinity
+    /// has no packed encoding; it serializes as 66 zero bytes, which as a
+    /// `Point` would decode to the finite point with X = 0. Only
+    /// `MaybePoint` decoding reads zeros as infinity.
+    pub fn serialize(&self) -> [u8; 66] {
         match self {
             Self::Valid(point) => point.serialize(),
-            Self::Infinity => [0; 67],
+            Self::Infinity => [0; 66],
         }
     }
 
@@ -280,4 +279,18 @@ impl MaybePoint {
             Self::Infinity => [0; 66],
         }
     }
+}
+
+/// Converts a packed 66-byte point to compressed SEC1. Clears only the
+/// parity bit; any other spare bit set leaves X at least 2^521, which the
+/// SEC1 decoder rejects.
+pub(crate) fn unpack(bytes: &[u8]) -> Option<[u8; 67]> {
+    if bytes.len() != COMPRESSED_POINT_BYTES {
+        return None;
+    }
+    let mut sec = [0u8; 67];
+    sec[0] = 2 + (bytes[0] >> 7);
+    sec[1..].copy_from_slice(bytes);
+    sec[1] &= 0x7f;
+    Some(sec)
 }

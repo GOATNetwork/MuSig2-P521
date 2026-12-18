@@ -13,7 +13,7 @@ pub const SCHNORR_SIGNATURE_SIZE: usize = crate::widths::SIGNATURE;
 ///
 /// Fork addition. Was the literal 65, which is secp256k1's 33 + 32.
 /// 49 + 48 = 97 on P-384 and 67 + 66 = 133 on P-521.
-pub const ADAPTOR_SIGNATURE_SIZE: usize = crate::widths::SCALAR + 1 + crate::widths::SCALAR;
+pub const ADAPTOR_SIGNATURE_SIZE: usize = crate::widths::POINT + crate::widths::SCALAR;
 
 /// Represents a compacted Schnorr signature, either
 /// from an aggregated signing session or a single signer.
@@ -51,7 +51,7 @@ impl CompactSignature {
     /// Constructs a `CompactSignature` from a signature pair `(R, s)`.
     pub fn new(R: impl Into<Point>, s: impl Into<MaybeScalar>) -> CompactSignature {
         CompactSignature {
-            rx: R.into().serialize_xonly(),
+            rx: crate::curve::encode(R.into()),
             s: s.into(),
         }
     }
@@ -59,7 +59,7 @@ impl CompactSignature {
     /// Lifts the nonce point X coordinate to a proper point with even parity,
     /// returning an error if the coordinate was not on the curve.
     pub fn lift_nonce(&self) -> Result<LiftedSignature, secp::errors::InvalidPointBytes> {
-        let R = Point::lift_x(&self.rx)?;
+        let R = crate::curve::decode(&self.rx)?;
         Ok(LiftedSignature { R, s: self.s })
     }
 }
@@ -101,7 +101,7 @@ impl LiftedSignature {
     /// [`secp::MaybeScalar`].
     pub fn new(R: impl Into<Point>, s: impl Into<MaybeScalar>) -> LiftedSignature {
         LiftedSignature {
-            R: R.into().to_even_y(),
+            R: crate::curve::signing_key(R.into()),
             s: s.into(),
         }
     }
@@ -200,7 +200,7 @@ impl AdaptorSignature {
     ) -> Option<T> {
         let adaptor_secret: MaybeScalar = adaptor_secret.into();
         let adapted_nonce = (self.R + adaptor_secret * G).into_option()?;
-        let adapted_sig = self.s + adaptor_secret.negate_if(adapted_nonce.parity());
+        let adapted_sig = self.s + adaptor_secret.negate_if(crate::curve::parity(&adapted_nonce));
         Some(T::from(LiftedSignature::new(adapted_nonce, adapted_sig)))
     }
 
@@ -319,7 +319,7 @@ mod encodings {
         /// Serializes the signature to a compressed encoding, including the
         /// compressed `R` point and the serialized `s` scalar.
         fn to_bytes(&self) -> Self::Serialized {
-            let point_len = crate::widths::SCALAR + 1;
+            let point_len = crate::widths::POINT;
             let mut serialized = [0u8; ADAPTOR_SIGNATURE_SIZE];
             serialized[..point_len].clone_from_slice(&self.R.serialize());
             serialized[point_len..].clone_from_slice(&self.s.serialize());
@@ -332,7 +332,7 @@ mod encodings {
             if signature_bytes.len() != ADAPTOR_SIGNATURE_SIZE {
                 return Err(DecodeError::bad_length(signature_bytes.len()));
             }
-            let point_len = crate::widths::SCALAR + 1;
+            let point_len = crate::widths::POINT;
             let R = MaybePoint::try_from(&signature_bytes[..point_len])?;
             let s = MaybeScalar::try_from(&signature_bytes[point_len..])?;
             Ok(AdaptorSignature { R, s })

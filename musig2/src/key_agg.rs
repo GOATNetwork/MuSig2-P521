@@ -101,6 +101,15 @@ impl KeyAggContext {
         if ordered_pubkeys.is_empty() {
             return Err(KeyAggError);
         }
+
+        // libp521 requires at least two distinct signers.
+        #[cfg(feature = "p521")]
+        if ordered_pubkeys.len() < 2
+            || (1..ordered_pubkeys.len())
+                .any(|i| ordered_pubkeys[..i].contains(&ordered_pubkeys[i]))
+        {
+            return Err(KeyAggError);
+        }
         assert!(
             ordered_pubkeys.len() <= u32::MAX as usize,
             "max number of pubkeys is u32::MAX"
@@ -109,9 +118,15 @@ impl KeyAggContext {
         // If all pubkeys are the same, `pk2` will be set to `None`, indicating
         // that every public key `X` should be tweaked with a coefficient `H_agg(L, X)`
         // to prevent collisions (See appendix B of the musig2 paper).
+        //
+        // libp521 instead gives the weight one to the key at index 1, which
+        // is distinct from index 0 because duplicates are rejected above.
+        #[cfg(not(feature = "p521"))]
         let pk2: Option<&Point> = ordered_pubkeys[1..]
             .iter()
             .find(|pubkey| pubkey != &&ordered_pubkeys[0]);
+        #[cfg(feature = "p521")]
+        let pk2: Option<&Point> = ordered_pubkeys.get(1);
 
         let pk_list_hash = hash_pubkeys(&ordered_pubkeys);
 
@@ -248,32 +263,42 @@ impl KeyAggContext {
     /// Same as `self.with_tweak(tweak, true)`. See [`KeyAggContext::with_tweak`].
     /// A zero tweak is valid and can still normalize an odd aggregate key.
     pub fn with_xonly_tweak(self, tweak: impl Into<MaybeScalar>) -> Result<Self, TweakError> {
-        // if has_even_y(Q): g = 1  (Same as a plain tweak.)
-        // else: g = n - 1
-        if self.pubkey.has_even_y() {
-            return self.with_plain_tweak(tweak);
+        // libp521 has no x-only keys, so no x-only tweak.
+        #[cfg(feature = "p521")]
+        {
+            let _ = (self, tweak);
+            Err(TweakError)
         }
 
-        let tweak = tweak.into();
+        #[cfg(not(feature = "p521"))]
+        {
+            // if has_even_y(Q): g = 1  (Same as a plain tweak.)
+            // else: g = n - 1
+            if self.pubkey.has_even_y() {
+                return self.with_plain_tweak(tweak);
+            }
 
-        // Q' = g*Q + t*G
-        //
-        // Negating the pubkey point Q is the same as multiplying it
-        // by (n-1), but is much faster.
-        let tweaked_pubkey = (tweak * G - self.pubkey).not_inf()?;
+            let tweak = tweak.into();
 
-        // tacc' = g*tacc + t
-        //
-        // Negating the tweak accumulator is the same as multiplying it
-        // by (n-1), but is much faster.
-        let new_tweak_acc = tweak - self.tweak_acc;
+            // Q' = g*Q + t*G
+            //
+            // Negating the pubkey point Q is the same as multiplying it
+            // by (n-1), but is much faster.
+            let tweaked_pubkey = (tweak * G - self.pubkey).not_inf()?;
 
-        Ok(KeyAggContext {
-            pubkey: tweaked_pubkey,
-            parity_acc: !self.parity_acc,
-            tweak_acc: new_tweak_acc,
-            ..self
-        })
+            // tacc' = g*tacc + t
+            //
+            // Negating the tweak accumulator is the same as multiplying it
+            // by (n-1), but is much faster.
+            let new_tweak_acc = tweak - self.tweak_acc;
+
+            Ok(KeyAggContext {
+                pubkey: tweaked_pubkey,
+                parity_acc: !self.parity_acc,
+                tweak_acc: new_tweak_acc,
+                ..self
+            })
+        }
     }
 
     /// Fork fix. BIP-341 taproot spend paths are defined over secp256k1 only.
@@ -439,6 +464,11 @@ impl KeyAggContext {
 
     /// Returns a read-only reference to the ordered set of public keys
     /// which this `KeyAggContext` was created with.
+    /// The roster digest `L`, as key aggregation computed it.
+    pub(crate) fn key_list_hash(&self) -> Vec<u8> {
+        hash_pubkeys(&self.ordered_pubkeys)
+    }
+
     pub fn pubkeys(&self) -> &[Point] {
         &self.ordered_pubkeys
     }
@@ -522,11 +552,18 @@ impl KeyAggContext {
 /// Returns `Vec<u8>` rather than `[u8; 32]` because the width now follows the
 /// backend. The secp256k1 output is unchanged.
 fn hash_pubkeys<P: std::borrow::Borrow<Point>>(ordered_pubkeys: &[P]) -> Vec<u8> {
-    let mut hash = crate::ciphersuite::TaggedHash::new(crate::hash::tags::KEYAGG_LIST);
-    for pubkey in ordered_pubkeys {
-        hash.update(&pubkey.borrow().serialize());
-    }
-    hash.to_bytes().to_vec()
+    // One field: the keys concatenated. libp521 takes 64 bytes.
+    let roster: Vec<u8> = ordered_pubkeys
+        .iter()
+        .flat_map(|pubkey| pubkey.borrow().serialize())
+        .collect();
+    #[cfg(feature = "p521")]
+    let len = 64;
+    #[cfg(not(feature = "p521"))]
+    let len = crate::widths::HASH;
+    crate::ciphersuite::TaggedHash::new(crate::hash::tags::KEYAGG_LIST)
+        .update(&roster)
+        .to_vec(len)
 }
 
 fn compute_key_aggregation_coefficient(
