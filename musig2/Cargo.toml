@@ -125,3 +125,8 @@ required-features = ["rand"]
 name = "rounds"
 harness = false
 required-features = ["rand"]
+
+[[bench]]
+name = "matrix"
+harness = false
+required-features = ["rand"]
