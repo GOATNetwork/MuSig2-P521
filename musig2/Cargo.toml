@@ -120,3 +120,8 @@ required-features = ["rand"]
 name = "batch_memory"
 harness = false
 required-features = ["rand"]
+
+[[bench]]
+name = "rounds"
+harness = false
+required-features = ["rand"]

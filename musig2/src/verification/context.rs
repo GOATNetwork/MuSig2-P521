@@ -6,35 +6,23 @@ use crate::errors::VerifyError;
 use crate::{compute_challenge_hash_tweak, AggNonce, KeyAggContext, PartialSignature, PubNonce};
 use secp::{MaybePoint, MaybeScalar, Point};
 
-/// The public values that every partial signature in one signing session
-/// shares: the nonce coefficient `b`, the final nonce, the challenge `e` and
-/// both parities.
-///
-/// [`verify_partial`](super::verify_partial) and [`verify_partial_adaptor`](super::verify_partial_adaptor) recompute these for
-/// every call, which costs a hash, a scalar multiplication and a second hash
-/// per signer. A coordinator checking all signers' partial signatures can
-/// compute them once with [`SessionVerificationContext::new`] and then call
-/// [`SessionVerificationContext::verify`] for each signer. Both paths give the
-/// same result.
-#[derive(Clone)]
-pub struct SessionVerificationContext<'a> {
-    pub(super) key_agg_ctx: &'a KeyAggContext,
-    aggregated_nonce: AggNonce,
-    pub(super) b: MaybeScalar,
-    pub(super) e: MaybeScalar,
-    pub(super) nonce_parity: subtle::Choice,
-    pub(super) challenge_parity: subtle::Choice,
+/// The public values one signing session's partial signatures share,
+/// owned and free of borrows, so that a longer-lived state such as
+/// [`SecondRound`](crate::SecondRound) can keep them next to its
+/// [`KeyAggContext`].
+#[derive(Clone, Debug)]
+pub(crate) struct SessionValues {
+    pub(crate) aggregated_nonce: AggNonce,
+    pub(crate) b: MaybeScalar,
+    pub(crate) e: MaybeScalar,
+    pub(crate) nonce_parity: subtle::Choice,
+    pub(crate) challenge_parity: subtle::Choice,
 }
 
-impl<'a> SessionVerificationContext<'a> {
-    /// Computes the shared values of a signing session. Pass
-    /// [`MaybePoint::Infinity`] as `adaptor_point` for a session without an
-    /// adaptor.
-    ///
-    /// Returns an error if the aggregated nonce is invalid, which on P-521
-    /// includes any of `R1`, `R2` or the final nonce at infinity.
-    pub fn new(
-        key_agg_ctx: &'a KeyAggContext,
+impl SessionValues {
+    /// See [`SessionVerificationContext::new`].
+    pub(crate) fn new(
+        key_agg_ctx: &KeyAggContext,
         aggregated_nonce: &AggNonce,
         adaptor_point: impl Into<MaybePoint>,
         message: impl AsRef<[u8]>,
@@ -51,8 +39,7 @@ impl<'a> SessionVerificationContext<'a> {
         let nonce_x_bytes = crate::curve::encode(adapted_nonce);
         let e: MaybeScalar = compute_challenge_hash_tweak(&nonce_x_bytes, &aggregated_pubkey, message);
 
-        Ok(SessionVerificationContext {
-            key_agg_ctx,
+        Ok(SessionValues {
             aggregated_nonce: aggregated_nonce.clone(),
             b,
             e,
@@ -61,12 +48,11 @@ impl<'a> SessionVerificationContext<'a> {
         })
     }
 
-    /// Verifies one signer's partial signature against this session.
-    ///
-    /// Returns an error if the public key doesn't belong to the session's
-    /// [`KeyAggContext`], or if the signature is invalid.
-    pub fn verify(
+    /// See [`SessionVerificationContext::verify`]. `key_agg_ctx` must be the
+    /// one these values were computed with.
+    pub(crate) fn verify(
         &self,
+        key_agg_ctx: &KeyAggContext,
         partial_signature: impl Into<PartialSignature>,
         individual_pubkey: impl Into<Point>,
         individual_pubnonce: &PubNonce,
@@ -75,8 +61,7 @@ impl<'a> SessionVerificationContext<'a> {
 
         // As a side-effect, looking up the cached effective key also confirms
         // the individual key is indeed part of the aggregated key.
-        let effective_pubkey: MaybePoint = self
-            .key_agg_ctx
+        let effective_pubkey: MaybePoint = key_agg_ctx
             .effective_pubkey(individual_pubkey)
             .ok_or(VerifyError::UnknownKey)?;
 
@@ -97,6 +82,53 @@ impl<'a> SessionVerificationContext<'a> {
         }
 
         Ok(())
+    }
+}
+
+/// The public values that every partial signature in one signing session
+/// shares: the nonce coefficient `b`, the final nonce, the challenge `e` and
+/// both parities.
+///
+/// [`verify_partial`](super::verify_partial) and [`verify_partial_adaptor`](super::verify_partial_adaptor) recompute these for
+/// every call, which costs a hash, a scalar multiplication and a second hash
+/// per signer. A coordinator checking all signers' partial signatures can
+/// compute them once with [`SessionVerificationContext::new`] and then call
+/// [`SessionVerificationContext::verify`] for each signer. Both paths give the
+/// same result. [`SecondRound`](crate::SecondRound) does this itself.
+#[derive(Clone)]
+pub struct SessionVerificationContext<'a> {
+    pub(super) key_agg_ctx: &'a KeyAggContext,
+    pub(super) values: SessionValues,
+}
+
+impl<'a> SessionVerificationContext<'a> {
+    /// Computes the shared values of a signing session. Pass
+    /// [`MaybePoint::Infinity`] as `adaptor_point` for a session without an
+    /// adaptor.
+    ///
+    /// Returns an error if the aggregated nonce is invalid, which on P-521
+    /// includes any of `R1`, `R2` or the final nonce at infinity.
+    pub fn new(
+        key_agg_ctx: &'a KeyAggContext,
+        aggregated_nonce: &AggNonce,
+        adaptor_point: impl Into<MaybePoint>,
+        message: impl AsRef<[u8]>,
+    ) -> Result<Self, VerifyError> {
+        let values = SessionValues::new(key_agg_ctx, aggregated_nonce, adaptor_point, message)?;
+        Ok(SessionVerificationContext { key_agg_ctx, values })
+    }
+
+    /// Verifies one signer's partial signature against this session.
+    ///
+    /// Returns an error if the public key doesn't belong to the session's
+    /// [`KeyAggContext`], or if the signature is invalid.
+    pub fn verify(
+        &self,
+        partial_signature: impl Into<PartialSignature>,
+        individual_pubkey: impl Into<Point>,
+        individual_pubnonce: &PubNonce,
+    ) -> Result<(), VerifyError> {
+        self.values.verify(self.key_agg_ctx, partial_signature, individual_pubkey, individual_pubnonce)
     }
 
     /// Verifies every signer's partial signature in this session at once,
@@ -186,7 +218,7 @@ impl<'a> SessionVerificationContext<'a> {
         if given != group {
             return Err(BatchVerifyError::NotCommittee);
         }
-        if AggNonce::sum(pubnonces) != self.aggregated_nonce {
+        if AggNonce::sum(pubnonces) != self.values.aggregated_nonce {
             return Err(BatchVerifyError::NonceMismatch);
         }
         self.verify_batch(rng, partial_signatures, pubkeys, pubnonces)

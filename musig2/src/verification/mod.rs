@@ -14,6 +14,7 @@ mod cross_session;
 mod fault;
 
 pub use context::SessionVerificationContext;
+pub(crate) use context::SessionValues;
 
 /// The most terms one batch combination holds. A batch whose combination
 /// would be larger is checked in chunks (see

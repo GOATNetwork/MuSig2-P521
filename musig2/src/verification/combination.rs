@@ -51,9 +51,9 @@ fn merged_combination_holds<R: rand::RngCore + rand::CryptoRng>(
         let weight = if k == 0 { MaybeScalar::one() } else { batch_weight(rng) };
         lhs += weight * MaybeScalar::from(session.partial_signatures[i]);
         let nonce = &session.pubnonces[i];
-        terms.push((MaybePoint::from(nonce.R1).negate_if(ctx.nonce_parity), weight));
-        terms.push((MaybePoint::from(nonce.R2).negate_if(ctx.nonce_parity), weight * ctx.b));
-        key_coefficients[index] += weight * ctx.e.negate_if(ctx.challenge_parity);
+        terms.push((MaybePoint::from(nonce.R1).negate_if(ctx.values.nonce_parity), weight));
+        terms.push((MaybePoint::from(nonce.R2).negate_if(ctx.values.nonce_parity), weight * ctx.values.b));
+        key_coefficients[index] += weight * ctx.values.e.negate_if(ctx.values.challenge_parity);
     }
     terms.extend(
         group
@@ -100,8 +100,8 @@ fn session_combination_holds<R: rand::RngCore + rand::CryptoRng>(
         let weight = if k == 0 { MaybeScalar::one() } else { batch_weight(rng) };
         lhs += weight * MaybeScalar::from(session.partial_signatures[i]);
         let nonce = &session.pubnonces[i];
-        r1.push((MaybePoint::from(nonce.R1).negate_if(ctx.nonce_parity), weight));
-        r2.push((MaybePoint::from(nonce.R2).negate_if(ctx.nonce_parity), weight));
+        r1.push((MaybePoint::from(nonce.R1).negate_if(ctx.values.nonce_parity), weight));
+        r2.push((MaybePoint::from(nonce.R2).negate_if(ctx.values.nonce_parity), weight));
         key_weights[index] += weight;
     }
     let keys: Vec<(MaybePoint, MaybeScalar)> = group
@@ -115,7 +115,7 @@ fn session_combination_holds<R: rand::RngCore + rand::CryptoRng>(
     let x = MaybePoint::lincomb_vartime_slice(&r1);
     let y = MaybePoint::lincomb_vartime_slice(&r2);
     let z = MaybePoint::lincomb_vartime_slice(&keys);
-    let rhs = MaybePoint::lincomb_vartime([(x, MaybeScalar::one()), (y, ctx.b), (z.negate_if(ctx.challenge_parity), ctx.e)]);
+    let rhs = MaybePoint::lincomb_vartime([(x, MaybeScalar::one()), (y, ctx.values.b), (z.negate_if(ctx.values.challenge_parity), ctx.values.e)]);
     lhs.base_point_mul_vartime() == rhs
 }
 

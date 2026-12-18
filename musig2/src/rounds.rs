@@ -289,6 +289,10 @@ impl FirstRound {
             .place(partial_signature, self.signer_index)
             .unwrap(); // never fails
 
+        // sign_partial has accepted the aggregated nonce, so this cannot fail.
+        let session = crate::verification::SessionValues::new(&self.key_agg_ctx, &aggnonce, adaptor_point, &message)
+            .map_err(|_| RoundFinalizeError::SigningError(crate::errors::SigningError::InvalidAggregatedNonce))?;
+
         let second_round = SecondRound {
             key_agg_ctx: self.key_agg_ctx,
             signer_index: self.signer_index,
@@ -296,6 +300,7 @@ impl FirstRound {
             aggnonce,
             adaptor_point,
             message,
+            session,
             partial_signature_slots,
         };
 
@@ -359,6 +364,9 @@ pub struct SecondRound<M: AsRef<[u8]>> {
     aggnonce: AggNonce,
     adaptor_point: MaybePoint,
     message: M,
+    /// `b`, `e` and the parities, computed once in `finalize` so that each
+    /// received partial signature costs only its own check.
+    session: crate::verification::SessionValues,
     partial_signature_slots: Slots<PartialSignature>,
 }
 
@@ -400,16 +408,9 @@ impl<M: AsRef<[u8]>> SecondRound<M> {
             RoundContributionError::out_of_range(signer_index, self.key_agg_ctx.pubkeys().len())
         })?;
 
-        crate::adaptor::verify_partial(
-            &self.key_agg_ctx,
-            partial_signature,
-            &self.aggnonce,
-            self.adaptor_point,
-            signer_pubkey,
-            &self.pubnonces[signer_index],
-            &self.message,
-        )
-        .map_err(|_| RoundContributionError::invalid_signature(signer_index))?;
+        self.session
+            .verify(&self.key_agg_ctx, partial_signature, signer_pubkey, &self.pubnonces[signer_index])
+            .map_err(|_| RoundContributionError::invalid_signature(signer_index))?;
 
         self.partial_signature_slots
             .place(partial_signature, signer_index)?;
