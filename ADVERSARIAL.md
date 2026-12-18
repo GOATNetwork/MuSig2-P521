@@ -33,7 +33,7 @@ nonce range is.
 | 13 | zero `secp256k1::Scalar` panicked on conversion | correctness | panic on a chosen input | **fixed** |
 | 14 | zero tweaks refused | conformance | no | **fixed** |
 | 15 | empty key set panicked | correctness | panic on a caller's input | **fixed** |
-| 16 | adaptor point not bound into the nonce coefficient | protocol | forgery, if the adaptor point is chosen late | open |
+| 16 | adaptor point not bound into the nonce coefficient | protocol | forgery, if the adaptor point is chosen late | open; mitigated in the round API |
 | 17 | RFC 6979 signing panicked on wide curves | correctness | no | **fixed** |
 | 18 | `secp` formatting and encodings fixed at secp256k1 widths | correctness | no | **fixed** |
 
@@ -492,6 +492,16 @@ it has not been reported there. Binding `T` into `b` would change every adaptor
 signature this crate produces and make them match libsecp256k1-zkp's; that is a
 protocol decision and is not made here. Until then, fix `T` before exchanging
 nonces.
+
+**Mitigation in the round API.** `FirstRound::new_adaptor` takes `T` when the
+session starts, before the signer's public nonce exists, and `FirstRound`
+keeps it: `finalize` and `sign_for_aggregator` take no adaptor point, and the
+methods that did (`FirstRound::finalize_adaptor`,
+`FirstRound::sign_for_aggregator_adaptor`) are gone. A caller of the round API
+can no longer choose `T` late. The free functions `adaptor::sign_partial` and
+`adaptor::verify_partial` still take `T` at signing time, so a caller using
+them directly must still fix `T` before exchanging nonces. The coefficient
+`b` is unchanged, so signatures are the same as before.
 
 ---
 
