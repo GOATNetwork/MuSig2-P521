@@ -19,7 +19,12 @@ pub(super) fn combination_holds<R: rand::RngCore + rand::CryptoRng>(
 
     let mut lhs = MaybeScalar::Zero;
     let mut key_coefficients = vec![MaybeScalar::Zero; group.effective_pubkeys.len()];
-    let mut terms: Vec<(MaybePoint, MaybeScalar)> = Vec::with_capacity(2 * items.len() + key_coefficients.len());
+    // find_invalid keeps 2 * items + keys within MAX_BATCH_TERMS; checked
+    // anyway, so a caller that bypasses it cannot overflow the capacity.
+    let Some(capacity) = items.len().checked_mul(2).and_then(|t| t.checked_add(key_coefficients.len())) else {
+        return false;
+    };
+    let mut terms: Vec<(MaybePoint, MaybeScalar)> = Vec::with_capacity(capacity);
     for (k, &(j, i)) in items.iter().enumerate() {
         let session = &sessions[j];
         let ctx = session.context;

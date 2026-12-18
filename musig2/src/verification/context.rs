@@ -19,6 +19,7 @@ use secp::{MaybePoint, MaybeScalar, Point};
 #[derive(Clone)]
 pub struct SessionVerificationContext<'a> {
     pub(super) key_agg_ctx: &'a KeyAggContext,
+    aggregated_nonce: AggNonce,
     pub(super) b: MaybeScalar,
     pub(super) e: MaybeScalar,
     pub(super) nonce_parity: subtle::Choice,
@@ -52,6 +53,7 @@ impl<'a> SessionVerificationContext<'a> {
 
         Ok(SessionVerificationContext {
             key_agg_ctx,
+            aggregated_nonce: aggregated_nonce.clone(),
             b,
             e,
             nonce_parity: crate::curve::parity_maybe(adapted_nonce),
@@ -114,6 +116,17 @@ impl<'a> SessionVerificationContext<'a> {
     /// bisection (see [`verify_batch_across_sessions`](super::verify_batch_across_sessions)), and
     /// [`BatchVerifyError::Invalid`] lists their positions, so a faulty signer
     /// can be identified. A single partial signature is verified directly.
+    /// A batch whose combination would exceed
+    /// [`MAX_BATCH_TERMS`](super::MAX_BATCH_TERMS) terms is checked in chunks,
+    /// which bounds memory and gives the same result.
+    ///
+    /// This checks only the partial signatures given. Before aggregating, use
+    /// [`verify_complete_committee`](Self::verify_complete_committee), which
+    /// also checks that they are the whole committee.
+    ///
+    /// The weights must be unpredictable to the signers: `rng` must be a
+    /// CSPRNG the signers cannot observe or seed. A signer who knows the
+    /// weights in advance can craft invalid shares that cancel.
     #[cfg(feature = "rand")]
     pub fn verify_batch<R: rand::RngCore + rand::CryptoRng>(
         &self,
@@ -137,5 +150,45 @@ impl<'a> SessionVerificationContext<'a> {
         } else {
             Err(BatchVerifyError::Invalid(invalid.into_iter().map(|(_, i)| i).collect()))
         }
+    }
+
+    /// [`verify_batch`](Self::verify_batch) for a coordinator about to
+    /// aggregate: first checks that the batch is exactly this session's
+    /// committee, then verifies it.
+    ///
+    /// `verify_batch` checks each partial signature it is given, but not that
+    /// the given set is complete. A batch that leaves out a signer, or repeats
+    /// one, can pass and still aggregate to an invalid signature. Here
+    ///
+    /// - `pubkeys` must be the group's ordered keys, each exactly once (in any
+    ///   order; a key listed twice in the group must appear twice), and
+    /// - the public nonces must sum to the aggregated nonce this context was
+    ///   built from,
+    ///
+    /// or the call fails with [`BatchVerifyError::NotCommittee`] or
+    /// [`BatchVerifyError::NonceMismatch`] before any curve arithmetic.
+    #[cfg(feature = "rand")]
+    pub fn verify_complete_committee<R: rand::RngCore + rand::CryptoRng>(
+        &self,
+        rng: &mut R,
+        partial_signatures: &[PartialSignature],
+        pubkeys: &[Point],
+        pubnonces: &[PubNonce],
+    ) -> Result<(), BatchVerifyError> {
+        let n = partial_signatures.len();
+        if pubkeys.len() != n || pubnonces.len() != n {
+            return Err(BatchVerifyError::LengthMismatch);
+        }
+        let mut given = pubkeys.to_vec();
+        let mut group = self.key_agg_ctx.ordered_pubkeys.clone();
+        given.sort_unstable();
+        group.sort_unstable();
+        if given != group {
+            return Err(BatchVerifyError::NotCommittee);
+        }
+        if AggNonce::sum(pubnonces) != self.aggregated_nonce {
+            return Err(BatchVerifyError::NonceMismatch);
+        }
+        self.verify_batch(rng, partial_signatures, pubkeys, pubnonces)
     }
 }

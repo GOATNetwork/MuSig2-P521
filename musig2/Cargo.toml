@@ -112,3 +112,8 @@ required-features = ["rand"]
 name = "cross_session"
 harness = false
 required-features = ["rand"]
+
+[[bench]]
+name = "batch_memory"
+harness = false
+required-features = ["rand"]

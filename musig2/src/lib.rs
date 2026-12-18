@@ -148,7 +148,7 @@ pub use signature::*;
 pub use signing::{compute_challenge_hash_tweak, sign_partial, PartialSignature, PARTIAL_SIGNATURE_SIZE};
 #[cfg(feature = "rand")]
 pub use verification::{verify_batch_across_sessions, SessionBatch};
-pub use verification::{verify_partial, SessionVerificationContext};
+pub use verification::{verify_partial, SessionVerificationContext, MAX_BATCH_TERMS};
 
 #[cfg(test)]
 pub(crate) mod testhex;

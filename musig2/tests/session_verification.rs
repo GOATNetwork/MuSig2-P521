@@ -102,6 +102,103 @@ mod batch {
     }
 
     #[test]
+    fn complete_committee_accepts_the_whole_session_in_any_order() {
+        let s = session(6, MaybePoint::Infinity);
+        let mut rng = rand::thread_rng();
+        ctx(&s).verify_complete_committee(&mut rng, &s.psigs, &s.pubkeys, &s.pubnonces).unwrap();
+        let order = [3, 0, 5, 1, 4, 2];
+        let psigs: Vec<_> = order.iter().map(|&i| s.psigs[i]).collect();
+        let pubkeys: Vec<_> = order.iter().map(|&i| s.pubkeys[i]).collect();
+        let pubnonces: Vec<_> = order.iter().map(|&i| s.pubnonces[i].clone()).collect();
+        ctx(&s).verify_complete_committee(&mut rng, &psigs, &pubkeys, &pubnonces).unwrap();
+    }
+
+    #[test]
+    fn complete_committee_rejects_a_partial_committee() {
+        let s = session(5, MaybePoint::Infinity);
+        let mut rng = rand::thread_rng();
+        let c = ctx(&s);
+
+        // Every share given is valid, so verify_batch accepts the subset.
+        c.verify_batch(&mut rng, &s.psigs[..4], &s.pubkeys[..4], &s.pubnonces[..4]).unwrap();
+        assert_eq!(
+            c.verify_complete_committee(&mut rng, &s.psigs[..4], &s.pubkeys[..4], &s.pubnonces[..4]),
+            Err(BatchVerifyError::NotCommittee)
+        );
+
+        // One signer twice in place of another.
+        let mut psigs = s.psigs.clone();
+        let mut pubkeys = s.pubkeys.clone();
+        let mut pubnonces = s.pubnonces.clone();
+        psigs[4] = psigs[0];
+        pubkeys[4] = pubkeys[0];
+        pubnonces[4] = pubnonces[0].clone();
+        assert_eq!(
+            c.verify_complete_committee(&mut rng, &psigs, &pubkeys, &pubnonces),
+            Err(BatchVerifyError::NotCommittee)
+        );
+
+        // A key outside the group.
+        let mut pubkeys = s.pubkeys.clone();
+        pubkeys[2] = Scalar::random(&mut rng) * G;
+        assert_eq!(
+            c.verify_complete_committee(&mut rng, &s.psigs, &pubkeys, &s.pubnonces),
+            Err(BatchVerifyError::NotCommittee)
+        );
+
+        assert_eq!(
+            c.verify_complete_committee(&mut rng, &s.psigs[..4], &s.pubkeys, &s.pubnonces),
+            Err(BatchVerifyError::LengthMismatch)
+        );
+    }
+
+    #[test]
+    fn complete_committee_rejects_nonces_from_another_session() {
+        let s = session(4, MaybePoint::Infinity);
+        let other = session(4, MaybePoint::Infinity);
+        let mut rng = rand::thread_rng();
+        let mut pubnonces = s.pubnonces.clone();
+        pubnonces[1] = other.pubnonces[1].clone();
+        assert_eq!(
+            ctx(&s).verify_complete_committee(&mut rng, &s.psigs, &s.pubkeys, &pubnonces),
+            Err(BatchVerifyError::NonceMismatch)
+        );
+    }
+
+    #[test]
+    fn complete_committee_still_finds_bad_shares() {
+        let s = session(6, MaybePoint::Infinity);
+        let mut psigs = s.psigs.clone();
+        psigs[3] = MaybeScalar::from(psigs[3]) + MaybeScalar::one();
+        assert_eq!(
+            ctx(&s).verify_complete_committee(&mut rand::thread_rng(), &psigs, &s.pubkeys, &s.pubnonces),
+            Err(BatchVerifyError::Invalid(vec![3]))
+        );
+    }
+
+    // libp521 rejects a repeated key at key aggregation.
+    #[cfg(not(feature = "p521"))]
+    #[test]
+    fn complete_committee_counts_a_repeated_group_key() {
+        let mut rng = rand::thread_rng();
+        let keypairs: Vec<Keypair> = (0..3).map(|_| Keypair::new(Scalar::random(&mut rng))).collect();
+        let pubkeys: Vec<Point> = vec![keypairs[0].pubkey(), keypairs[1].pubkey(), keypairs[0].pubkey(), keypairs[2].pubkey()];
+        let keyagg = KeyAggContext::new(pubkeys.clone()).unwrap();
+        let aggnonce = AggNonce::sum(
+            (0..4).map(|_| SecNonce::build_with_seckey(&mut rng, keypairs[0]).build().public_nonce()),
+        );
+        let c = SessionVerificationContext::new(&keyagg, &aggnonce, MaybePoint::Infinity, MESSAGE).unwrap();
+        let psigs = vec![MaybeScalar::Zero; 3];
+        let three: Vec<PubNonce> =
+            (0..3).map(|_| SecNonce::build_with_seckey(&mut rng, keypairs[0]).build().public_nonce()).collect();
+        // The repeated key listed once is not the committee.
+        assert_eq!(
+            c.verify_complete_committee(&mut rng, &psigs, &[pubkeys[0], pubkeys[1], pubkeys[3]], &three),
+            Err(BatchVerifyError::NotCommittee)
+        );
+    }
+
+    #[test]
     fn accepts_a_valid_session() {
         let s = session(9, MaybePoint::Infinity);
         let mut rng = rand::thread_rng();

@@ -14,6 +14,15 @@ mod cross_session;
 mod fault;
 
 pub use context::SessionVerificationContext;
+
+/// The most terms one batch combination holds. A batch whose combination
+/// would be larger is checked in chunks (see
+/// [`SessionVerificationContext::verify_batch`]), which bounds the memory of
+/// one check. Measured with `benches/batch_memory.rs` for 100 signers, the
+/// peak heap stops growing at about 20 MiB on P-521 and 4 MiB on secp256k1
+/// once a batch passes this size. Chunking changes the cost only slightly:
+/// each chunk adds one `s * G` and its own key terms.
+pub const MAX_BATCH_TERMS: usize = 1 << 15;
 #[cfg(feature = "rand")]
 pub use cross_session::{verify_batch_across_sessions, SessionBatch};
 

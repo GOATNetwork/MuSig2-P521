@@ -196,6 +196,12 @@ pub enum BatchVerifyError {
     /// These positions in the batch hold a partial signature that does not
     /// verify, or a public key outside the group. Each was checked on its own.
     Invalid(Vec<usize>),
+
+    /// The public keys are not the session's committee, each exactly once.
+    NotCommittee,
+
+    /// The public nonces do not sum to the session's aggregated nonce.
+    NonceMismatch,
 }
 impl fmt::Display for BatchVerifyError {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
@@ -203,6 +209,8 @@ impl fmt::Display for BatchVerifyError {
             Self::LengthMismatch => write!(f, "batch lists have different lengths"),
             Self::Empty => write!(f, "batch is empty"),
             Self::Invalid(indices) => write!(f, "invalid partial signatures at {indices:?}"),
+            Self::NotCommittee => write!(f, "batch keys are not the session's committee"),
+            Self::NonceMismatch => write!(f, "batch nonces do not sum to the aggregated nonce"),
         }
     }
 }
