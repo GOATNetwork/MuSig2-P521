@@ -180,3 +180,140 @@ mod batch {
         assert!(ctx(&s).verify_batch(&mut rand::thread_rng(), &s.psigs, &s.pubkeys, &s.pubnonces).is_err());
     }
 }
+
+mod cross_session {
+    use super::*;
+    use musig2::errors::CrossSessionVerifyError;
+    use musig2::{verify_batch_across_sessions, SessionBatch};
+
+    struct Group {
+        keypairs: Vec<Keypair>,
+        pubkeys: Vec<Point>,
+    }
+
+    struct Signed {
+        keyagg: KeyAggContext,
+        pubnonces: Vec<PubNonce>,
+        aggnonce: AggNonce,
+        psigs: Vec<PartialSignature>,
+        message: Vec<u8>,
+    }
+
+    fn group(n: usize) -> Group {
+        let keypairs: Vec<Keypair> =
+            (0..n).map(|_| Keypair::new(Scalar::random(&mut rand::thread_rng()))).collect();
+        let pubkeys = keypairs.iter().map(|kp| kp.pubkey()).collect();
+        Group { keypairs, pubkeys }
+    }
+
+    fn sign(g: &Group, keyagg: KeyAggContext, message: Vec<u8>) -> Signed {
+        let mut rng = rand::thread_rng();
+        let secnonces: Vec<SecNonce> = g
+            .keypairs
+            .iter()
+            .map(|kp| SecNonce::build_with_seckey(&mut rng, *kp).with_message(&message).build())
+            .collect();
+        let pubnonces: Vec<PubNonce> = secnonces.iter().map(|sn| sn.public_nonce()).collect();
+        let aggnonce = AggNonce::sum(pubnonces.iter());
+        let psigs = g
+            .keypairs
+            .iter()
+            .zip(secnonces)
+            .map(|(kp, sn)| musig2::sign_partial(&keyagg, *kp, sn, &aggnonce, &message).unwrap())
+            .collect();
+        Signed { keyagg, pubnonces, aggnonce, psigs, message }
+    }
+
+    fn sessions(g: &Group, m: usize) -> Vec<Signed> {
+        let keyagg = KeyAggContext::new(g.pubkeys.clone()).unwrap();
+        let mut out: Vec<Signed> =
+            (0..m).map(|j| sign(g, keyagg.clone(), format!("session {j}").into_bytes())).collect();
+        // A tweaked session: same effective keys, another aggregated key.
+        let tweaked = keyagg.clone().with_plain_tweak(Scalar::random(&mut rand::thread_rng())).unwrap();
+        out.push(sign(g, tweaked, b"tweaked session".to_vec()));
+        out
+    }
+
+    fn check(
+        g: &Group,
+        signed: &[Signed],
+        psigs: &[Vec<PartialSignature>],
+    ) -> Result<(), CrossSessionVerifyError> {
+        let contexts: Vec<SessionVerificationContext> = signed
+            .iter()
+            .map(|s| {
+                SessionVerificationContext::new(&s.keyagg, &s.aggnonce, MaybePoint::Infinity, &s.message)
+                    .unwrap()
+            })
+            .collect();
+        let batches: Vec<SessionBatch> = contexts
+            .iter()
+            .zip(signed)
+            .zip(psigs)
+            .map(|((context, s), p)| SessionBatch {
+                context,
+                partial_signatures: p,
+                pubkeys: &g.pubkeys,
+                pubnonces: &s.pubnonces,
+            })
+            .collect();
+        verify_batch_across_sessions(&mut rand::thread_rng(), &batches)
+    }
+
+    fn honest(signed: &[Signed]) -> Vec<Vec<PartialSignature>> {
+        signed.iter().map(|s| s.psigs.clone()).collect()
+    }
+
+    #[test]
+    fn accepts_honest_sessions_including_a_tweaked_one() {
+        let g = group(6);
+        let signed = sessions(&g, 4);
+        for _ in 0..3 {
+            check(&g, &signed, &honest(&signed)).unwrap();
+        }
+    }
+
+    #[test]
+    fn names_bad_shares_by_session_and_position() {
+        let g = group(5);
+        let signed = sessions(&g, 3);
+        let mut psigs = honest(&signed);
+        psigs[1][2] = MaybeScalar::from(psigs[1][2]) + MaybeScalar::one();
+        psigs[3][0] = MaybeScalar::from(psigs[3][0]) + MaybeScalar::one();
+        assert_eq!(
+            check(&g, &signed, &psigs),
+            Err(CrossSessionVerifyError::Invalid(vec![(1, 2), (3, 0)]))
+        );
+    }
+
+    #[test]
+    fn catches_a_share_moved_between_sessions() {
+        // The same signer's shares in two sessions are swapped. The sum of
+        // that signer's key terms is unchanged without per-share weights.
+        let g = group(4);
+        let signed = sessions(&g, 2);
+        let mut psigs = honest(&signed);
+        let (a, b) = (psigs[0][1], psigs[1][1]);
+        psigs[0][1] = b;
+        psigs[1][1] = a;
+        assert_eq!(
+            check(&g, &signed, &psigs),
+            Err(CrossSessionVerifyError::Invalid(vec![(0, 1), (1, 1)]))
+        );
+    }
+
+    #[test]
+    fn rejects_mixed_groups_and_bad_input() {
+        let g = group(3);
+        let mut signed = sessions(&g, 2);
+        let other = group(3);
+        signed.push(sign(&other, KeyAggContext::new(other.pubkeys.clone()).unwrap(), b"x".to_vec()));
+        assert_eq!(check(&g, &signed, &honest(&signed)), Err(CrossSessionVerifyError::DifferentGroup(3)));
+        assert_eq!(verify_batch_across_sessions(&mut rand::thread_rng(), &[]), Err(CrossSessionVerifyError::Empty));
+
+        let signed = sessions(&g, 1);
+        let mut psigs = honest(&signed);
+        psigs[0].pop();
+        assert_eq!(check(&g, &signed, &psigs), Err(CrossSessionVerifyError::LengthMismatch(0)));
+    }
+}

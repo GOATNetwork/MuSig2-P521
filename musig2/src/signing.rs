@@ -329,6 +329,114 @@ impl<'a> SessionVerificationContext<'a> {
     }
 }
 
+/// One session's partial signatures, for [`verify_batch_across_sessions`].
+#[cfg(feature = "rand")]
+#[derive(Clone)]
+pub struct SessionBatch<'a> {
+    /// The session's shared values.
+    pub context: &'a SessionVerificationContext<'a>,
+    /// The partial signatures to verify.
+    pub partial_signatures: &'a [PartialSignature],
+    /// Each partial signature's signer.
+    pub pubkeys: &'a [Point],
+    /// Each signer's public nonce in this session.
+    pub pubnonces: &'a [PubNonce],
+}
+
+/// Verifies the partial signatures of many signing sessions by the same group
+/// of signers at once, as one random linear combination.
+///
+/// Every session's verification equations are weighted and summed as in
+/// [`SessionVerificationContext::verify_batch`], with a fresh nonzero
+/// 256-bit weight `ρ_ij` for every partial signature but the first. Because
+/// the sessions share the group's effective keys `A_i`, the key terms merge:
+/// signer `i` contributes one term `c_i·A_i` with `c_i = Σ_j ρ_ij·(±e_j)`,
+/// not one per session. A batch of `M` sessions of `N` signers therefore
+/// combines about `2NM + N` points instead of `3NM`.
+///
+/// Sessions may use different messages, nonces and tweaks: tweaks change the
+/// aggregated key but not the effective keys. Every session's context must
+/// come from a [`KeyAggContext`] with the same ordered keys.
+///
+/// When the batch fails, each session is batch-verified on its own and the
+/// failing ones are checked signature by signature;
+/// [`CrossSessionVerifyError::Invalid`] lists the failing `(session,
+/// position)` pairs.
+#[cfg(feature = "rand")]
+pub fn verify_batch_across_sessions<R: rand::RngCore + rand::CryptoRng>(
+    rng: &mut R,
+    sessions: &[SessionBatch<'_>],
+) -> Result<(), crate::errors::CrossSessionVerifyError> {
+    use crate::errors::CrossSessionVerifyError as E;
+
+    let first = sessions.first().ok_or(E::Empty)?;
+    let group = first.context.key_agg_ctx;
+    for (j, session) in sessions.iter().enumerate() {
+        let n = session.partial_signatures.len();
+        if session.pubkeys.len() != n || session.pubnonces.len() != n {
+            return Err(E::LengthMismatch(j));
+        }
+        if n == 0 {
+            return Err(E::Empty);
+        }
+        let ctx = session.context.key_agg_ctx;
+        if !std::ptr::eq(ctx, group)
+            && (ctx.ordered_pubkeys != group.ordered_pubkeys
+                || ctx.effective_pubkeys != group.effective_pubkeys)
+        {
+            return Err(E::DifferentGroup(j));
+        }
+    }
+
+    let identify = |rng: &mut R| {
+        let mut invalid = Vec::new();
+        for (j, session) in sessions.iter().enumerate() {
+            let result = session.context.verify_batch(
+                rng,
+                session.partial_signatures,
+                session.pubkeys,
+                session.pubnonces,
+            );
+            if let Err(BatchVerifyError::Invalid(positions)) = result {
+                invalid.extend(positions.into_iter().map(|i| (j, i)));
+            }
+        }
+        if invalid.is_empty() {
+            Ok(())
+        } else {
+            Err(E::Invalid(invalid))
+        }
+    };
+
+    let mut lhs = MaybeScalar::Zero;
+    let mut key_coefficients = vec![MaybeScalar::Zero; group.effective_pubkeys.len()];
+    let mut terms: Vec<(MaybePoint, MaybeScalar)> = Vec::new();
+    let mut first_weight = true;
+    for session in sessions {
+        let ctx = session.context;
+        let signed_e = ctx.e.negate_if(ctx.challenge_parity);
+        for i in 0..session.partial_signatures.len() {
+            let Some(index) = group.pubkey_index(session.pubkeys[i]) else {
+                return identify(rng);
+            };
+            let weight = if first_weight { MaybeScalar::one() } else { batch_weight(rng) };
+            first_weight = false;
+            lhs += weight * MaybeScalar::from(session.partial_signatures[i]);
+            let nonce = &session.pubnonces[i];
+            terms.push((MaybePoint::from(nonce.R1).negate_if(ctx.nonce_parity), weight));
+            terms.push((MaybePoint::from(nonce.R2).negate_if(ctx.nonce_parity), weight * ctx.b));
+            key_coefficients[index] += weight * signed_e;
+        }
+    }
+    terms.extend(group.effective_pubkeys.iter().copied().zip(key_coefficients));
+
+    if lhs.base_point_mul_vartime() == MaybePoint::lincomb_vartime_slice(&terms) {
+        Ok(())
+    } else {
+        identify(rng)
+    }
+}
+
 /// A uniform nonzero 256-bit batch weight. On 256-bit curves the draw is
 /// reduced modulo the order, which changes it only with probability below
 /// `2^-127`.
