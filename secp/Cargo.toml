@@ -49,9 +49,15 @@ serde = { version = "1.0", default-features = false, optional = true }
 serdect = { version = "0.2", default-features = false, optional = true, features = ["alloc"] }
 
 [dev-dependencies]
+criterion = "0.8.2"
 crypto-bigint = "0.7"
 hex = "0.4.3"
 rand = "0.8.5"
 serde = { version = "1.0.188", features = ["serde_derive"] }
 serde_json = "1.0.107"
 sha2 = "0.10.8"
+
+[[bench]]
+name = "msm"
+harness = false
+required-features = ["rand"]

@@ -957,6 +957,7 @@ name = "secp"
 version = "0.3.0"
 dependencies = [
  "base16ct 0.2.0",
+ "criterion",
  "crypto-bigint",
  "hex",
  "k256",
