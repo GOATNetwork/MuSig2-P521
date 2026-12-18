@@ -12,29 +12,38 @@ and implemented in Go by [libp521](https://github.com/Roasbeef/libp521)
 It replaces the earlier BIP-327-shaped suite `PQMuSig2-P521-SHAKE256-v0`. The
 functions are the same as on secp256k1: `KeyAggContext`, `SecNonce`,
 `FirstRound`, `sign_partial`, `aggregate_partial_signatures`, `sign_solo`,
-`verify_single` and the `adaptor` module. What they compute differs.
+`verify_single` and the `adaptor` module. On P-521 they compute what libp521
+specifies, below.
 
-## What P-521 does differently
+## What P-521 computes
 
-| | secp256k1 (BIP-327) | P-521 (libp521 draft 4) |
-|---|---|---|
-| Point encoding | SEC1 compressed, 33 B; x-only, 32 B | packed, 66 B: `BE(x + 2^527 (y mod 2))` |
-| Parity | keys and `R` normalised to even Y; `gacc` tracking | none: keys, nonces and `R` keep their sign |
-| Hash | BIP-340 tagged SHA-256 | SHAKE256 over `F("libp521/v4") ‖ F("SHAKE256") ‖ F(tag) ‖ U64(L) ‖ F(field)…` |
-| Scalar hash | 32 B mod n | 66 B mod n |
-| KeyAgg list | `H(KeyAgg list, pk_1 ‖ … ‖ pk_u)`, 32 B | `D(64, musig/list, pk_1 ‖ … ‖ pk_u)` |
-| KeyAgg weight one | the second distinct key | the key at index 1; duplicate keys and single-key rosters rejected |
-| Tweaks | plain and x-only | plain only; x-only returns `TweakError` |
-| NonceGen | BIP-327, 32-byte `rand'` | three modes, 32-byte `fresh` (below) |
-| Challenge | `H(BIP0340/challenge, x(R), x(Q), m)` | `H(schnorr/challenge, C(R), C(Q), m)` |
-| Signature | `x(R) ‖ s`, 64 B | `C(R) ‖ s`, 132 B |
-| Public nonce | 66 B | 132 B |
+All of it is libp521 draft 4; the crate adds nothing of its own here.
 
-The tags map one to one: `KeyAgg coefficient` is `musig/weight`,
-`MuSig/noncecoef` is `musig/binding`, and the `BIP0340/*` tags are
-`schnorr/aux`, `schnorr/nonce` and `schnorr/challenge`. A
+- **Points** are packed into 66 bytes, `C(P) = BE66(x + 2^527 (y mod 2))`.
+  Keys, nonces and `R` keep their sign: nothing is negated to even Y.
+- **Hashing.** `D(L, tag, parts) = SHAKE256(F("libp521/v4") ‖ F("SHAKE256") ‖
+  F(tag) ‖ U64(L) ‖ F(part)…)`, with `F(x) = U64(len(x)) ‖ x`. `H` is
+  `D(66, …)` reduced mod n.
+- **Key aggregation.** `L = D(64, "musig/list", C(P_1) ‖ … ‖ C(P_u))`. The key
+  at index 1 has weight one; every other key has weight
+  `H("musig/weight", L, C(P_i))`. Rosters of fewer than two keys, or with a
+  repeated key, are rejected.
+- **Tweaks** are additive. libp521 has no x-only tweak, so
+  `with_xonly_tweak` returns `TweakError`.
+- **Nonce binding.** `b = H("musig/binding", C(U), C(V), C(Q), m)`, where
+  `U` and `V` are the aggregate nonce points.
+- **Challenge.** `e = H("schnorr/challenge", C(R), C(Q), m)`.
+- **Solo signing.** `k = H("schnorr/nonce", S(d) ⊕ D(66, "schnorr/aux", aux),
+  C(P), m)`; an adaptor pre-signature uses `"schnorr/adaptor/nonce"` and also
+  binds `C(T)`.
+- **Sizes.** Public key 66 B, signature `C(R) ‖ S(s)` 132 B, public nonce
+  132 B, partial signature 66 B, nonce seed 32 B.
+
+The crate's API keeps its BIP-327 tag names; on P-521 they map to libp521's
+(`KeyAgg list` to `musig/list`, `KeyAgg coefficient` to `musig/weight`,
+`MuSig/noncecoef` to `musig/binding`, `BIP0340/*` to `schnorr/*`). A
 [`TaggedHash`](../musig2/src/ciphersuite.rs) field is one frame, so
-`update(a).update(b)` hashes `F(a) ‖ F(b)` on P-521 and `a ‖ b` elsewhere.
+`update(a).update(b)` hashes `F(a) ‖ F(b)`.
 
 ### NonceGen
 
