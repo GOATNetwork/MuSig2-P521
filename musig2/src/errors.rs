@@ -74,6 +74,10 @@ pub enum RoundSetupError {
     /// Returned when a secret key is passed into [`SecNonceSpices`][crate::SecNonceSpices],
     /// but that secret key does not match the public key implied by the signer index.
     MismatchingSecretKey,
+
+    /// Returned on P-521 when [`SecNonceSpices`][crate::SecNonceSpices] carries no
+    /// secret key: libp521 derives nonces from the signer's secret key.
+    MissingSecretKey,
 }
 
 impl RoundSetupError {
@@ -95,6 +99,10 @@ impl fmt::Display for RoundSetupError {
             RoundSetupError::MismatchingSecretKey => write!(
                 f,
                 "secret key given in SecNonceSpices does not correspond to the requested signer_index"
+            ),
+            RoundSetupError::MissingSecretKey => write!(
+                f,
+                "SecNonceSpices must carry the signer's secret key on this backend"
             ),
         }
     }

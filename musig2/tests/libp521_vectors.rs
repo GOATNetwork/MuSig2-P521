@@ -221,3 +221,42 @@ fn signatures_keep_odd_r() {
     });
     assert!(odd);
 }
+
+/// libp521's NonceGen has no extra-input slot. Extra inputs, and an
+/// aggregated key given without its roster, must still change the nonce, so
+/// that a reused seed salted per session cannot repeat a nonce.
+#[test]
+fn nonce_salts_separate_sessions() {
+    let sk = Scalar::two();
+    let seed = [7u8; musig2::widths::NONCE_SEED];
+    let nonce = |extra: Option<&[u8; 9]>, q: Option<Point>| {
+        let mut b = musig2::SecNonce::build_with_seckey(seed, sk);
+        if let Some(e) = extra {
+            b = b.with_extra_input(e);
+        }
+        if let Some(q) = q {
+            b = b.with_aggregated_pubkey(q);
+        }
+        b.build().public_nonce()
+    };
+    let plain = nonce(None, None);
+    let s1 = nonce(Some(b"session-1"), None);
+    let s2 = nonce(Some(b"session-2"), None);
+    let q = nonce(None, Some(Point::generator()));
+    assert_ne!(s1, s2);
+    assert_ne!(plain, s1);
+    assert_ne!(plain, q);
+}
+
+#[test]
+fn first_round_without_seckey_is_rejected() {
+    let pubkeys = [Scalar::two(), Scalar::max()].map(|k| k.base_point_mul());
+    let ctx = musig2::KeyAggContext::new(pubkeys).unwrap();
+    let result = musig2::FirstRound::new(
+        ctx,
+        [0u8; musig2::widths::NONCE_SEED],
+        0,
+        musig2::SecNonceSpices::new(),
+    );
+    assert!(matches!(result, Err(musig2::errors::RoundSetupError::MissingSecretKey)));
+}

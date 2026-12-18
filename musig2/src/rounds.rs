@@ -98,6 +98,7 @@ impl FirstRound {
     /// Returns [`RoundSetupError::InvalidSignerIndex`] if the given `signer_index` is
     /// out of range, or [`RoundSetupError::MismatchingSecretKey`] if a secret key given
     /// in `spices` does not match the public key for the signer index passed to [`FirstRound::new`].
+    /// On P-521, returns [`RoundSetupError::MissingSecretKey`] if `spices` carries no secret key.
     ///
     /// The session signs without an adaptor point. To make adaptor
     /// signatures, use [`FirstRound::new_adaptor`].
@@ -149,7 +150,7 @@ impl FirstRound {
         // libp521 derives nonces from the secret key.
         #[cfg(feature = "p521")]
         if spices.seckey.is_none() {
-            return Err(RoundSetupError::MismatchingSecretKey);
+            return Err(RoundSetupError::MissingSecretKey);
         }
 
         let secnonce = SecNonce::build_with_pubkey(nonce_seed, signer_pubkey)

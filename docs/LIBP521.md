@@ -74,12 +74,15 @@ These come from keeping BIP-327's API. None affects an honest session.
 
 - **No secret key, no nonce.** libp521 derives nonces from `S(d)`.
   `SecNonceBuilder::build` panics on P-521 without a secret key, and
-  `FirstRound::new` returns `RoundSetupError::MismatchingSecretKey` if the
+  `FirstRound::new` returns `RoundSetupError::MissingSecretKey` if the
   spices carry none.
-- **Extra inputs are ignored.** libp521's NonceGen has none, so
-  `with_extra_input` and the signer index that `FirstRound` adds are not
-  hashed on P-521. An aggregate key given without the roster
-  (`with_aggregated_pubkey`) is also not hashed: that is early reservation.
+- **Extra inputs are salted into `fresh`.** libp521's NonceGen has no slot
+  for them, or for an aggregate key given without the roster
+  (`with_aggregated_pubkey`). Dropping them would let a seed reused across
+  sessions, salted per session, repeat a nonce and leak the key. So when
+  either is present, `fresh = D(32, "pqmusig2/nonce/salt", seed, [C(Q)],
+  extra...)`. With neither, `fresh` is the seed and the output is libp521's.
+  `FirstRound` always adds the signer index, so its nonces are salted too.
 - **Message binding is not enforced.** libp521 refuses to sign a message
   other than the one a nonce was generated for. Here, as on secp256k1, the
   caller supplies the message at signing.

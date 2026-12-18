@@ -352,6 +352,19 @@ impl<'snb> SecNonceBuilder<'snb> {
         }
     }
 
+    /// Binds the nonce to a signing session: the aggregated key, and on
+    /// P-521 also the roster digest `L`, which libp521's known-roster
+    /// NonceGen hashes. Prefer this to
+    /// [`with_aggregated_pubkey`][Self::with_aggregated_pubkey] when the
+    /// context is at hand.
+    pub fn with_key_agg_ctx(self, key_agg_ctx: &crate::KeyAggContext) -> SecNonceBuilder<'snb> {
+        SecNonceBuilder {
+            aggregated_pubkey: Some(key_agg_ctx.aggregated_pubkey()),
+            key_list: Some(key_agg_ctx.key_list_hash()),
+            ..self
+        }
+    }
+
     /// Salt the resulting nonce with arbitrary extra input bytes. This might be context-specific
     /// data like a signing session ID, the name of the protocol, the current timestamp, whatever
     /// you want, really.
@@ -372,19 +385,6 @@ impl<'snb> SecNonceBuilder<'snb> {
     ///     .with_extra_input(&String::from("What's up buttercup?"))
     ///     .build();
     /// ```
-    /// Binds the nonce to a signing session: the aggregated key, and on
-    /// P-521 also the roster digest `L`, which libp521's known-roster
-    /// NonceGen hashes. Prefer this to
-    /// [`with_aggregated_pubkey`][Self::with_aggregated_pubkey] when the
-    /// context is at hand.
-    pub fn with_key_agg_ctx(self, key_agg_ctx: &crate::KeyAggContext) -> SecNonceBuilder<'snb> {
-        SecNonceBuilder {
-            aggregated_pubkey: Some(key_agg_ctx.aggregated_pubkey()),
-            key_list: Some(key_agg_ctx.key_list_hash()),
-            ..self
-        }
-    }
-
     pub fn with_extra_input<E: AsRef<[u8]>>(
         mut self,
         extra_input: &'snb E,
@@ -442,10 +442,14 @@ impl<'snb> SecNonceBuilder<'snb> {
     ///   tags `musig/pre/nonce1`/`musig/pre/nonce2` if not;
     /// - otherwise early reservation, over `fresh, S(d), C(P)` with tags
     ///   `musig/early/nonce1`/`musig/early/nonce2`. An aggregated key given
-    ///   alone, without the roster, is not used.
+    ///   alone, without the roster, is salted into `fresh` (see below).
     ///
-    /// The nonce seed is `fresh`. Extra inputs are not part of libp521's
-    /// NonceGen and are not used.
+    /// libp521's NonceGen has no slot for extra inputs, or for an aggregated
+    /// key given without its roster. So that they still separate sessions,
+    /// as they do under BIP-327, they are hashed into `fresh`:
+    /// `fresh = D(32, "pqmusig2/nonce/salt", seed, [C(Q)], extra...)`, with
+    /// `C(Q)` only for a lone aggregated key. With neither, `fresh` is the
+    /// seed itself, as libp521 specifies.
     ///
     /// # Panics
     ///
@@ -457,11 +461,31 @@ impl<'snb> SecNonceBuilder<'snb> {
         let seckey = self
             .seckey
             .expect("P-521 (libp521) nonce generation needs the signer's secret key");
-        let secret = seckey.serialize();
+        let secret = zeroize::Zeroizing::new(seckey.serialize());
         let pubkey = self.pubkey.serialize();
         let aggregated = self.aggregated_pubkey.map(|q| q.serialize());
 
-        let mut fields: Vec<&[u8]> = vec![&self.nonce_seed_bytes, &secret, &pubkey];
+        let lone_aggregated = match (&self.key_list, &aggregated) {
+            (None, Some(q)) => Some(q),
+            _ => None,
+        };
+        let fresh = if lone_aggregated.is_none() && self.extra_inputs.is_empty() {
+            zeroize::Zeroizing::new(self.nonce_seed_bytes)
+        } else {
+            let mut h = TaggedHash::new(b"pqmusig2/nonce/salt");
+            h.update(&self.nonce_seed_bytes);
+            if let Some(q) = lone_aggregated {
+                h.update(q);
+            }
+            for extra in &self.extra_inputs {
+                h.update(extra.as_ref());
+            }
+            let mut salted = [0u8; crate::widths::NONCE_SEED];
+            salted.copy_from_slice(&h.to_vec(crate::widths::NONCE_SEED));
+            zeroize::Zeroizing::new(salted)
+        };
+
+        let mut fields: Vec<&[u8]> = vec![&fresh[..], &secret[..], &pubkey];
         let tags: (&'static [u8], &'static [u8]) = match (&self.key_list, &aggregated) {
             (Some(list), Some(q)) => {
                 fields.push(list);
