@@ -92,3 +92,91 @@ fn shared_context_with_an_adaptor_point() {
     }
 }
 
+
+mod batch {
+    use super::*;
+    use musig2::errors::BatchVerifyError;
+
+    fn ctx(s: &Session) -> SessionVerificationContext<'_> {
+        SessionVerificationContext::new(&s.keyagg, &s.aggnonce, MaybePoint::Infinity, MESSAGE).unwrap()
+    }
+
+    #[test]
+    fn accepts_a_valid_session() {
+        let s = session(9, MaybePoint::Infinity);
+        let mut rng = rand::thread_rng();
+        for _ in 0..4 {
+            ctx(&s).verify_batch(&mut rng, &s.psigs, &s.pubkeys, &s.pubnonces).unwrap();
+        }
+    }
+
+    #[test]
+    fn identifies_each_bad_share() {
+        let s = session(8, MaybePoint::Infinity);
+        let mut rng = rand::thread_rng();
+        let mut psigs = s.psigs.clone();
+        for bad in [0, 5] {
+            psigs[bad] = MaybeScalar::from(psigs[bad]) + MaybeScalar::one();
+        }
+        assert_eq!(
+            ctx(&s).verify_batch(&mut rng, &psigs, &s.pubkeys, &s.pubnonces),
+            Err(BatchVerifyError::Invalid(vec![0, 5]))
+        );
+
+        // Two shares swapped: each fails on its own, though their sum is right.
+        let mut swapped = s.psigs.clone();
+        swapped.swap(2, 3);
+        assert_eq!(
+            ctx(&s).verify_batch(&mut rng, &swapped, &s.pubkeys, &s.pubnonces),
+            Err(BatchVerifyError::Invalid(vec![2, 3]))
+        );
+
+        // Shifting value from one share to another keeps the unweighted sum.
+        let mut shifted = s.psigs.clone();
+        shifted[1] = MaybeScalar::from(shifted[1]) + MaybeScalar::one();
+        shifted[4] = MaybeScalar::from(shifted[4]) - MaybeScalar::one();
+        assert_eq!(
+            ctx(&s).verify_batch(&mut rng, &shifted, &s.pubkeys, &s.pubnonces),
+            Err(BatchVerifyError::Invalid(vec![1, 4]))
+        );
+    }
+
+    #[test]
+    fn rejects_a_key_outside_the_group() {
+        let s = session(4, MaybePoint::Infinity);
+        let mut pubkeys = s.pubkeys.clone();
+        pubkeys[2] = Scalar::random(&mut rand::thread_rng()) * G;
+        assert_eq!(
+            ctx(&s).verify_batch(&mut rand::thread_rng(), &s.psigs, &pubkeys, &s.pubnonces),
+            Err(BatchVerifyError::Invalid(vec![2]))
+        );
+    }
+
+    #[test]
+    fn checks_its_inputs() {
+        let s = session(3, MaybePoint::Infinity);
+        let mut rng = rand::thread_rng();
+        let c = ctx(&s);
+        assert_eq!(
+            c.verify_batch(&mut rng, &s.psigs[..2], &s.pubkeys, &s.pubnonces),
+            Err(BatchVerifyError::LengthMismatch)
+        );
+        assert_eq!(c.verify_batch(&mut rng, &[], &[], &[]), Err(BatchVerifyError::Empty));
+        c.verify_batch(&mut rng, &s.psigs[1..2], &s.pubkeys[1..2], &s.pubnonces[1..2]).unwrap();
+        assert_eq!(
+            c.verify_batch(&mut rng, &s.psigs[1..2], &s.pubkeys[2..3], &s.pubnonces[1..2]),
+            Err(BatchVerifyError::Invalid(vec![0]))
+        );
+    }
+
+    #[test]
+    fn works_with_an_adaptor_point() {
+        let adaptor_point = MaybePoint::from(Scalar::random(&mut rand::thread_rng()) * G);
+        let s = session(5, adaptor_point);
+        SessionVerificationContext::new(&s.keyagg, &s.aggnonce, adaptor_point, MESSAGE)
+            .unwrap()
+            .verify_batch(&mut rand::thread_rng(), &s.psigs, &s.pubkeys, &s.pubnonces)
+            .unwrap();
+        assert!(ctx(&s).verify_batch(&mut rand::thread_rng(), &s.psigs, &s.pubkeys, &s.pubnonces).is_err());
+    }
+}

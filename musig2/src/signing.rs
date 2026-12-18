@@ -1,4 +1,6 @@
 use crate::errors::{SigningError, VerifyError};
+#[cfg(feature = "rand")]
+use crate::errors::BatchVerifyError;
 use crate::{AggNonce, KeyAggContext, Keypair, PubNonce, SecNonce};
 
 use secp::{MaybePoint, MaybeScalar, Point, Scalar};
@@ -258,6 +260,87 @@ impl<'a> SessionVerificationContext<'a> {
         }
 
         Ok(())
+    }
+
+    /// Verifies every signer's partial signature in this session at once,
+    /// with one random linear combination of their verification equations:
+    ///
+    /// ```text
+    /// (Σ ρ_i s_i) G == Σ ρ_i R1_i + Σ (ρ_i b) R2_i + Σ (ρ_i e) A_i
+    /// ```
+    ///
+    /// (signs as in [`SessionVerificationContext::verify`]). `ρ_1 = 1`; every
+    /// other weight is a fresh nonzero 256-bit integer from `rng`, drawn
+    /// after all inputs are fixed. If any partial signature is invalid, the
+    /// batch passes with probability at most about `2^-256`, the security
+    /// level of P-521.
+    ///
+    /// When the batch fails, every partial signature is checked on its own,
+    /// and [`BatchVerifyError::Invalid`] lists the positions that fail, so a
+    /// faulty signer can be identified. A single partial signature is
+    /// verified directly.
+    #[cfg(feature = "rand")]
+    pub fn verify_batch<R: rand::RngCore + rand::CryptoRng>(
+        &self,
+        rng: &mut R,
+        partial_signatures: &[PartialSignature],
+        pubkeys: &[Point],
+        pubnonces: &[PubNonce],
+    ) -> Result<(), BatchVerifyError> {
+        let n = partial_signatures.len();
+        if pubkeys.len() != n || pubnonces.len() != n {
+            return Err(BatchVerifyError::LengthMismatch);
+        }
+        if n == 0 {
+            return Err(BatchVerifyError::Empty);
+        }
+        let identify = || {
+            let invalid: Vec<usize> = (0..n)
+                .filter(|&i| self.verify(partial_signatures[i], pubkeys[i], &pubnonces[i]).is_err())
+                .collect();
+            if invalid.is_empty() {
+                Ok(())
+            } else {
+                Err(BatchVerifyError::Invalid(invalid))
+            }
+        };
+        if n == 1 {
+            return identify();
+        }
+
+        let mut lhs = MaybeScalar::Zero;
+        let mut terms: Vec<(MaybePoint, MaybeScalar)> = Vec::with_capacity(3 * n);
+        for i in 0..n {
+            let Some(effective_pubkey) = self.key_agg_ctx.effective_pubkey::<MaybePoint>(pubkeys[i]) else {
+                return identify();
+            };
+            let weight = if i == 0 { MaybeScalar::one() } else { batch_weight(rng) };
+            lhs += weight * MaybeScalar::from(partial_signatures[i]);
+            terms.push((MaybePoint::from(pubnonces[i].R1).negate_if(self.nonce_parity), weight));
+            terms.push((MaybePoint::from(pubnonces[i].R2).negate_if(self.nonce_parity), weight * self.b));
+            terms.push((effective_pubkey.negate_if(self.challenge_parity), weight * self.e));
+        }
+
+        if lhs.base_point_mul_vartime() == MaybePoint::lincomb_vartime_slice(&terms) {
+            Ok(())
+        } else {
+            identify()
+        }
+    }
+}
+
+/// A uniform nonzero 256-bit batch weight. On 256-bit curves the draw is
+/// reduced modulo the order, which changes it only with probability below
+/// `2^-127`.
+#[cfg(feature = "rand")]
+fn batch_weight<R: rand::RngCore + rand::CryptoRng>(rng: &mut R) -> MaybeScalar {
+    loop {
+        let mut bytes = [0u8; crate::widths::SCALAR];
+        rng.fill_bytes(&mut bytes[crate::widths::SCALAR - 32..]);
+        let weight = MaybeScalar::reduce_from(&bytes);
+        if weight != MaybeScalar::Zero {
+            return weight;
+        }
     }
 }
 
