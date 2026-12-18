@@ -387,6 +387,10 @@ there is public: keys, nonces, coefficients, challenges and signatures. No
 secret key or secret nonce passes through it; signing still uses the
 constant-time operations measured above.
 
+The exception is the signer's own check. `sign_partial` verifies the share it
+has just produced before returning it, and the share is secret until then, so
+that check runs on the constant-time arithmetic, not on `secp::vartime`.
+
 **What this does and does not show.** No timing difference between the classes
 was found on this CPU, compiler and sample size. That is evidence, not proof:
 a smaller leak, another input class, another CPU or compiler, or a cache or
