@@ -74,10 +74,14 @@ P-521, 100 signers per session:
 | Median time | 1 session | 10 sessions |
 |---|---:|---:|
 | `verify_batch` once per session | 51 ms | 473 ms |
-| `verify_batch_across_sessions` | 51 ms | 312 ms |
+| `verify_batch_across_sessions` | 51 ms | 246 ms |
 
 Across sessions, each signer's effective-key terms merge into one, so ten
-sessions combine about 2,100 points instead of 3,000.
+sessions combine about 2,100 points instead of 3,000. From 512 points,
+`secp::vartime` switches from interleaved wNAF to Pippenger's bucket method
+with signed digits; before that switch the ten-session row read 312 ms. The
+10-session rows are from a later run than the 1-session rows' first
+measurement, on the same machine.
 
 Criterion, one pinned core of a shared Xeon Platinum 8375C, rustc 1.100,
 2026-12-18, RustCrypto curves on the 0.14 line. All columns are from one run;

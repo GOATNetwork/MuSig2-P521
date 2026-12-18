@@ -77,6 +77,12 @@ impl MaybePoint {
 
         #[cfg(all(any(feature = "k256", feature = "p384", feature = "p521"), not(feature = "secp256k1")))]
         return {
+            // Measured on P-521: interleaved wNAF and Pippenger tie near 300
+            // terms; from 1,000 terms Pippenger is clearly faster.
+            if terms.len() >= PIPPENGER_THRESHOLD {
+                let window = (terms.len().ilog2() as usize).saturating_sub(3).clamp(4, 10);
+                return pippenger(terms, window);
+            }
             use k256::elliptic_curve::ops::LinearCombination as _;
             let terms: Vec<(k256::ProjectivePoint, k256::Scalar)> = terms
                 .iter()
@@ -85,6 +91,82 @@ impl MaybePoint {
             from_projective(k256::ProjectivePoint::lincomb_vartime(terms.as_slice()))
         };
     }
+}
+
+/// From this many terms, [`MaybePoint::lincomb_vartime_slice`] uses Pippenger's
+/// method instead of interleaved wNAF.
+#[cfg(all(any(feature = "k256", feature = "p384", feature = "p521"), not(feature = "secp256k1")))]
+const PIPPENGER_THRESHOLD: usize = 512;
+
+/// Pippenger's bucket method over signed `window`-bit digits.
+///
+/// Each scalar is recoded into digits in `[-2^(window-1), 2^(window-1)]`, so
+/// a window needs only `2^(window-1)` buckets; a negative digit adds the
+/// negated point, which is free for an affine point. Each window costs one
+/// mixed addition per term plus about `2^window` additions to fold the
+/// buckets, and all windows share one chain of doublings.
+#[cfg(all(any(feature = "k256", feature = "p384", feature = "p521"), not(feature = "secp256k1")))]
+pub(crate) fn pippenger(terms: &[(MaybePoint, MaybeScalar)], window: usize) -> MaybePoint {
+    #[allow(unused_imports)]
+    use k256::elliptic_curve::{group::Group as _, PrimeField as _};
+
+    let bytes = crate::SCALAR_BYTES;
+    let bits = 8 * bytes;
+    // One extra window holds the final carry of the signed recoding.
+    let windows = bits.div_ceil(window) + 1;
+    let half = 1i32 << (window - 1);
+
+    let mut points: Vec<k256::AffinePoint> = Vec::with_capacity(terms.len());
+    let mut digits: Vec<i32> = Vec::with_capacity(terms.len() * windows);
+    for (point, scalar) in terms {
+        let MaybePoint::Valid(point) = point else { continue };
+        if *scalar == MaybeScalar::Zero {
+            continue;
+        }
+        points.push(*point.inner.as_affine());
+        let repr = k256::Scalar::from(*scalar).to_repr();
+        let mut carry = 0i32;
+        for w in 0..windows {
+            let mut raw = 0i32;
+            for bit in (w * window..((w + 1) * window).min(bits)).rev() {
+                let byte = repr[bytes - 1 - bit / 8];
+                raw = (raw << 1) | ((byte >> (bit % 8)) & 1) as i32;
+            }
+            let mut d = raw + carry;
+            carry = 0;
+            if d > half {
+                d -= 1 << window;
+                carry = 1;
+            }
+            digits.push(d);
+        }
+    }
+
+    let mut buckets = vec![k256::ProjectivePoint::IDENTITY; half as usize];
+    let mut result = k256::ProjectivePoint::IDENTITY;
+    for w in (0..windows).rev() {
+        for _ in 0..window {
+            result = result.double();
+        }
+        buckets.fill(k256::ProjectivePoint::IDENTITY);
+        for (t, point) in points.iter().enumerate() {
+            let d = digits[t * windows + w];
+            if d > 0 {
+                buckets[(d - 1) as usize] += point;
+            } else if d < 0 {
+                buckets[(-d - 1) as usize] += -*point;
+            }
+        }
+        // Σ d·B_d as a running sum from the top bucket down.
+        let mut running = k256::ProjectivePoint::IDENTITY;
+        let mut sum = k256::ProjectivePoint::IDENTITY;
+        for bucket in buckets.iter().rev() {
+            running += bucket;
+            sum += running;
+        }
+        result += sum;
+    }
+    from_projective(result)
 }
 
 #[cfg(all(test, feature = "rand"))]
@@ -124,6 +206,21 @@ mod tests {
         let expected: MaybePoint = terms.iter().map(|&(p, k)| k * p).sum();
         assert_eq!(MaybePoint::lincomb_vartime_slice(&terms), expected);
         assert_eq!(MaybePoint::lincomb_vartime_slice(&[]), MaybePoint::Infinity);
+        // Above the Pippenger threshold.
+        let big: Vec<(MaybePoint, MaybeScalar)> = (0..600)
+            .map(|i| (terms[i % terms.len()].0, MaybeScalar::from(Scalar::random(&mut rng))))
+            .collect();
+        let expected_big: MaybePoint = big.iter().map(|&(p, k)| k * p).sum();
+        assert_eq!(MaybePoint::lincomb_vartime_slice(&big), expected_big);
+        #[cfg(all(any(feature = "k256", feature = "p384", feature = "p521"), not(feature = "secp256k1")))]
+        for window in 2..=9 {
+            assert_eq!(super::pippenger(&terms, window), expected, "window {window}");
+            let mut with_gaps = terms.clone();
+            with_gaps[3].0 = MaybePoint::Infinity;
+            with_gaps[5].1 = MaybeScalar::Zero;
+            let expected: MaybePoint = with_gaps.iter().map(|&(p, k)| k * p).sum();
+            assert_eq!(super::pippenger(&with_gaps, window), expected, "window {window}");
+        }
         let p = MaybePoint::from(Scalar::one() * G);
         assert_eq!(
             MaybePoint::lincomb_vartime([(p, MaybeScalar::one()), (-p, MaybeScalar::one())]),
@@ -133,5 +230,41 @@ mod tests {
             MaybePoint::lincomb_vartime([(MaybePoint::Infinity, MaybeScalar::one())]),
             MaybePoint::Infinity
         );
+    }
+
+    /// Timing for choosing the Pippenger window and crossover:
+    /// `cargo test --release -p secp --no-default-features --features p521,rand
+    ///  --lib msm_timing -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    #[cfg(all(any(feature = "k256", feature = "p384", feature = "p521"), not(feature = "secp256k1")))]
+    fn msm_timing() {
+        use std::time::Instant;
+        let mut rng = rand::thread_rng();
+        for n in [16usize, 32, 64, 128, 300, 1000, 2100] {
+            let terms: Vec<(MaybePoint, MaybeScalar)> = (0..n)
+                .map(|_| {
+                    (
+                        MaybePoint::from(Scalar::random(&mut rng) * G),
+                        MaybeScalar::from(Scalar::random(&mut rng)),
+                    )
+                })
+                .collect();
+            let reps = (4000 / n).max(2);
+            let time = |f: &dyn Fn() -> MaybePoint| {
+                let start = Instant::now();
+                for _ in 0..reps {
+                    std::hint::black_box(f());
+                }
+                start.elapsed().as_secs_f64() * 1e3 / reps as f64
+            };
+            let wnaf = time(&|| MaybePoint::lincomb_vartime_slice(&terms));
+            let mut line = format!("n={n:5} wnaf={wnaf:8.2}ms");
+            for window in 3..=10 {
+                let t = time(&|| super::pippenger(&terms, window));
+                line += &format!(" c{window}={t:7.2}");
+            }
+            println!("{line}");
+        }
     }
 }
