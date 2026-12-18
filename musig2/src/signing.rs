@@ -77,7 +77,9 @@ pub fn sign_partial_adaptor<T: From<PartialSignature>>(
     let pubnonce = secnonce.public_nonce();
 
     let b: MaybeScalar = aggregated_nonce.nonce_coefficient(aggregated_pubkey, &message);
-    let final_nonce: Point = aggregated_nonce.final_nonce(b);
+    let final_nonce: Point = aggregated_nonce
+        .checked_final_nonce(b)
+        .ok_or(SigningError::InvalidAggregatedNonce)?;
     let adapted_nonce = final_nonce + adaptor_point;
 
     // `d` is negated if only one of the parity accumulator OR the aggregated pubkey
@@ -174,7 +176,9 @@ pub fn verify_partial_adaptor(
     let aggregated_pubkey = key_agg_ctx.pubkey;
 
     let b: MaybeScalar = aggregated_nonce.nonce_coefficient(aggregated_pubkey, &message);
-    let final_nonce: Point = aggregated_nonce.final_nonce(b);
+    let final_nonce: Point = aggregated_nonce
+        .checked_final_nonce(b)
+        .ok_or(VerifyError::BadSignature)?;
     let adapted_nonce = final_nonce + adaptor_point.into();
 
     let mut effective_nonce = individual_pubnonce.R1 + b * individual_pubnonce.R2;

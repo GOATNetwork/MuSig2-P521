@@ -136,20 +136,31 @@ fn infinity_round_trips() {
         format!("{:+x}", inf),
         inf.to_string(),
     ] {
-        assert_eq!(hex.parse::<MaybePoint>().unwrap(), inf);
+        // On P-521 the packed zeros are the finite point with x = 0, and
+        // infinity has no packed encoding (libp521).
         #[cfg(feature = "p521")]
         if hex.len() == 2 * COMPRESSED_POINT_BYTES {
-            assert!(hex.parse::<Point>().is_ok());
+            let p = hex.parse::<Point>().unwrap();
+            assert_eq!(hex.parse::<MaybePoint>().unwrap(), MaybePoint::Valid(p));
             continue;
         }
+        assert_eq!(hex.parse::<MaybePoint>().unwrap(), inf);
         assert!(hex.parse::<Point>().is_err());
     }
 
     let compressed = inf.serialize();
     let uncompressed = inf.serialize_uncompressed();
-    assert_eq!(MaybePoint::from_slice(&compressed).unwrap(), inf);
+    #[cfg(feature = "p521")]
+    {
+        assert!(matches!(MaybePoint::from_slice(&compressed).unwrap(), MaybePoint::Valid(_)));
+        assert!(matches!(MaybePoint::try_from(compressed).unwrap(), MaybePoint::Valid(_)));
+    }
+    #[cfg(not(feature = "p521"))]
+    {
+        assert_eq!(MaybePoint::from_slice(&compressed).unwrap(), inf);
+        assert_eq!(MaybePoint::try_from(compressed).unwrap(), inf);
+    }
     assert_eq!(MaybePoint::from_slice(&uncompressed).unwrap(), inf);
-    assert_eq!(MaybePoint::try_from(compressed).unwrap(), inf);
     assert_eq!(MaybePoint::try_from(uncompressed).unwrap(), inf);
     #[cfg(feature = "p521")]
     assert!(Point::from_slice(&compressed).is_ok());

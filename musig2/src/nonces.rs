@@ -896,6 +896,28 @@ impl AggNonce {
     /// Most use-cases will not need to invoke this method. Instead use
     /// [`sign_solo`][crate::sign_solo] or [`sign_partial`][crate::sign_partial]
     /// to create signatures.
+    /// `R = R1 + b*R2` as signing uses it. On P-521, libp521 rejects infinity
+    /// for `R1`, `R2` and `R`, so this returns `None` for any of them; elsewhere
+    /// it follows BIP-327 and never fails.
+    pub(crate) fn checked_final_nonce(&self, nonce_coeff: impl Into<MaybeScalar>) -> Option<Point> {
+        #[cfg(feature = "p521")]
+        {
+            let nonce_coeff: MaybeScalar = nonce_coeff.into();
+            match (self.R1, self.R2) {
+                (MaybePoint::Valid(_), MaybePoint::Valid(_)) => {}
+                _ => return None,
+            }
+            match self.R1 + (nonce_coeff * self.R2) {
+                MaybePoint::Valid(p) => Some(p),
+                MaybePoint::Infinity => None,
+            }
+        }
+        #[cfg(not(feature = "p521"))]
+        {
+            Some(self.final_nonce(nonce_coeff))
+        }
+    }
+
     pub fn final_nonce<P>(&self, nonce_coeff: impl Into<MaybeScalar>) -> P
     where
         P: From<Point>,
@@ -1398,10 +1420,23 @@ mod width_tests {
             AggNonce::new(generator, MaybePoint::Infinity),
             AggNonce::new(MaybePoint::Infinity, MaybePoint::Infinity),
         ] {
+            // libp521 gives infinity no encoding: on P-521 its zero bytes are
+            // the finite point x = 0, and signing rejects an infinite column.
+            #[cfg(feature = "p521")]
+            {
+                let decoded = AggNonce::from_bytes(&agg.to_bytes()).unwrap();
+                assert!(matches!(decoded.R1, MaybePoint::Valid(_)));
+                assert!(matches!(decoded.R2, MaybePoint::Valid(_)));
+                assert_eq!(agg.to_string().len(), 2 * PUB_NONCE_SIZE);
+                continue;
+            }
+            #[allow(unreachable_code)]
+            {
             assert_eq!(AggNonce::from_bytes(&agg.to_bytes()).unwrap(), agg);
             assert_eq!(agg.to_string().parse::<AggNonce>().unwrap(), agg);
             assert_eq!(agg.to_string().len(), 2 * PUB_NONCE_SIZE);
             assert!(format!("{:?}", agg).contains("Infinity"));
+            }
         }
     }
 }

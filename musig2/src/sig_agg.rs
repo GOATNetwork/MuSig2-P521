@@ -25,7 +25,9 @@ pub fn aggregate_partial_adaptor_signatures<S: Into<PartialSignature>>(
     let aggregated_pubkey = key_agg_ctx.pubkey;
 
     let b: MaybeScalar = aggregated_nonce.nonce_coefficient(aggregated_pubkey, &message);
-    let final_nonce: Point = aggregated_nonce.final_nonce(b);
+    let final_nonce: Point = aggregated_nonce
+        .checked_final_nonce(b)
+        .ok_or(VerifyError::BadSignature)?;
     let adapted_nonce = final_nonce + adaptor_point;
     let nonce_x_bytes = crate::curve::encode(adapted_nonce);
     let e: MaybeScalar = compute_challenge_hash_tweak(&nonce_x_bytes, &aggregated_pubkey, &message);

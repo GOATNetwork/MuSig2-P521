@@ -80,6 +80,9 @@ pub struct FirstRound {
     secnonce: SecNonce,  // Our secret nonce.
     adaptor_point: MaybePoint, // Fixed before our public nonce exists.
     pubnonce_slots: Slots<PubNonce>,
+    // The message given in the spices. libp521 requires it at signing.
+    #[cfg(feature = "p521")]
+    bound_message: Option<Vec<u8>>,
 }
 
 impl FirstRound {
@@ -153,6 +156,9 @@ impl FirstRound {
             return Err(RoundSetupError::MissingSecretKey);
         }
 
+        #[cfg(feature = "p521")]
+        let bound_message = spices.message.map(|m| m.as_ref().to_vec());
+
         let secnonce = SecNonce::build_with_pubkey(nonce_seed, signer_pubkey)
             .with_key_agg_ctx(&key_agg_ctx)
             .with_extra_input(&(signer_index as u32).to_be_bytes())
@@ -170,7 +176,20 @@ impl FirstRound {
             signer_index,
             adaptor_point,
             pubnonce_slots,
+            #[cfg(feature = "p521")]
+            bound_message,
         })
+    }
+
+    /// On P-521, a message given in the spices must be the one signed.
+    fn check_message(&self, _message: &[u8]) -> Result<(), SigningError> {
+        #[cfg(feature = "p521")]
+        if let Some(ref bound) = self.bound_message {
+            if bound.as_slice() != _message {
+                return Err(SigningError::MessageMismatch);
+            }
+        }
+        Ok(())
     }
 
     /// Returns the public nonce which should be shared with other signers.
@@ -200,6 +219,20 @@ impl FirstRound {
         signer_index: usize,
         pubnonce: PubNonce,
     ) -> Result<(), RoundContributionError> {
+        // libp521 rejects a pair another occupied slot already holds; the
+        // same pair again in the same slot stays a no-op.
+        #[cfg(feature = "p521")]
+        {
+            let duplicate = self.pubnonce_slots.slots.iter().enumerate().any(|(i, slot)| {
+                i != signer_index && slot.as_ref() == Some(&pubnonce)
+            });
+            if duplicate {
+                return Err(RoundContributionError {
+                    index: signer_index,
+                    reason: crate::errors::ContributionFaultReason::DuplicateNonce,
+                });
+            }
+        }
         self.pubnonce_slots.place(pubnonce, signer_index)
     }
 
@@ -237,6 +270,7 @@ impl FirstRound {
     where
         M: AsRef<[u8]>,
     {
+        self.check_message(message.as_ref())?;
         let adaptor_point = self.adaptor_point;
         let pubnonces: Vec<PubNonce> = self.pubnonce_slots.finalize()?;
         let aggnonce = pubnonces.iter().sum();
@@ -301,6 +335,7 @@ impl FirstRound {
     where
         T: From<PartialSignature>,
     {
+        self.check_message(message.as_ref())?;
         crate::adaptor::sign_partial(
             &self.key_agg_ctx,
             seckey,
