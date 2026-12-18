@@ -3,7 +3,7 @@ use crate::errors::{SigningError, VerifyError};
 use crate::errors::BatchVerifyError;
 use crate::{AggNonce, KeyAggContext, Keypair, PubNonce, SecNonce};
 
-use secp::{MaybePoint, MaybeScalar, Point, Scalar};
+use secp::{MaybePoint, MaybeScalar, Point, Scalar, G};
 
 
 /// The size of a serialized partial signature in bytes.
@@ -101,15 +101,15 @@ pub fn sign_partial_adaptor<T: From<PartialSignature>>(
     // s = k + e*a*d
     let partial_signature = secnonce_sum + (e * key_coeff * d);
 
-    verify_partial_adaptor(
-        key_agg_ctx,
-        partial_signature,
-        aggregated_nonce,
-        adaptor_point,
-        pubkey,
-        &pubnonce,
-        &message,
-    )?;
+    // Self-verify with constant-time arithmetic. `s` stays secret until it
+    // is returned: if this check fails, for example after a fault, the faulty
+    // `s` is discarded, and the variable-time verifier would already have
+    // leaked its timing.
+    //
+    // s * G == ±(R1 + b * R2) + ±(e * a * P)
+    if !self_check_ct(key_agg_ctx, partial_signature, pubkey, &pubnonce, b, e, adapted_nonce) {
+        return Err(SigningError::SelfVerifyFail);
+    }
 
     Ok(T::from(partial_signature))
 }
@@ -478,6 +478,28 @@ fn batch_weight<R: rand::RngCore + rand::CryptoRng>(rng: &mut R) -> MaybeScalar 
     }
 }
 
+/// The partial signature check with constant-time arithmetic only, for a
+/// signer checking its own share before releasing it:
+///
+/// `s * G == ±(R1 + b * R2) + ±(e * a * P)`
+fn self_check_ct(
+    key_agg_ctx: &KeyAggContext,
+    partial_signature: MaybeScalar,
+    pubkey: Point,
+    pubnonce: &PubNonce,
+    b: MaybeScalar,
+    e: MaybeScalar,
+    adapted_nonce: MaybePoint,
+) -> bool {
+    let Some(effective_pubkey) = key_agg_ctx.effective_pubkey::<MaybePoint>(pubkey) else {
+        return false;
+    };
+    let challenge_parity = crate::curve::parity(&key_agg_ctx.pubkey) ^ key_agg_ctx.parity_acc;
+    let expected = (pubnonce.R1 + b * pubnonce.R2).negate_if(crate::curve::parity_maybe(adapted_nonce))
+        + (e * effective_pubkey).negate_if(challenge_parity);
+    partial_signature * G == expected
+}
+
 /// Verify a partial signature, usually from an untrusted co-signer.
 ///
 /// If `verify_partial` succeeds for every signature in
@@ -512,10 +534,41 @@ pub fn verify_partial(
 // vectors -- BIP-340 CSV rows, fixed 32- and 64-byte arrays -- and are
 // not meaningful for a wider curve. P-384 coverage lives in
 // tests/p384_e2e.rs and tests/p384_musig2.rs.
+#[cfg(test)]
+mod self_check_tests {
+    use super::*;
+
+    #[cfg(feature = "rand")]
+    #[test]
+    fn self_check_rejects_a_faulty_share() {
+        let mut rng = rand::thread_rng();
+        let keypairs: Vec<Keypair> = (0..3).map(|_| Keypair::new(Scalar::random(&mut rng))).collect();
+        let pubkeys: Vec<Point> = keypairs.iter().map(|kp| kp.pubkey()).collect();
+        let ctx = KeyAggContext::new(pubkeys.clone()).unwrap();
+        let message = b"self check";
+        let secnonces: Vec<SecNonce> =
+            keypairs.iter().map(|kp| SecNonce::build_with_seckey(&mut rng, *kp).build()).collect();
+        let pubnonces: Vec<PubNonce> = secnonces.iter().map(|n| n.public_nonce()).collect();
+        let aggnonce = AggNonce::sum(pubnonces.iter());
+
+        let b: MaybeScalar = aggnonce.nonce_coefficient(ctx.pubkey, message);
+        let adapted_nonce = MaybePoint::from(aggnonce.checked_final_nonce(b).unwrap());
+        let e: MaybeScalar = compute_challenge_hash_tweak(&crate::curve::encode(adapted_nonce), &ctx.pubkey, message);
+
+        let s: PartialSignature =
+            sign_partial(&ctx, keypairs[0], secnonces.into_iter().next().unwrap(), &aggnonce, message).unwrap();
+        assert!(self_check_ct(&ctx, s, pubkeys[0], &pubnonces[0], b, e, adapted_nonce));
+        assert!(!self_check_ct(&ctx, s + MaybeScalar::one(), pubkeys[0], &pubnonces[0], b, e, adapted_nonce));
+        assert!(!self_check_ct(&ctx, s, pubkeys[1], &pubnonces[0], b, e, adapted_nonce));
+        assert!(!self_check_ct(&ctx, s, pubkeys[0], &pubnonces[1], b, e, adapted_nonce));
+        let stranger = Scalar::random(&mut rng) * G;
+        assert!(!self_check_ct(&ctx, s, stranger, &pubnonces[0], b, e, adapted_nonce));
+    }
+}
+
 #[cfg(all(test, not(feature = "p384"), not(feature = "p521")))]
 mod tests {
     use super::*;
-    use secp::G;
     use crate::errors::DecodeError;
     use crate::testhex;
 
