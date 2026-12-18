@@ -35,21 +35,35 @@ BitVM2's MuSig2 off secp256k1 onto a wider curve costs.
 
 | Median time | secp256k1 (libsecp256k1) | secp256k1 (k256) | P-384 | P-521 |
 |---|---:|---:|---:|---:|
-| Sign, one signer | 37 µs | 76 µs | 847 µs | 829 µs |
-| Verify | 84 µs | 150 µs | 1.70 ms | 1.61 ms |
-| Key aggregation, 4 keys | 133 µs | 291 µs | 3.42 ms | 3.14 ms |
-| 2-of-2 session, end to end | 0.87 ms | 1.72 ms | 19.8 ms | 19.6 ms |
+| Sign, one signer | 45 µs | 57 µs | 322 µs | 311 µs |
+| Verify | 105 µs | 156 µs | 1.38 ms | 1.19 ms |
+| Key aggregation, 4 keys | 170 µs | 299 µs | 3.25 ms | 2.38 ms |
+| 2-of-2 session, end to end | 0.92 ms | 1.52 ms | 12.6 ms | 12.0 ms |
 
-P-384 and P-521 run about 11× slower than k256, the like-for-like baseline: all
-three are RustCrypto curves. Against libsecp256k1 they are 19–26× slower. The
+P-384 and P-521 run 5–11× slower than k256, the like-for-like baseline: all
+three are RustCrypto curves. Against libsecp256k1 they are 7–19× slower. The
 session row covers both signers' nonces and partial signatures, aggregation,
 and verifying the result (`aggregate_and_verify` in
 `musig2/benches/protocol.rs`). Signers hold a `Keypair`, so the public key is
-derived once, not per signature.
+derived once, not per signature. On the RustCrypto curves, `dG` reads a
+precomputed generator table, and verification uses variable-time arithmetic
+on its public inputs (`secp::vartime`).
+
+A 100-signer session, the committee size of a BitVM-style pre-signing
+workload (`musig2/benches/committee.rs`):
+
+| Median time, 100 signers | secp256k1 (libsecp256k1) | secp256k1 (k256) | P-384 | P-521 |
+|---|---:|---:|---:|---:|
+| Key aggregation | 5.0 ms | 8.8 ms | 110 ms | 82 ms |
+| Verify all 100 partial signatures | 19.2 ms | 30.3 ms | 283 ms | 214 ms |
+| Aggregate and verify the final signature | 0.27 ms | 0.44 ms | 4.1 ms | 3.6 ms |
+
+Before the generator tables and variable-time verification, the P-521
+column read 125 ms, 522 ms and 9.5 ms.
 
 Criterion, one pinned core of a shared Xeon Platinum 8375C, rustc 1.100,
-2026-12-18; RustCrypto curves on the 0.14 line. The libsecp256k1 column is from
-2026-12-09; that backend did not change.
+2026-12-18, RustCrypto curves on the 0.14 line. All columns are from one run;
+this machine was noisier than on 2026-12-09, when libsecp256k1 signed in 37 µs.
 
 ## Run
 
@@ -59,6 +73,7 @@ cargo test --features rand                                    # secp256k1
 for f in k256 p384 p521; do cargo test --no-default-features --features $f,rand --lib --tests; done
 python3 -I reference/suites.py --check                        # regenerate the suite vectors
 cargo bench --features rand                                   # secp256k1 (libsecp256k1)
+cargo bench --no-default-features --features p521,rand --bench committee   # 100 signers
 cargo bench --no-default-features --features p521,rand        # or k256, p384
 ```
 

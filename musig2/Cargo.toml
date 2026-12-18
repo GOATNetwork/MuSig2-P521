@@ -83,6 +83,12 @@ path = "benches/protocol.rs"
 harness = false
 
 [[bench]]
+name = "committee"
+path = "benches/committee.rs"
+harness = false
+required-features = ["rand"]
+
+[[bench]]
 name = "curves"
 path = "benches/curves.rs"
 harness = false

@@ -149,8 +149,8 @@ pub fn verify_single_adaptor(
     // when signing.
     let effective_nonce = if bool::from(crate::curve::parity_maybe(adapted_nonce)) { -R } else { R };
 
-    // sG = R + eD
-    if s * G != effective_nonce + e * pubkey {
+    // sG = R + eD, with public inputs only, so in variable time.
+    if s.base_point_mul_vartime() != effective_nonce + MaybePoint::lincomb_vartime([(pubkey.into(), e)]) {
         return Err(BadSignature);
     }
 
@@ -181,7 +181,13 @@ pub fn verify_single(
     //
     // sG = R + eD
     // R = sG - eD
-    let verification_point = (s * G - e * pubkey).not_inf().map_err(|_| BadSignature)?;
+    //
+    // Every input is public, so this uses variable-time arithmetic, negating
+    // the point rather than the challenge so that a short challenge stays short.
+    let verification_point = (s.base_point_mul_vartime()
+        + MaybePoint::lincomb_vartime([(-MaybePoint::from(pubkey), e)]))
+    .not_inf()
+    .map_err(|_| BadSignature)?;
     if bool::from(crate::curve::parity(&verification_point)) {
         return Err(BadSignature);
     }

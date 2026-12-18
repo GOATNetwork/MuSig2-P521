@@ -140,7 +140,8 @@ impl KeyAggContext {
                 .map(|&pubkey| {
                     let key_coeff =
                         compute_key_aggregation_coefficient(&pk_list_hash, &pubkey, pk2);
-                    (pubkey * key_coeff, key_coeff)
+                    // Keys and coefficients are public.
+                    (MaybePoint::lincomb_vartime([(pubkey.into(), key_coeff)]), key_coeff)
                 })
                 .unzip();
 

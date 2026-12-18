@@ -361,6 +361,32 @@ distribution, a few cycles out of 1.85 million. The same reproduction on
 above find nothing. The multiplication is RustCrypto's `primeorder` code, not
 this fork's; the fork now depends on 0.14.
 
+**With precomputed generator tables.** `secp` now enables the curves'
+`precomputed-tables` feature, so the constant-time `dG` used for keys,
+nonces and signing reads a fixed-window table of multiples of `G`. Same
+machine and setup, 2026-12-18:
+
+| Target | P-521 median (cycles) | P-521 max \|t\| | P-384 median (cycles) | P-384 max \|t\| |
+|---|---:|---:|---:|---:|
+| control: early-exit compare | 128 | **1264.2** | 104 | **600.9** |
+| hash to scalar (libp521 `reduce` / RFC 9380) | 3,502 | 1.91 | 8,704 | 1.34 |
+| `secp::Scalar::reduce_from` | 3,888 | 1.09 | 1,708 | 2.08 |
+| `secp::MaybeScalar::reduce_from` | 1,430 | 1.88 | 602 | 1.27 |
+| NonceGen (`SecNonce` build, incl. `dG`) | 1,039,350 | 1.95 | 972,162 | 1.50 |
+| `sign_solo` | 1,059,458 | 1.69 | 962,210 | 1.02 |
+| `dG`, key 1 vs random | 1,001,930 | 0.74 | 940,238 | 1.24 |
+| `dG`, dense fixed key vs random | 995,436 | 1.94 | 948,260 | 1.74 |
+
+The table cuts P-521 `dG` from about 3.36 to 1.00 million cycles with no
+timing difference found.
+
+**Verification is now variable-time.** Partial and final signature
+verification, the aggregated nonce and key aggregation use
+`secp::vartime` (wNAF `mul_vartime` and `lincomb_vartime`). Every input
+there is public: keys, nonces, coefficients, challenges and signatures. No
+secret key or secret nonce passes through it; signing still uses the
+constant-time operations measured above.
+
 **What this does and does not show.** No timing difference between the classes
 was found on this CPU, compiler and sample size. That is evidence, not proof:
 a smaller leak, another input class, another CPU or compiler, or a cache or
