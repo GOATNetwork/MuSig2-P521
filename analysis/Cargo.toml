@@ -4,6 +4,8 @@ version = "0.1.0"
 edition = "2021"
 description = "Width and hash analysis behind the XMuSig2 fork; the forked crates are musig2/ and secp/"
 license = "Unlicense"
+repository = "https://github.com/GOATNetwork/XMuSig2"
+publish = false
 
 # This crate is the original width analysis, kept for reference. The forked
 # crates it predicted the need for are musig2/ and secp/, and those are the
