@@ -24,7 +24,7 @@ nonce range is.
 | 4 | taproot tweak exposed on wide curves | API hazard | no | **fixed** |
 | 5 | hardcoded widths in wire serialization | correctness | no | **fixed** |
 | 6 | P-521 points serialized uncompressed | correctness | no | **fixed** |
-| 7 | P-521 reduction not constant-time-audited | assurance | none found by measurement | measured on P-521; P-384 open |
+| 7 | P-521 reduction not constant-time-audited | assurance | reductions: none found; P-384 `dG`: small leak with a sparse key | measured; P-384 `dG` open upstream |
 | 8 | No adversarial testing beyond happy path | assurance | unknown | open |
 | 9 | `Scalar::reduce_from` panics on wide curves | correctness | panic on a chosen input | **fixed** |
 | 10 | `sufficient_for` ignored a fixed hasher's width | API hazard | no | **fixed** |
@@ -328,14 +328,49 @@ Release build, pinned to one core of an Intel Xeon Platinum 8375C, rustc 1.100,
 
 The control is caught at once; no P-521 target comes near the threshold.
 
+P-384, same machine, setup and date. `--features p384,rand`; the P-384
+suite's hash to scalar is RFC 9380 `hash_to_field` over a 72-byte
+`expand_message_xmd(SHA-384)` output:
+
+| Target | Samples | Median (cycles) | max \|t\| |
+|---|---:|---:|---:|
+| control: early-exit compare | 200,000 | 100 | **691.0** |
+| P-384 `hash_to_scalar` | 200,000 | 4,896 | 1.52 |
+| `secp::Scalar::reduce_from` | 200,000 | 378 | 1.13 |
+| `secp::MaybeScalar::reduce_from` | 200,000 | 308 | 1.69 |
+| BIP-327 NonceGen (`SecNonce` build, incl. `dG`), key 1 vs random | 100,000 / 200,000 | 1,865,298 | **6.74 / 5.13** |
+| `Scalar::base_point_mul` (`dG`), key 1 vs random | 200,000 (twice) | 1,850,640 | **6.55 / 7.77** |
+| `Scalar::base_point_mul` (`dG`), dense fixed key vs random | 200,000 | 1,851,532 | 1.41 |
+| `sign_solo`, key 1 vs random | 20,000 | 2,160,284 | 1.23 |
+
+**A P-384 finding.** Base-point multiplication with the secret key 1 is
+slightly faster than with random keys. It crosses the threshold in every run,
+but only when the slowest 20% of samples are cropped (|t| at most 1.6 at every
+other crop), so the difference sits in the body of the distribution and is a
+few cycles out of 1.85 million. With a fixed dense key (`0xA5…` reduced) it is
+not seen. So the timing depends on the key's bit pattern, at least for
+very sparse keys. NonceGen shows it because building a `SecNonce` from a
+secret key derives the public key. `sign_solo` (20,000 samples, key pair built
+outside the timed region) does not.
+
+The multiplication is not this fork's code: on P-384, `Scalar::base_point_mul`
+is `p384::PublicKey::from_secret_scalar`, RustCrypto's `primeorder` scalar
+multiplication. The reductions themselves show nothing. Whether the
+difference is exploitable is not known; a key with this little weight is not
+one a key generator produces, but the result means `p384`'s scalar
+multiplication cannot be called constant-time on this evidence. It should be
+reported upstream with a reproduction.
+
 **What this does and does not show.** No timing difference between the classes
 was found on this CPU, compiler and sample size. That is evidence, not proof:
 a smaller leak, another input class, another CPU or compiler, or a cache or
 power side channel can escape a test like this. The machine code was not
-inspected. P-384 was not measured.
+inspected.
 
-**Status** measured on P-521 (no leak found on x86-64); P-384 open. Closing it
-fully needs an audit of the generated code.
+**Status** reductions measured on P-384 and P-521, no leak found on x86-64.
+P-384 base-point multiplication shows a small key-dependent timing difference
+in RustCrypto's `p384`; open, to report upstream. Closing the item fully needs
+an audit of the generated code.
 
 ---
 

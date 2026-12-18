@@ -1,4 +1,4 @@
-//! Statistical timing tests for P-521 (ADVERSARIAL.md, item 7).
+//! Statistical timing tests for P-384 and P-521 (ADVERSARIAL.md, item 7).
 //!
 //! The method is dudect's (Reparaz, Balasch and Verbauwhede, "Dude, is my
 //! code constant time?", DATE 2017). Each target runs on inputs from two
@@ -21,12 +21,17 @@
 //!     --lib ct_tests -- --ignored --nocapture --test-threads=1
 //! ```
 //!
+//! and the same with `--features p384,rand` for P-384.
+//!
 //! `PQMUSIG2_CT_SCALE` multiplies every sample count (default 1).
 
 use rand::{Rng as _, RngCore as _, SeedableRng as _};
 use std::hint::black_box;
 
 const THRESHOLD: f64 = 4.5;
+
+/// Width of a scalar, and of the inputs the reductions take.
+const W: usize = crate::widths::SCALAR;
 
 /// Upper percentiles the timings are cropped at; 100 keeps all of them.
 const CROPS: [f64; 6] = [100.0, 99.9, 99.0, 95.0, 90.0, 80.0];
@@ -126,8 +131,8 @@ fn max_t<I>(
     worst
 }
 
-fn random_bytes(rng: &mut rand::rngs::StdRng) -> [u8; 66] {
-    let mut b = [0u8; 66];
+fn random_bytes(rng: &mut rand::rngs::StdRng) -> [u8; W] {
+    let mut b = [0u8; W];
     rng.fill_bytes(&mut b);
     b
 }
@@ -142,19 +147,19 @@ fn random_scalar(rng: &mut rand::rngs::StdRng) -> secp::Scalar {
 #[test]
 #[ignore]
 fn control_early_exit_compare_leaks() {
-    fn naive_eq(a: &[u8; 66], b: &[u8; 66]) -> bool {
-        for i in 0..66 {
+    fn naive_eq(a: &[u8; W], b: &[u8; W]) -> bool {
+        for i in 0..W {
             if a[i] != b[i] {
                 return false;
             }
         }
         true
     }
-    let target = [0xFFu8; 66];
+    let target = [0xFFu8; W];
     let t = max_t(
         "control: early-exit compare",
         samples(200_000),
-        || [0xFFu8; 66],
+        || [0xFFu8; W],
         random_bytes,
         |x| {
             black_box(naive_eq(black_box(x), &target));
@@ -165,13 +170,14 @@ fn control_early_exit_compare_leaks() {
 
 /// libp521's `H`: 66 hash bytes reduced mod n over all 528 bits. It reduces
 /// every nonce hash, whose input holds the secret key.
+#[cfg(feature = "p521")]
 #[test]
 #[ignore]
 fn libp521_hash_reduction() {
     let t = max_t(
         "ciphersuite reduce (libp521 H)",
         samples(200_000),
-        || [0xFFu8; 66],
+        || [0xFFu8; W],
         random_bytes,
         |x| {
             black_box(super::suite::reduce(x));
@@ -187,7 +193,7 @@ fn secp_scalar_reduce_from() {
     let t = max_t(
         "secp Scalar::reduce_from",
         samples(200_000),
-        || [0xFFu8; 66],
+        || [0xFFu8; W],
         random_bytes,
         |x| {
             black_box(secp::Scalar::reduce_from(x));
@@ -203,7 +209,7 @@ fn secp_maybe_scalar_reduce_from() {
     let t = max_t(
         "secp MaybeScalar::reduce_from",
         samples(200_000),
-        || [0xFFu8; 66],
+        || [0xFFu8; W],
         random_bytes,
         |x| {
             black_box(secp::MaybeScalar::reduce_from(x));
@@ -212,15 +218,16 @@ fn secp_maybe_scalar_reduce_from() {
     assert!(t < THRESHOLD, "timing depends on the input (|t| = {t:.2})");
 }
 
-/// libp521 NonceGen: hashing the secret key and reducing twice. The secret
+/// NonceGen (libp521 on P-521, BIP-327 on P-384): hashing the secret key and
+/// reducing twice. The secret
 /// key is the class; the seed and message are fixed. `build_with_seckey`
 /// also derives the public key, so `dG` is in the timed region too.
 #[test]
 #[ignore]
-fn libp521_nonce_generation() {
+fn nonce_generation() {
     let seed = [0x5Au8; crate::widths::NONCE_SEED];
     let t = max_t(
-        "SecNonce build (libp521 NonceGen)",
+        "SecNonce build (NonceGen)",
         samples(100_000),
         secp::Scalar::one,
         random_scalar,
@@ -239,7 +246,7 @@ fn libp521_nonce_generation() {
 /// the timed region, so `dG` is not measured.
 #[test]
 #[ignore]
-fn libp521_sign_solo() {
+fn sign_solo() {
     let t = max_t(
         "sign_solo",
         samples(20_000),
@@ -249,6 +256,64 @@ fn libp521_sign_solo() {
             let sig: crate::LiftedSignature =
                 crate::sign_solo(keypair.clone(), b"timing", [0x5Au8; crate::widths::NONCE_SEED]);
             black_box(sig);
+        },
+    );
+    assert!(t < THRESHOLD, "timing depends on the secret key (|t| = {t:.2})");
+}
+
+/// P-384's hash to scalar: RFC 9380 `hash_to_field` with
+/// `expand_message_xmd(SHA-384)`, a 72-byte expansion reduced mod n. It
+/// reduces every protocol hash, the nonce hashes over the secret key among
+/// them. The hashed input is the class.
+#[cfg(feature = "p384")]
+#[test]
+#[ignore]
+fn p384_hash_to_scalar() {
+    let t = max_t(
+        "ciphersuite hash_to_scalar (RFC 9380)",
+        samples(200_000),
+        || vec![vec![0xFFu8; W]],
+        |rng| vec![random_bytes(rng).to_vec()],
+        |fields| {
+            black_box(super::suite::hash_to_scalar(b"timing", fields));
+        },
+    );
+    assert!(t < THRESHOLD, "timing depends on the input (|t| = {t:.2})");
+}
+
+/// Base-point multiplication `dG` alone, the public-key derivation that
+/// `SecNonce` building and `Keypair::new` run. The secret key is the class.
+///
+/// On P-384 this crosses the threshold with the key 1 (ADVERSARIAL.md item 7):
+/// RustCrypto's `p384` scalar multiplication, not this crate's code.
+#[test]
+#[ignore]
+fn base_point_mul() {
+    let t = max_t(
+        "Scalar::base_point_mul (dG)",
+        samples(100_000),
+        secp::Scalar::one,
+        random_scalar,
+        |sk| {
+            black_box(sk.base_point_mul());
+        },
+    );
+    assert!(t < THRESHOLD, "timing depends on the secret key (|t| = {t:.2})");
+}
+
+/// As `base_point_mul`, with a fixed dense key instead of one: a leak only
+/// with sparse keys points at the key's bit pattern, not at its value.
+#[test]
+#[ignore]
+fn base_point_mul_dense_fixed_key() {
+    let dense = secp::Scalar::reduce_from(&[0xA5u8; W]);
+    let t = max_t(
+        "Scalar::base_point_mul (dG), dense fixed key",
+        samples(100_000),
+        move || dense,
+        random_scalar,
+        |sk| {
+            black_box(sk.base_point_mul());
         },
     );
     assert!(t < THRESHOLD, "timing depends on the secret key (|t| = {t:.2})");
