@@ -56,10 +56,14 @@ workload (`musig2/benches/committee.rs`):
 |---|---:|---:|---:|---:|
 | Key aggregation | 5.0 ms | 8.8 ms | 110 ms | 82 ms |
 | Verify all 100 partial signatures | 19.2 ms | 30.3 ms | 283 ms | 214 ms |
+| Same, through one `SessionVerificationContext` | | | | 108 ms |
 | Aggregate and verify the final signature | 0.27 ms | 0.44 ms | 4.1 ms | 3.6 ms |
 
 Before the generator tables and variable-time verification, the P-521
-column read 125 ms, 522 ms and 9.5 ms.
+column read 125 ms, 522 ms and 9.5 ms. `SessionVerificationContext` computes
+the session's nonce coefficient, final nonce and challenge once instead of per
+signer; in a separate run on the same machine it took 108 ms where
+`verify_partial` for each signer took 202 ms.
 
 Criterion, one pinned core of a shared Xeon Platinum 8375C, rustc 1.100,
 2026-12-18, RustCrypto curves on the 0.14 line. All columns are from one run;
