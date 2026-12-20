@@ -14,7 +14,7 @@ def record (t : Tape) (st : DriverState) (i : Input u) (tag : Tag) (h : History)
   if tag = .hashW then {h with weights := i.arg.k :: h.weights}
   else if addsList tag = 1 ∧ eligible t ps ∧ (st.db.lists k).isNone then
     let d := t.digest k
-    {h with digests := d :: h.digests, checks := ((h.digests ++ h.weights).map fun v => ⟨d,v⟩) ++ h.checks}
+    {h with digests := d :: h.digests, checks := h.checks ++ ((h.digests ++ h.weights).map fun v => ⟨d,v⟩)}
   else h
 
 def ValidHistory (h : History) (st : DriverState) :=

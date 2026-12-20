@@ -111,6 +111,17 @@ The more specialized endpoint `Audit.Finite.Source.reduction` constructs
   external weight digest fields. The monitor ignores requests after
   output. Its length is bounded by the triangular term plus the
   cross term using actual counters, including hits in the upper bound.
+* BindingLog.lean replays the actual request tags. A live finish can
+  register its list before drawing a binding. A binding miss compares
+  against old residues, roster ratios and ratios from prior challenge
+  rows. The monitor uses the first matching roster in newest-first
+  order. A challenge cache hit retains its old row. A fresh nested
+  challenge enters the book only after freezing the targets.
+  Binding.snapshot proves the resulting log equation. Binding.detected
+  proves that each matching target at any fresh binding persists in the
+  final log. Source.bindingClean excludes all three target families on
+  clean catalogue paths. The length proof gives B(B + Ds + Cs) using
+  replay counters. Both digest and binding logs append chronologically.
 * Slots.lean maps replay counts to the four test capacities and proves
   their monotonicity up to the budget. TraceReduction.lean turns indexed
   comparisons into a catalogue and applies the finite reduction.
@@ -120,12 +131,12 @@ The more specialized endpoint `Audit.Finite.Source.reduction` constructs
 | Paper | Still required for an end-to-end theorem |
 | --- | --- |
 | Lemma 1 | Instantiate the source, product law, independent oracle tables and policy coins for all admissible adversaries. Justify the instrumented real game against the intended protocol. |
-| Lemmas 2–3 | Construct uniform partitions for the digest comparisons. Generate the roster and binding comparisons and prove their local counts and pre-draw targets. |
-| Lemma 4 | Derive the time and rejection premises from completed traces, including nested calls. |
+| Lemmas 2–3 | Construct uniform partitions for digest and binding comparisons. Generate the roster comparisons and prove their local counts and pre-draw targets. |
+| Lemma 4 | Connect book membership and first assignments to the ledger and prove the field identities that turn rejection guards into ratio matches. Derive the time premises for completed transactions. |
 | Lemma 5 | Generate the challenge comparisons, derive the frozen history and qualifying records, and establish the partitions without conditioning on future delivery. |
 | Lemma 6 | Prove that absence of all recorded failures on a winning path yields both scan heights and the correct solution vector over the field. |
 
-Source.Remaining still accepts three comparison logs with local bounds,
+Source.Remaining still accepts roster and challenge comparison logs with local bounds,
 the four sampling layouts, and a clean-win extraction implication.
 A layout witnesses a uniform block for each index and fixes the target
 within each block when the comparison is active. No claim is made here
