@@ -1,0 +1,61 @@
+import Static
+namespace Audit.Concrete
+set_option maxRecDepth 20000
+set_option maxHeartbeats 20000000
+@[simp] theorem paid1_3 : paid 1 3 = 34 := by decide +kernel
+@[simp] theorem paid4_4 : paid 4 4 = 5 := by decide +kernel
+@[simp] theorem paid5_5 : paid 5 5 = 15 := by decide +kernel
+@[simp] theorem paid6_8 : paid 6 8 = 13 := by decide +kernel
+@[simp] theorem paid8_36 : paid 8 36 = 411 := by decide +kernel
+@[simp] theorem paid37_37 : paid 37 37 = 5 := by decide +kernel
+@[simp] theorem paid38_38 : paid 38 38 = 18 := by decide +kernel
+@[simp] theorem paid39_39 : paid 39 39 = 23 := by decide +kernel
+@[simp] theorem paid40_40 : paid 40 40 = 4 := by decide +kernel
+@[simp] theorem paid41_41 : paid 41 41 = 5 := by decide +kernel
+@[simp] theorem paid42_42 : paid 42 42 = 7 := by decide +kernel
+@[simp] theorem paid43_43 : paid 43 43 = 2 := by decide +kernel
+@[simp] theorem paid44_47 : paid 44 47 = 31 := by decide +kernel
+@[simp] theorem paid48_50 : paid 48 50 = 22 := by decide +kernel
+@[simp] theorem paid51_51 : paid 51 51 = 5 := by decide +kernel
+@[simp] theorem paid52_52 : paid 52 52 = 15 := by decide +kernel
+@[simp] theorem paid53_53 : paid 53 53 = 8 := by decide +kernel
+@[simp] theorem paid54_54 : paid 54 54 = 5 := by decide +kernel
+@[simp] theorem paid55_58 : paid 55 58 = 57 := by decide +kernel
+@[simp] theorem paid59_59 : paid 59 59 = 5 := by decide +kernel
+@[simp] theorem paid60_60 : paid 60 60 = 17 := by decide +kernel
+@[simp] theorem paid61_61 : paid 61 61 = 2 := by decide +kernel
+@[simp] theorem paid62_65 : paid 62 65 = 37 := by decide +kernel
+@[simp] theorem paid66_70 : paid 66 70 = 54 := by decide +kernel
+@[simp] theorem paid71_71 : paid 71 71 = 5 := by decide +kernel
+@[simp] theorem paid72_72 : paid 72 72 = 17 := by decide +kernel
+@[simp] theorem paid73_73 : paid 73 73 = 20 := by decide +kernel
+@[simp] theorem paid74_74 : paid 74 74 = 9 := by decide +kernel
+@[simp] theorem paid75_75 : paid 75 75 = 5 := by decide +kernel
+@[simp] theorem paid76_76 : paid 76 76 = 5 := by decide +kernel
+@[simp] theorem paid77_79 : paid 77 79 = 31 := by decide +kernel
+@[simp] theorem paid80_80 : paid 80 80 = 2 := by decide +kernel
+@[simp] theorem paid81_81 : paid 81 81 = 5 := by decide +kernel
+@[simp] theorem paid82_82 : paid 82 82 = 5 := by decide +kernel
+@[simp] theorem paid83_83 : paid 83 83 = 5 := by decide +kernel
+@[simp] theorem paid84_84 : paid 84 84 = 9 := by decide +kernel
+@[simp] theorem paid85_85 : paid 85 85 = 3 := by decide +kernel
+@[simp] theorem paid86_86 : paid 86 86 = 5 := by decide +kernel
+@[simp] theorem paid87_87 : paid 87 87 = 5 := by decide +kernel
+@[simp] theorem paid88_88 : paid 88 88 = 19 := by decide +kernel
+@[simp] theorem paid89_90 : paid 89 90 = 17 := by decide +kernel
+@[simp] theorem paid91_91 : paid 91 91 = 5 := by decide +kernel
+@[simp] theorem paid92_92 : paid 92 92 = 21 := by decide +kernel
+@[simp] theorem paid93_93 : paid 93 93 = 7 := by decide +kernel
+@[simp] theorem paid94_94 : paid 94 94 = 5 := by decide +kernel
+@[simp] theorem paid95_95 : paid 95 95 = 11 := by decide +kernel
+@[simp] theorem paid96_96 : paid 96 96 = 5 := by decide +kernel
+@[simp] theorem paid97_98 : paid 97 98 = 13 := by decide +kernel
+@[simp] theorem paid99_99 : paid 99 99 = 5 := by decide +kernel
+@[simp] theorem paid100_100 : paid 100 100 = 16 := by decide +kernel
+@[simp] theorem paid101_102 : paid 101 102 = 13 := by decide +kernel
+@[simp] theorem paid103_103 : paid 103 103 = 5 := by decide +kernel
+@[simp] theorem paid104_105 : paid 104 105 = 30 := by decide +kernel
+@[simp] theorem paid106_106 : paid 106 106 = 5 := by decide +kernel
+@[simp] theorem paid107_107 : paid 107 107 = 5 := by decide +kernel
+@[simp] theorem paid108_108 : paid 108 108 = 1 := by decide +kernel
+end Audit.Concrete

@@ -1,7 +1,7 @@
 \documentclass[11pt,a4paper]{article}
 \usepackage[margin=30mm,top=27mm,bottom=29mm]{geometry}
 \usepackage{amsmath,amssymb,amsthm,booktabs,url}
-\usepackage[hidelinks,pdfauthor={Stephen Duan},pdftitle={MuSig2-P521 with a 256-Bit Challenge}]{hyperref}
+\usepackage[hidelinks,pdfauthor={Stephen Duan},pdftitle={A 256-Bit Challenge for Two-Round Schnorr Multisignatures on P-521}]{hyperref}
 \newtheorem{theorem}{Theorem}
 \newtheorem{lemma}{Lemma}
 \newtheorem{corollary}{Corollary}
@@ -26,9 +26,9 @@
 
 \begin{document}
 \begin{center}
-{\LARGE\bfseries MuSig2-P521 with a 256-Bit Challenge\par}
+{\LARGE\bfseries A 256-Bit Challenge for Two-Round Schnorr Multisignatures on P-521\par}
 \vspace{6pt}
-{\large An AOMDL Reduction for Dynamic Signer Sets\par}
+{\large An AOMDL Reduction for Adaptive Signer Sets\par}
 \vspace{8pt}
 {\large Stephen Duan\par}
 {\normalsize GOAT Network\par}
@@ -45,8 +45,7 @@ in the algebraic group and random oracle models with ideal nonces. Our proof tre
 the fixed coefficient directly and separates a binding query from
 its nested challenge read. For $s$ starts, $B$ binding records and
 $C$ challenge records, challenge sampling contributes at most
-$C(s+sB+1)2^{-256}$ to the additive loss. We give an explicit
-work bound in a specified register model. For fixed query and communication
+$C(s+sB+1)2^{-256}$ to the additive loss. We derive a local work bound in an explicit accounting model. For fixed query and communication
 budgets, if AOMDL success $1/2-\Delta$ requires local work at least
 $T_0$, then forgery with probability at least $1/2$ requires at
 least $T_0-R_{\rm sim}$ units in the same model. This guarantee
@@ -63,7 +62,7 @@ challenge has a substantially smaller range than the scalar field.
 Can we justify this choice in a multisignature when other signers
 choose their keys and schedule concurrent sessions?
 
-We study the ordinary untweaked equations of MuSig2-P521
+We study an untweaked variant of MuSig2 over P-521
 \cite{spec}. We retain the aggregate nonce in the signature.
 The compact signature occupies 132 bytes. The intended benefit
 is a shorter scalar in verification. We allow a different ordered
@@ -185,15 +184,18 @@ $r_{1k},r_{2k}\gets_{\$}\F^*$, mark $k$ live and return
 $(k,U_k,V_k)=(k,r_{1k}G,r_{2k}G)$.
 \item \emph{Finish}$(k,L,D'_1,D'_2,m)$. Return $\bot$ for a dead
 or unknown index. Otherwise consume $k$ immediately. Reject an
-ineligible list or identity $Q$. Compute $b,R$ as above, rejecting
-identity components or identity $R$. Compute $c$, return $s_k$ and
+ineligible list or identity $Q$. Reject either identity component
+before reading $H_B$. Otherwise compute $b,R$ as above. Reject
+identity $R$. Compute $c$, return $s_k$ and
 insert $(L,m)$ into $\mathcal D$. Every rejection returns $\bot$.
 The adversary supplies aggregate components directly.
 \item \emph{Hash.} Return the function value at any typed input.
 Group domains include the identity. Signing restrictions do not
 remove hash addresses.
-\item \emph{Output}$(L,m,R,\sigma)$. Win exactly if $L$ is eligible,
-$(L,m)\notin\mathcal D$, $Q,R\ne0$, $\sigma\in\F$ and
+\item \emph{Output}$(L,m,R,\sigma)$. The typed output carries
+$\sigma\in\F$. An invalid scalar outside this interface is an
+immediate loss. Win exactly if $L$ is eligible,
+$(L,m)\notin\mathcal D$, $Q,R\ne0$ and
 $\sigma G=R+H_C(R,Q,m)Q$. The experiment then terminates.
 \end{enumerate}
 Lists compare by ordered point values. Abandonment releases no
@@ -790,7 +792,7 @@ per request. Set
  d_0=2s+1,\quad p=d_0+1,\quad J=DN_{\max}+W+B+C,\quad
  K=L_0+J+d_0+1 .
 \]
-The listings write \texttt{d} for $d_0$. Fix a common word width
+Fix a common word width
 $w\ge 1056$ large enough to encode points canonically and to hold
 all public parameters, loop sentinels and addresses. For instance,
 require $2^w>100(wK+p^2+pK+N_{\max}+1)$ for the simulator's
@@ -803,37 +805,18 @@ There is no associative memory primitive. An unset scalar or point
 is zero, an unset pointer null. Array fields have implicit handles
 indexed by their owner. Only written entries occupy storage.
 
-\paragraph{Instruction semantics.}
-Use a typed register machine with structured control and immutable
-input buffers. The following are the unit instructions.
-\begin{enumerate}
-\item Load a literal or register, select a field, index an array
-by a fixed tuple, or assign a value to a register or addressed cell.
-Expressions use a stack. An instruction consumes its operands and
-pushes its result, when present. An indexed store uses address
-selection followed by assignment.
-\item Apply one arithmetic, Boolean, comparison or bit-selection
-operator. This includes field inversion, reduction, group addition
-and scalar multiplication as primitives. Draw one uniform string
-of at most 528 bits. Allocate a fresh index by increment-and-return.
-\item Branch on a Boolean, transfer control, call or return by
-value (buffers by handle), or issue one interface command. A call
-binds the evaluated arguments in order. A return restores the
-caller. Fall-through is free. Boolean guards short-circuit.
-\end{enumerate}
-All jumps, including loop back edges, are charged. A counted loop
-evaluates its endpoints once, sets a local counter, tests before
-each iteration and increments after each iteration. A continue
-transfers to the increment or next test. A break leaves the loop.
-The program starts with public parameters and zero workspace.
-There is no free advice or preprocessing. Charge program loading
-by the token count defined below. Each literal fits one word, names are opaque labels and each embedded data word costs at least one token.
-The solver loads the forger unchanged and links its interface
-to the simulator. The forger's own instructions and program load
-are included in $t$. Both games measure worst-case local work,
-including local randomness, with service time of game oracles
-excluded. These conventions specify an abstract cost model.
-They do not estimate processor cycles.
+\paragraph{Local work.}
+The reduction and the AOMDL premise use the same units.
+The accounting model charges one unit for a word access,
+assignment, comparison, Boolean operation, control transfer,
+arithmetic operation, group operation or oracle invocation.
+Field inversion and scalar multiplication are primitives.
+A random draw of at most 528 bits costs one unit.
+The forger's work $t$ includes its description and preprocessing.
+The simulator reserves 1462 units for its description, one per
+lexical token in the accompanying formal artifact. These constants specify a particular
+accounting convention. They do not estimate machine cycles.
+The service time of the game oracles is excluded.
 
 \paragraph{Transport.}
 Charge one extra unit per transferred word. Each typed request
@@ -849,164 +832,63 @@ its terminal trie node. Fixed-width edges make distinct sequences
 end at distinct nodes, even for a strict prefix. The two roots
 are disjoint. A hash address never includes vector coordinates.
 
-\subsection{Executable description of the reduction}
-The first character on each line is a counting label. Variables
-are local except for the roots, arrays, $X$, the unit vector and
-public parameters. The input tags determine \texttt{hasL} and
-\texttt{hasM}. Lowercase \texttt{u,v,w} in a request are vectors
-for the two components and the final nonce, respectively.
-A list point's vector is stored in \texttt{vec}. Coordinate zero
-is the generator coefficient. The ordered columns $1,\ldots,d_0$
-correspond to the challenge points. The last column of \texttt{F}
-is the right-hand side. The command \texttt{Log} sends a point,
-a zero generator coefficient and columns $1,\ldots,d_0$ by value.
-Failure halts unsuccessfully. An output request is the only case
-left after the hash and signing branches. The solve block follows
-the break. The start cap and the typed index domain are enforced
-by the experiment.
+\subsection{State correspondence}
+After each completed request, identify a typed address with its terminal
+node. This identification is injective within each table by the
+fixed arity and canonical encodings. It is independent of the
+representation supplied for a point. An allocated node with no
+set flag denotes an unanswered query. In particular, creating a
+delivered-pair node does not mark the pair delivered. The following
+invariants refine the coupling of Lemma~\ref{lem:views}.
 
-\paragraph{Driver.}
-{\small\begin{verbatim}
-A main: bad=0; r=0; a=0
-A Lroot=new(); Mroot=new(); Wroot=new(); unitX[1]=1
-A Broot=new(); Croot=new(); Delivered=new()
-A for i=1..d:
-A   Y[i]=Ch(); bad=bad or (Y[i]==0)
-A if bad: fail
-A X=Y[1]; send(X)
-A repeat:
-A   q=receive()
-A   if q.tag==start:
-A     a=a+1; live[a]=1; send(a,Y[2*a],Y[2*a+1]); continue
-A   if q.tag==finish:
-A     k=q.k; if k<1 or k>a or not live[k]: send(error); continue
-A     live[k]=0
-A   if q.hasM: m=intern(Mroot,q.msg)
-A   if q.hasL: l=intern(Lroot,q.points); L=list(l,q)
-A   if q.tag==hashL: send(L.word); continue
-A   if q.tag==hashW: send(weight(q.h,q.P)); continue
-A   if q.tag==hashB:
-A     z=bind(q.U,q.V,q.Q,m,q.u,q.v); send(z.word); continue
-A   if q.tag==hashC:
-A     z=chal(q.R,q.Q,m,q.w); send(z.word); continue
-A   g=path(Delivered,l,m); Q=L.Q
-A   if q.tag==finish:
-A     if not L.ok or Q==0 or q.U==0 or q.V==0:
-A       send(error); continue
-A     z=bind(q.U,q.V,Q,m,q.u,q.v)
-A     if z.R==0: send(error); continue
-A     r=r+1; e=L.alpha*z.c; b=z.b
-A     F[r,1]=e; F[r,2*k]=1; F[r,2*k+1]=b
-A     P=Y[2*k]+b*Y[2*k+1]+e*X
-A     F[r,p]=Log(P,F[r]); g.used=1; send(F[r,p]); continue
-A   if not L.ok or Q==0 or q.R==0 or g.used: fail
-A   z=chal(q.R,Q,m,q.w); c=z.word
-A   if q.sig*G!=q.R+c*Q: fail
-A   r=r+1
-V   for j=1..d:
-V     F[r,j]=z.w[j]+c*L.v[j]
-A   F[r,p]=q.sig-z.w[0]-c*L.v[0]; break
-\end{verbatim}}
+\paragraph{Records.}
+Each set flag denotes exactly one assigned word. With the random
+tapes coupled in order of first assignment, a miss makes the same
+draw as the unfiltered simulator. A list reads its nonfixed weights
+in increasing position order, using the same weight table as
+external calls. A binding miss finishes its nested challenge read
+before the driver resumes. If the induced challenge already exists,
+the first nonce vector remains unchanged. In particular, if the
+computed $R$ is the identity, the private challenge record persists
+even though the driver returns an error. None of these handlers
+can reenter its own table before returning. Thus intermediate
+partially written records are never observable. A hit changes
+neither word nor representation.
 
-\paragraph{Lazy tables and private reads.}
-The list node retains the aggregate obtained from the first
-request. Its immutable point vectors are fixed on receipt.
-The private challenge read uses the first binding vector, and a
-challenge hit preserves its own original vector. The fixed member
-does not call the weight function. Full words remain available
-for external replies, even after scalar reduction.
-{\small\begin{verbatim}
-A intern(t,S):
-A   for i=1..S.length:
-A     t=path(t,S[i])
-A   return t
-A weight(h,P):
-A   z=path(Wroot,h,P)
-A   if not z.set: z.word=random(528); z.set=1
-A   return z.word
-A list(l,q):
-A   if l.set: return l
-A   l.set=1; l.word=random(512)
-A   for i=1..q.size:
-A     if q.points[i]==X: l.ok=1
-A   if not l.ok: return l
-A   for i=1..q.size:
-A     P=q.points[i]; v=q.vec[i]; u=1
-A     if i!=2: u=weight(l.word,P) mod n
-A     if P==X: l.alpha=u; v=unitX
-A     l.Q=l.Q+u*P
-V     for j=0..d:
-V       l.v[j]=l.v[j]+u*v[j]
-A   return l
-A chal(R,Q,m,w):
-A   z=path(Croot,R,Q,m)
-A   if not z.set: z.set=1; z.word=random(256); z.w=w
-A   return z
-A bind(U,V,Q,m,u,v):
-A   z=path(Broot,U,V,Q,m)
-A   if z.set: return z
-A   z.set=1; z.word=random(528); z.b=z.word mod n
-A   z.R=U+z.b*V
-V   for j=0..d:
-V     z.w[j]=u[j]+z.b*v[j]
-A   y=chal(z.R,Q,m,z.w); z.c=y.word; return z
-\end{verbatim}}
+\paragraph{Sessions.}
+Initially the live set and the equation matrix are empty.
+A start exposes the next pair. A dead finish returns before any
+table call. A live finish clears its flag before list processing.
+Rejection before binding makes no binding read. Rejection after
+binding preserves the completed binding transaction. Neither case
+adds a row or marks a delivery. Each successful finish appends
+one fresh row, with entries $e,1,b$ in the distinct columns
+$1,2k,2k+1$ and zeros elsewhere. Its represented point is exactly
+the argument of the logarithm call. The response is written in
+column $p$ before it is sent. Consequently $r$ counts successful
+finishes, including repeated deliveries of the same pair, whereas
+the used flags encode a set. A fresh output checks the flag for
+the ordered list and message, independently of digest collisions.
 
-\paragraph{Trie traversal.}
-The argument list is a view of $b\le4$ evaluated words.
-The node returned is the record handle. Child links and record
-fields are disjoint. Each root has one key arity.
-{\small\begin{verbatim}
-T path(t,x[1..b]):
-T   for i=1..b:
-T     for j=1..w:
-T       e=bit(x[i],j)
-T       if t.child[e]==0: t.child[e]=new()
-T       t=t.child[e]
-T   return t
-\end{verbatim}}
-
-\paragraph{Completion and solution.}
-A fresh row has implicit zeros. The first pass preserves the
-original system in \texttt{F}. On full row rank the nonpivot
-unit rows complete a basis. The second pass has a pivot in
-every column, so the last column is in challenge order.
-{\small\begin{verbatim}
-S for pass=1..2:
-S   for i=1..r:
-S     for j=1..p:
-S       A[i,j]=F[i,j]
-S   h=0
-S   for j=1..d:
-S     i=h+1
-S     while i<=r and A[i,j]==0: i=i+1
-S     if i>r: continue
-S     h=h+1; pivot[pass,j]=1
-S     for k=1..p:
-S       t=A[h,k]; A[h,k]=A[i,k]; A[i,k]=t
-S     t=inverse(A[h,j])
-S     for k=1..p:
-S       A[h,k]=t*A[h,k]
-S     for i=1..r:
-S       if i==h: continue
-S       t=A[i,j]
-S       for k=1..p:
-S         A[i,k]=A[i,k]-t*A[h,k]
-S   if h!=r: fail
-S   if pass==1:
-S     for j=1..d:
-S       if not pivot[1,j]:
-S         r=r+1; F[r,j]=1; F[r,p]=Log(Y[j],F[r])
-S for j=1..d:
-S   emit(A[j,p])
-S halt
-\end{verbatim}}
-
+\paragraph{Termination.}
+The solver attempts extraction precisely on a winning typed output. The public win bit is fixed at this transition, before
+the rank check. At entry $r=|I|+1\le d_0$, and the final row
+uses the stored challenge and aggregate vectors even when the
+last request supplied different valid vectors. In the first pass,
+row operations preserve row space. Restricting the transformed
+rows to pivot columns gives the identity on full row rank.
+Any linear combination of the original rows supported only on
+nonpivot columns must therefore be zero. The appended coordinate
+rows are independent modulo the original row space. The second
+pass copies the completed system afresh and returns the unique
+ordered solution. On a deficient first pass the solver fails
+without altering the public transcript. This establishes the
+correspondence on all paths conditional on $\mathcal N$, without
+assuming a clean analytical history.
 
 \subsection{Worst-case count}
 \begin{lemma}[Simulator resource accounting]\label{lem:work}
-Let $t$ bound the forger's worst-case local work, including its program load. For the solver in Theorem~\ref{thm:main}, the preceding implementation
-uses at most $t+R_{\rm sim}$ local units, where
+Let $t$ bound the forger's worst-case local work, including its program load. Under the accounting convention below, the solver in Theorem~\ref{thm:main} uses at most $t+R_{\rm sim}$ local units, where
 \begin{equation}\label{eq:work}
 \begin{split}
 R_{\rm sim}={}&1462+6018K+344pK+2272wK+2416p^3\\
@@ -1016,106 +898,84 @@ R_{\rm sim}={}&1462+6018K+344pK+2272wK+2416p^3\\
 This includes unsuccessful executions.
 \end{lemma}
 \begin{proof}
-We give a syntactic upper bound so the constants can be recomputed
-without choosing costs for entire handlers. Strip the label and
-space. Count each maximal alphanumeric or underscore string as
-one token and each other non-space character separately. The
-following rule charges every elementary operation to a distinct
-token within a line visit.
-\begin{center}\small
-\begin{tabular}{ll}
+Separate the cost of the public interaction from the cost of solving
+the resulting system. Let $q$ count requests, $v$ count words in
+lists and messages, $\ell$ count list reads, and $m$ count member
+positions traversed on new list reads. Let $b,c$ count binding and
+challenge reads, including cache hits. Set $a$ equal to the number of
+external weight reads plus $m$, and let $z=v+q+a+b+c$. Here $b$ and $c$ denote counts.
+A consumed slot causes at most one list read and one binding read.
+Only the first binding assignment can induce a new private
+challenge read. The terminal verification adds at most one list
+and one challenge read. Hence
+\[
+\begin{gathered}
+ q,v\le L_0,\qquad \ell\le D,\qquad m\le DN_{\max},\\
+ a\le W+DN_{\max},\qquad b\le B,\qquad c\le C,\qquad
+ z\le2L_0+J\le2K .
+\end{gathered}
+\]
+These inequalities hold for every prefix, even if the forger
+abandons live slots or submits repeated invalid requests.
+
+\begin{table}[ht]\centering\small
+\caption{Local accounting schedule for the interactive phase.
+The reservations cover early exits and cache hits.}
+\begin{tabular}{lrr}
 \toprule
-Operation & Paying token\\\midrule
-Literal, register or handle load & operand name or numeral\\
-Field or indexed address/value & dot or opening bracket\\
-Store, binary or unary operation & assignment or operator\\
-Primitive, call, explicit return & command or function name\\
-Conditional branch, transfer & control keyword\\
-Implicit return from main & explicit halt or failure\\
-\bottomrule
+Activity & Multiplicity bound & Units per occurrence\\\midrule
+Initialization & $1$ & $57+25d_0$\\
+Request handling and final row & $q$ & $444+28d_0$\\
+Sequence setup & $2q$ & $16$\\
+Sequence traversal & $v$ & $17$\\
+Roster setup & $\ell$ & $52$\\
+Member aggregation & $m$ & $102+27p$\\
+Weight and challenge reads & $a,\ c$ & $31,\ 37$\\
+Binding reads & $b$ & $84+27p$\\
+Dictionary paths & $z$ & $101+164w$\\\bottomrule
 \end{tabular}
-\end{center}
-For a field the field name is a literal selector encoded in the
-instruction. A two-character comparison has spare tokens.
-Function headers bind no extra arguments. Punctuation, untaken
-suffixes and unneeded loads can only increase the bound.
-For example, the row update in the second elimination loop uses
-three indexed selections, operand loads, two field operations
-and one assignment, all covered by the displayed syntax.
-A conditional with an inline body pays for both on one visit.
-Loops require the following separate accounting.
+\end{table}
 
-Count a head visit for each initialization, each test (including
-the last), and each increment together with its back edge.
-The shortest counted header has at least eight tokens. Initialization
-uses two endpoint loads or expressions and a store, a test uses
-two loads, comparison and branch, and an increment uses two loads,
-addition, store and jump. Endpoint field selections have their own
-tokens. A while head includes its inline body on a successful test
-and pays for the back edge from its colon. Calls with no explicit return at the end of a block are absent. The repeat head pays
-for entry, with explicit continues or break in its body.
-Thus $E$ loop entries and $I$ iterations cost at most $2E+2I$
-head visits. Early exits only decrease this bound.
+For the last row, a path of $j$ words is charged $21+j(20+41w)$.
+Each address contains at most four words after interning. A
+sequence contributes one path per word, and each request needs
+at most one path for the delivered-pair test. All other paths are
+accounted for by $a+b+c$. The table allows a complete vector
+operation for each member visited on a fresh list read and each
+binding read, including binding cache hits. Such reservations concern
+the bound only. They introduce no additional oracle calls.
 
-\begin{center}\small
-\begin{tabular}{lrrrr}
-\toprule
-Listing & A & V & T & S\\\midrule
-Driver &644&30&0&0\\
-Lazy tables &359&56&0&0\\
-Trie &0&0&71&0\\
-Completion &0&0&0&302\\\midrule
-Tokens &1003&86&71&302\\
-Visits per line at most &$6K$&$4pK$&$32wK$&$8p^3$\\
-\bottomrule
-\end{tabular}
-\end{center}
-The token totals include declarations and all control syntax.
-For reproducibility the following Python fragment counts one
-listing supplied as a string \texttt{src}.
-\begin{verbatim}
-import re, collections
-count = collections.Counter()
-for line in src.strip().splitlines():
-    count[line[0]] += len(re.findall(r'[A-Za-z0-9_]+|[^\s]',line[2:]))
-\end{verbatim}
-
-\emph{A.} At most $L_0$ driver requests are received, including
-dead finishes. Intern is entered at most $2L_0$ times and consumes
-at most $L_0$ sequence words in total. Each list loop traverses
-at most $DN_{\max}$ positions across fresh lists. Weight calls
-including hits number at most $W+DN_{\max}$. Binding and challenge
-calls including hits number at most $B,C$ respectively, because
-only a fresh binding triggers a private read. List calls number
-at most $D$. Challenge draws number $d_0$. Thus for each A loop
-$E\le2K$, $I\le K$, proving the first visit bound.
-
-\emph{V.} For each vector loop $E\le K$ and $I\le pK$,
-including the generator coordinate when present. This gives
-$2K+2pK\le4pK$.
-
-\emph{T.} Interning and delivered-pair tests each use at most
-$L_0$ paths. All remaining paths together use at most $J$.
-Across $2K$ paths the inner bit loop has at most $8K$ entries
-and $8wK$ iterations. Its head thus uses at most $32wK$ visits.
-The outer loop and body fit the same bound. Each new node is
-charged on its creation line. At most $8wK+6$ nodes are needed.
-
-\emph{S.} The rank pass and solution pass each process at most
-$d_0$ columns, $d_0$ rows and $p$ entries per row. The deepest
-loop has at most $2p^2$ entries and $2p^3$ iterations. Every
-other loop, including the pivot search, meets these same bounds.
-The head rule yields $8p^3$. This also covers the case $s=0$.
-
-\emph{Load and transport.} The four token totals sum to 1462.
-The simulator receives and sends at most $L_0$ forger words.
-Challenge replies and the final solution take at most $2d_0$
-words together. Each of at most $2s$ logarithm calls transfers
-one point, $p$ coefficients and one answer. The interface
-instruction covers the command itself. Multiplying each token
-column by its visit bound and adding load and transport proves
-\eqref{eq:work}. No analytical scan is executed.
+Each multiplicity except $z$ and $2q$ is at most $K$.
+Since $d_0<p$, adding the rows gives at most
+$1083K+82pK+328wK$ units. For elimination, reserve at most $p$
+rows, columns and entries per row in each pass. Copying the system
+costs $10+p(20+19p)$ units. Pivot search, exchange, normalization
+and elimination together cost at most $69+104p+26p^2$ per column,
+including loop control. Allowing for pivot bookkeeping, completion
+and output yields the two-pass charge
+\[
+ 52p^3+246p^2+273p+133\le704p^3 .
+\]
+In particular both phase bounds fit the more conservative
+coefficients in \eqref{eq:work}. The forger interface contributes
+at most $L_0$ words. The challenge replies and the ordered solution
+together use at most $2d_0$ words. Each logarithm call transfers
+one point, $p$ coefficients and one answer. There are at most
+$2s$ such calls. Adding the fixed description charge proves the
+claim. The first-failure tests play no role in the solver's work.
 \end{proof}
+
+\paragraph{Scope of formal verification.}
+The accompanying Lean development treats the oracle functions as
+fixed tapes and considers arbitrary finite sequences of typed
+requests. It compares the simulator with a machine whose registers
+and tables store encoded values. The comparison includes the
+control state after each request, first assignments, the equation
+matrix, the replies and the ordered output of elimination. Its
+cost conclusion uses the stipulated local charges. The proof
+does not establish a compiler cost theorem or a distributional
+equivalence for raw byte queries. The probability reduction in
+Theorem~\ref{thm:main} is a separate mathematical argument.
 
 \subsection{Conditional work at one-half success}
 Fix $\mathcal R$ and $w$ as above, with $\Delta<1/2$.
@@ -1145,7 +1005,12 @@ Theorem~\ref{thm:main} supplies a solver with success at least
 $1/2-\Delta$. The premise forces its worst-case work to be at
 least $T_0$. Lemma~\ref{lem:work} bounds the very same solver's
 work above by $t+R_{\rm sim}$. Thus $t\ge T_0-R_{\rm sim}$.
-Take the infimum, apply the output convention and use monotonicity.
+Every finite qualifying work value is thus at least $U$. Since
+$U$ is a lower bound, the greatest lower bound is at least $U$.
+For any integer $k\ge0$, $2^k\le U$ implies
+$2^k\le T_{1/2}(\mathcal R,w)$. Choosing
+$k=\lfloor\log_2 U\rfloor$ proves the bit claim without
+assuming that the infimum is attained.
 The empty class and infinite-work cases are immediate.
 \end{proof}
 For $T_0=2^\kappa>R_{\rm sim}$ the unrounded logarithm of the
@@ -1162,7 +1027,7 @@ budget in that family.
 Theorem~\ref{thm:main} gives the advantage reduction for adaptive
 lists in the classical AGM and ROM with independent ideal nonces.
 Lemma~\ref{lem:work} bounds local work for a particular simulator
-using binary tries. Corollary~\ref{cor:bits} transfers a work
+under the stated accounting convention. Corollary~\ref{cor:bits} transfers a work
 lower bound at AOMDL success $1/2-\Delta$ to one at forgery
 success $1/2$. It concerns fixed resource budgets and worst-case
 work in the specified machine. Neither a numerical AOMDL premise
@@ -1178,14 +1043,14 @@ MuSig2: Simple two-round Schnorr multi-signatures.
 In \emph{CRYPTO 2021}. Cryptology ePrint Archive, Report 2020/1261,
 revision of 20 October 2023. \url{https://eprint.iacr.org/2020/1261}.
 \bibitem{spec} GOAT Network. \emph{MuSig2-P521: libp521 specification}.
-Specification commit \texttt{7e50470}.
+
 \url{https://github.com/GOATNetwork/MuSig2-P521/blob/476b20d/docs/LIBP521.md}.
 \bibitem{nist} National Institute of Standards and Technology.
 \emph{Recommendations for Discrete Logarithm-Based Cryptography:
 Elliptic Curve Domain Parameters}. NIST SP 800-186, 2023.
 \url{https://doi.org/10.6028/NIST.SP.800-186}.
 \bibitem{bench} GOAT Network. \emph{MuSig2-P521 benchmark matrix}.
-Repository commit \texttt{476b20d}.
+
 \url{https://github.com/GOATNetwork/MuSig2-P521/blob/476b20d/docs/BENCHMARK-MATRIX.md}.
 
 \bibitem{schnorr} C.-P. Schnorr. Efficient signature generation by smart cards.
@@ -1216,25 +1081,27 @@ EUROCRYPT 1998. \url{https://eprint.iacr.org/1998/007}.
 \end{thebibliography}
 \appendix
 \section{Byte encoding outside the theorem}\label{sec:D}
-MuSig2-P521 encodes a nonidentity point by
+The compact representation encodes a nonidentity point by
 $\mathrm{enc}(P)=\mathrm{BE}_{66}(x(P)+2^{527}(y(P)\bmod 2))$.
 The compact signature consists of a 66-byte nonce encoding and
 a 66-byte scalar. The verifier derives the 32-byte challenge.
 
 \textbf{Interface.} Let $F(v)=\mathrm{BE64}(|v|)\parallel v$. The input
-to the ideal XOF is the concatenation of $F(\texttt{libp521/v5})$,
-$F(\texttt{SHAKE256})$, $F(t)$, $\mathrm{BE64}(j)$ and the framed
-fields below. Lengths are in bytes and must fit their encodings.
+to the ideal XOF is the concatenation of $F(\tau)$,
+$F(\tau_{\rm XOF})$, $F(t)$, $\mathrm{BE64}(j)$ and the framed
+fields below. The domain identifier $\tau$, the SHAKE256 identifier
+$\tau_{\rm XOF}$ and the four domain tags are fixed by the
+specification~\cite{spec}. Lengths are in bytes and must fit their encodings.
 The table describes the intended encoding of valid protocol
 arguments. The proof uses no parsing assumption.
 \begin{table}[!htb]\centering\small\caption{Hash inputs in wire order.}\medskip
 \begin{tabular}{lll}
 \toprule
 Tag $t$ & $j$ & Fields in wire order\\\midrule
-\texttt{musig/list} &64& $\mathrm{enc}(P_1)\parallel\cdots\parallel\mathrm{enc}(P_u)$ (one field)\\
-\texttt{musig/weight}&66& $d,\mathrm{enc}(P)$\\
-\texttt{musig/binding}&66& $\mathrm{enc}(D'_1),\mathrm{enc}(D'_2),\mathrm{enc}(Q),m$\\
-\texttt{schnorr/challenge}&32& $\mathrm{enc}(R),\mathrm{enc}(Q),m$
+List &64& $\mathrm{enc}(P_1)\parallel\cdots\parallel\mathrm{enc}(P_u)$ (one field)\\
+Weight&66& $d,\mathrm{enc}(P)$\\
+Binding&66& $\mathrm{enc}(D'_1),\mathrm{enc}(D'_2),\mathrm{enc}(Q),m$\\
+Challenge&32& $\mathrm{enc}(R),\mathrm{enc}(Q),m$
 \\\bottomrule\end{tabular}\end{table}
 
 The logical index $(Q,R,m)$ in Section~\ref{sec:5} names the last row in this
@@ -1266,52 +1133,28 @@ There is no annotation rule for arbitrary strings, partial XOF
 reads or failed decoding. We claim no transformation of an arbitrary
 byte-level algorithm into a typed algebraic one.
 
-\section{Correspondence with the Rust profile}\label{sec:E}
-We examine MuSig2-P521 \cite{bench} at
-\texttt{476b20d} with
-\texttt{p521-short-challenge}. Paths below start in \texttt{musig2/src/}
-unless indicated. The scope is ordinary signing with an untweaked
-context and the identity adaptor.
+\section{Relation to the implementation}\label{sec:E}
+The implementation studied in the measurements~\cite{bench}
+uses ordinary untweaked signing and a 32-byte challenge. The
+challenge maps injectively into the scalar field. The other scalar
+hashes use 66 bytes followed by reduction. Key aggregation hashes
+the ordered list as one field and assigns unit weight to its
+second member. Signing computes the binding coefficient, validates
+the resulting nonce, and derives the challenge. Verification
+reconstructs the nonce point and checks its encoding.
 
-\textbf{Encoding and framing.} In \texttt{ciphersuite/p521.rs}
-(lines 15--119), the profile selects the 32-byte challenge, puts
-the requested width inside the framed input and converts the short
-word exactly. The other scalar reads reduce 66 bytes. The parity
-function returns zero and the signing key is unchanged.
-The repository file \texttt{secp/src/backend/p521.rs} (187--192,
-254--258) packs the parity bit and separately serializes an identity
-component as 66 zero bytes. See Appendix~\ref{sec:D} for the scope of this convention.
+The signing context precedes publication of the nonce pair. The
+game permits that choice of timing and requires that a slot be
+consumed at most once. The implementation derives nonce scalars
+from secrets and context, whereas the experiment samples independent
+nonzero scalars. The reduction makes no claim about that derivation,
+state rollback, or the treatment of malformed byte strings.
 
-\textbf{Roster.} In \texttt{key\_agg.rs} (111--164, 579--606)
-the list is a single concatenated field, the digest is 64 bytes,
-and index one in zero-based notation has weight one. A context
-may cache the resulting key. Recomputing the same deterministic
-value from the same oracle streams changes no public result.
-
-\textbf{Signing and verification.} In \texttt{signing.rs} (21--32,
-67--107), \texttt{nonces.rs} (874--915) and\newline
-\texttt{verification/context.rs} (24--47), the order is binding,
-nonce validation, then challenge. The simulator may already have
-initialized the challenge privately. In \texttt{bip340.rs} (168--198),
-the supplied nonce bytes enter the hash and the recomputed point
-must encode to those bytes. Appendix~\ref{sec:D} explains the accepted equation.
-
-\textbf{Limits of the comparison.} In \texttt{rounds.rs} (156--169,
-265--290) the context precedes nonce publication and finalization
-consumes the round. An adversary in our game may select the roster
-early. The game still requires one use per slot, including across
-restores of serialized state. The default builder in
-\texttt{nonces.rs} (459--519) derives two scalars using secret and
-context fields and maps zero to one. Theorem~\ref{thm:main} assumes ideal
-nonces throughout. It gives no equivalence for that derivation,
-concrete SHAKE256, arbitrary byte-level adversaries, storage
-rollback or randomized batch acceptance. These are separate claims.
-
-\section{Measurements in MuSig2-P521}\label{sec:F}
-The project reports the following measurements \cite{bench}
+\clearpage\section{Verification measurements}\label{sec:F}
+We report published measurements \cite{bench}
 using one thread of an Intel Xeon Platinum
 8375C at 2.90 GHz on AWS. The harness used rustc 1.100.0,
-RustCrypto \texttt{p521} 0.14.1, \texttt{primeorder} 0.14.0 and
+RustCrypto P-521 0.14.1, primeorder 0.14.0 and
 optimization level 2. Each cell is a median over 3--200 runs.
 Session-context construction is timed. These are verification
 measurements, excluding signing and network latency.
@@ -1335,11 +1178,4 @@ algorithms using the same challenge width. It cannot isolate the
 effect of that width. We quote the published medians without a new
 benchmark run or confidence intervals.
 
-\paragraph{Reproducibility.} The reported harness uses commit
-\texttt{d86c258} with \path{musig2/benches/matrix.rs} from
-\cite{bench}. From the \texttt{musig2} directory run
-\begin{verbatim}
-cargo bench --no-default-features \
-  --features p521-short-challenge,rand --bench matrix
-\end{verbatim}
 \end{document}

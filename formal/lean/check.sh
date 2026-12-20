@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -eu
+cd "$(dirname "$0")"
+export LEAN_PATH="$PWD"
+lean --version
+
+for f in Machine Driver Cost Bound Operational Corollary EndToEnd Static Prices Protocol Bridge Billing Chronology Completion Simulation Transfer Instantiation WordStore Tables Handlers Control Eliminate Output Main Trace Regression; do
+  echo "Checking $f"
+  lean -DwarningAsError=true -o "$f.olean" "$PWD/$f.lean"
+done
