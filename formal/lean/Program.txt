@@ -1,0 +1,108 @@
+A main: bad=0; r=0; a=0
+A Lroot=new(); Mroot=new(); Wroot=new(); unitX[1]=1
+A Broot=new(); Croot=new(); Delivered=new()
+A for i=1..d:
+A   Y[i]=Ch(); bad=bad or (Y[i]==0)
+A if bad: fail
+A X=Y[1]; send(X)
+A repeat:
+A   q=receive()
+A   if q.tag==start:
+A     a=a+1; live[a]=1; send(a,Y[2*a],Y[2*a+1]); continue
+A   if q.tag==finish:
+A     k=q.k; if k<1 or k>a or not live[k]: send(error); continue
+A     live[k]=0
+A   if q.hasM: m=intern(Mroot,q.msg)
+A   if q.hasL: l=intern(Lroot,q.points); L=list(l,q)
+A   if q.tag==hashL: send(L.word); continue
+A   if q.tag==hashW: send(weight(q.h,q.P)); continue
+A   if q.tag==hashB:
+A     z=bind(q.U,q.V,q.Q,m,q.u,q.v); send(z.word); continue
+A   if q.tag==hashC:
+A     z=chal(q.R,q.Q,m,q.w); send(z.word); continue
+A   g=path(Delivered,l,m); Q=L.Q
+A   if q.tag==finish:
+A     if not L.ok or Q==0 or q.U==0 or q.V==0:
+A       send(error); continue
+A     z=bind(q.U,q.V,Q,m,q.u,q.v)
+A     if z.R==0: send(error); continue
+A     r=r+1; e=L.alpha*z.c; b=z.b
+A     F[r,1]=e; F[r,2*k]=1; F[r,2*k+1]=b
+A     P=Y[2*k]+b*Y[2*k+1]+e*X
+A     F[r,p]=Log(P,F[r]); g.used=1; send(F[r,p]); continue
+A   if not L.ok or Q==0 or q.R==0 or g.used: fail
+A   z=chal(q.R,Q,m,q.w); c=z.word
+A   if q.sig*G!=q.R+c*Q: fail
+A   r=r+1
+V   for j=1..d:
+V     F[r,j]=z.w[j]+c*L.v[j]
+A   F[r,p]=q.sig-z.w[0]-c*L.v[0]; break
+A intern(t,S):
+A   for i=1..S.length:
+A     t=path(t,S[i])
+A   return t
+A weight(h,P):
+A   z=path(Wroot,h,P)
+A   if not z.set: z.word=random(528); z.set=1
+A   return z.word
+A list(l,q):
+A   if l.set: return l
+A   l.set=1; l.word=random(512)
+A   for i=1..q.size:
+A     if q.points[i]==X: l.ok=1
+A   if not l.ok: return l
+A   for i=1..q.size:
+A     P=q.points[i]; v=q.vec[i]; u=1
+A     if i!=2: u=weight(l.word,P) mod n
+A     if P==X: l.alpha=u; v=unitX
+A     l.Q=l.Q+u*P
+V     for j=0..d:
+V       l.v[j]=l.v[j]+u*v[j]
+A   return l
+A chal(R,Q,m,w):
+A   z=path(Croot,R,Q,m)
+A   if not z.set: z.set=1; z.word=random(256); z.w=w
+A   return z
+A bind(U,V,Q,m,u,v):
+A   z=path(Broot,U,V,Q,m)
+A   if z.set: return z
+A   z.set=1; z.word=random(528); z.b=z.word mod n
+A   z.R=U+z.b*V
+V   for j=0..d:
+V     z.w[j]=u[j]+z.b*v[j]
+A   y=chal(z.R,Q,m,z.w); z.c=y.word; return z
+T path(t,x[1..b]):
+T   for i=1..b:
+T     for j=1..w:
+T       e=bit(x[i],j)
+T       if t.child[e]==0: t.child[e]=new()
+T       t=t.child[e]
+T   return t
+S for pass=1..2:
+S   for i=1..r:
+S     for j=1..p:
+S       A[i,j]=F[i,j]
+S   h=0
+S   for j=1..d:
+S     i=h+1
+S     while i<=r and A[i,j]==0: i=i+1
+S     if i>r: continue
+S     h=h+1; pivot[pass,j]=1
+S     for k=1..p:
+S       t=A[h,k]; A[h,k]=A[i,k]; A[i,k]=t
+S     t=inverse(A[h,j])
+S     for k=1..p:
+S       A[h,k]=t*A[h,k]
+S     for i=1..r:
+S       if i==h: continue
+S       t=A[i,j]
+S       for k=1..p:
+S         A[i,k]=A[i,k]-t*A[h,k]
+S   if h!=r: fail
+S   if pass==1:
+S     for j=1..d:
+S       if not pivot[1,j]:
+S         r=r+1; F[r,j]=1; F[r,p]=Log(Y[j],F[r])
+S for j=1..d:
+S   emit(A[j,p])
+S halt
