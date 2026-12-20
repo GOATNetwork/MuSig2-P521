@@ -1,5 +1,5 @@
 [workspace]
-members = ["musig2", "secp", "analysis"]
+members = ["musig2", "secp"]
 resolver = "2"
 
 [profile.release]

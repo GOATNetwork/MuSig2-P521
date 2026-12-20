@@ -1,5 +1,4 @@
 #![cfg(feature = "serde")]
-
 use super::{
     MaybePoint, MaybeScalar, Point, Scalar, COMPRESSED_POINT_BYTES, SCALAR_BYTES,
     UNCOMPRESSED_POINT_BYTES,
@@ -66,7 +65,7 @@ impl Serialize for MaybePoint {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         // On P-521, 66 zero bytes are the packed point with x = 0, so infinity
         // uses the uncompressed zeros, the only encoding that decodes to it.
-        #[cfg(feature = "p521")]
+
         if *self == MaybePoint::Infinity {
             return serdect::array::serialize_hex_lower_or_bin(
                 &[0u8; UNCOMPRESSED_POINT_BYTES],
@@ -91,117 +90,5 @@ impl<'de> Deserialize<'de> for MaybePoint {
                 .as_str(),
             )
         })
-    }
-}
-
-#[cfg(all(test, not(feature = "p384"), not(feature = "p521")))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn scalar_serialize() {
-        let scalar = "b21643ba6bd9b6ca2e1f6da85561092ad44949835519d71dd837be8a8c67fe7f"
-            .parse::<Scalar>()
-            .unwrap();
-
-        // Serialize a `Scalar`
-        let serialized = serde_json::to_string(&scalar).unwrap();
-        assert_eq!(
-            &serialized,
-            "\"b21643ba6bd9b6ca2e1f6da85561092ad44949835519d71dd837be8a8c67fe7f\""
-        );
-
-        // Deserialize a `Scalar`
-        let deserialized: Scalar =
-            serde_json::from_str(&serialized).expect("error deserializing Scalar");
-        assert_eq!(deserialized, scalar);
-
-        // Deserialize a `MaybeScalar`
-        let maybe_deserialized: MaybeScalar =
-            serde_json::from_str(&serialized).expect("error deserializing MaybeScalar");
-        assert_eq!(maybe_deserialized, MaybeScalar::Valid(scalar));
-
-        // Serialize a `MaybeScalar`
-        assert_eq!(
-            &serde_json::to_string(&MaybeScalar::Valid(scalar))
-                .expect("failed to serialize MaybeScalar"),
-            &serialized
-        );
-
-        // Deserialize zero
-        let zero_deserialized: MaybeScalar = serde_json::from_str(
-            "\"0000000000000000000000000000000000000000000000000000000000000000\"",
-        )
-        .expect("error deserializing zero");
-
-        assert_eq!(zero_deserialized, MaybeScalar::Zero);
-
-        // Serialize zero
-        assert_eq!(
-            serde_json::to_string(&MaybeScalar::Zero).expect("failed to serialize zero"),
-            "\"0000000000000000000000000000000000000000000000000000000000000000\""
-        );
-    }
-
-    #[test]
-    fn point_serialize() {
-        let point = "02d4d12f80d7e01f09322198408b4302716b5b8e9c7587e5c022cf65054d7cf722"
-            .parse::<Point>()
-            .unwrap();
-
-        // Serialize a `Point`
-        let serialized = serde_json::to_string(&point).expect("failed to serialize Point");
-        assert_eq!(
-            &serialized,
-            "\"02d4d12f80d7e01f09322198408b4302716b5b8e9c7587e5c022cf65054d7cf722\""
-        );
-
-        // Deserialize a `Point`
-        let deserialized: Point =
-            serde_json::from_str(&serialized).expect("error deserializing Point");
-        assert_eq!(deserialized, point);
-
-        // Deserialize a `MaybePoint`
-        let maybe_deserialized: MaybePoint =
-            serde_json::from_str(&serialized).expect("error deserializing Point");
-        assert_eq!(maybe_deserialized, MaybePoint::Valid(point));
-
-        // Serialize a `MaybePoint`
-        assert_eq!(
-            &serde_json::to_string(&maybe_deserialized).expect("failed to serialize MaybePoint"),
-            &serialized,
-        );
-
-        // Deserialize infinity
-        let inf_deserialized: MaybePoint = serde_json::from_str(
-            "\"000000000000000000000000000000000000000000000000000000000000000000\"",
-        )
-        .expect("failed to deserialize infinity point");
-
-        assert_eq!(inf_deserialized, MaybePoint::Infinity);
-
-        // Serialize infinity
-        let inf_serialized =
-            serde_json::to_string(&MaybePoint::Infinity).expect("failed to serialize zero");
-        assert_eq!(
-            inf_serialized,
-            "\"000000000000000000000000000000000000000000000000000000000000000000\""
-        );
-
-        // Can deserialize uncompressed points as well.
-        let uncompressed_hex = concat!(
-            "\"04",
-            "fdbf1eee1ffc22505dd284e866a3b16006e218f130c20c0bbf455d4b2c063acf",
-            "aa031ac5f64874895ffa5c17b4b9f06cfa63407e34a2c8017a630651f8e8bd9d\"",
-        );
-        let uncompressed_deserialized: Point = serde_json::from_str(&uncompressed_hex)
-            .expect("failed to deserialize uncompressed point");
-
-        assert_eq!(
-            uncompressed_deserialized,
-            "03fdbf1eee1ffc22505dd284e866a3b16006e218f130c20c0bbf455d4b2c063acf"
-                .parse::<Point>()
-                .unwrap()
-        );
     }
 }

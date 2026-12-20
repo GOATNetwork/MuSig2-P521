@@ -41,12 +41,25 @@ fn find_invalid_within<R: rand::RngCore + rand::CryptoRng>(
         }
         let mut found = Vec::new();
         let mut false_accept = false;
-        bisect(rng, sessions, group, &chunk, false, &mut found, &mut false_accept);
+        bisect(
+            rng,
+            sessions,
+            group,
+            &chunk,
+            false,
+            &mut found,
+            &mut false_accept,
+        );
         if false_accept {
             // A passing sibling check was a false accept (probability about
             // 2^-256), so the inference behind some known-to-fail set is
             // wrong. Check the chunk item by item.
-            invalid.extend(chunk.iter().copied().filter(|&item| !verifies(sessions, item)));
+            invalid.extend(
+                chunk
+                    .iter()
+                    .copied()
+                    .filter(|&item| !verifies(sessions, item)),
+            );
         } else {
             invalid.extend(found);
         }
@@ -58,7 +71,9 @@ fn find_invalid_within<R: rand::RngCore + rand::CryptoRng>(
 #[cfg(feature = "rand")]
 fn verifies(sessions: &[SessionBatch<'_>], (j, i): (usize, usize)) -> bool {
     let s = &sessions[j];
-    s.context.verify(s.partial_signatures[i], s.pubkeys[i], &s.pubnonces[i]).is_ok()
+    s.context
+        .verify(s.partial_signatures[i], s.pubkeys[i], &s.pubnonces[i])
+        .is_ok()
 }
 
 /// The most items whose combination has at most `max_terms` terms, given
@@ -116,25 +131,46 @@ mod tests {
     #[test]
     fn a_valid_item_inferred_to_fail_is_not_reported() {
         let mut rng = rand::thread_rng();
-        let keypairs: Vec<Keypair> = (0..4).map(|_| Keypair::new(Scalar::random(&mut rng))).collect();
+        let keypairs: Vec<Keypair> = (0..4)
+            .map(|_| Keypair::new(Scalar::random(&mut rng)))
+            .collect();
         let pubkeys: Vec<Point> = keypairs.iter().map(|kp| kp.pubkey()).collect();
         let group = crate::KeyAggContext::new(pubkeys.clone()).unwrap();
-        let secnonces: Vec<SecNonce> =
-            keypairs.iter().map(|kp| SecNonce::build_with_seckey(&mut rng, *kp).build()).collect();
+        let secnonces: Vec<SecNonce> = keypairs
+            .iter()
+            .map(|kp| SecNonce::build_with_seckey(&mut rng, *kp).build())
+            .collect();
         let pubnonces: Vec<PubNonce> = secnonces.iter().map(|n| n.public_nonce()).collect();
         let aggnonce = AggNonce::sum(pubnonces.iter());
         let psigs: Vec<MaybeScalar> = keypairs
             .iter()
             .zip(secnonces)
-            .map(|(kp, n)| adaptor::sign_partial(&group, *kp, n, &aggnonce, MaybePoint::Infinity, b"m").unwrap())
+            .map(|(kp, n)| {
+                adaptor::sign_partial(&group, *kp, n, &aggnonce, MaybePoint::Infinity, b"m")
+                    .unwrap()
+            })
             .collect();
-        let context = SessionVerificationContext::new(&group, &aggnonce, MaybePoint::Infinity, b"m").unwrap();
-        let sessions = [SessionBatch { context: &context, partial_signatures: &psigs, pubkeys: &pubkeys, pubnonces: &pubnonces }];
+        let context =
+            SessionVerificationContext::new(&group, &aggnonce, MaybePoint::Infinity, b"m").unwrap();
+        let sessions = [SessionBatch {
+            context: &context,
+            partial_signatures: &psigs,
+            pubkeys: &pubkeys,
+            pubnonces: &pubnonces,
+        }];
         let items: Vec<(usize, usize)> = (0..4).map(|i| (0, i)).collect();
 
         let mut invalid = Vec::new();
         let mut false_accept = false;
-        bisect(&mut rng, &sessions, &group, &items, true, &mut invalid, &mut false_accept);
+        bisect(
+            &mut rng,
+            &sessions,
+            &group,
+            &items,
+            true,
+            &mut invalid,
+            &mut false_accept,
+        );
         assert!(invalid.is_empty());
         assert!(false_accept);
         assert!(find_invalid(&mut rng, &sessions, &group, items.iter().copied()).is_empty());
@@ -152,20 +188,27 @@ mod tests {
     #[test]
     fn chunked_search_matches_the_unchunked_one() {
         let mut rng = rand::thread_rng();
-        let keypairs: Vec<Keypair> = (0..5).map(|_| Keypair::new(Scalar::random(&mut rng))).collect();
+        let keypairs: Vec<Keypair> = (0..5)
+            .map(|_| Keypair::new(Scalar::random(&mut rng)))
+            .collect();
         let pubkeys: Vec<Point> = keypairs.iter().map(|kp| kp.pubkey()).collect();
         let group = crate::KeyAggContext::new(pubkeys.clone()).unwrap();
         let mut sessions_data = Vec::new();
         for j in 0..3u8 {
             let message = [j; 4];
-            let secnonces: Vec<SecNonce> =
-                keypairs.iter().map(|kp| SecNonce::build_with_seckey(&mut rng, *kp).build()).collect();
+            let secnonces: Vec<SecNonce> = keypairs
+                .iter()
+                .map(|kp| SecNonce::build_with_seckey(&mut rng, *kp).build())
+                .collect();
             let pubnonces: Vec<PubNonce> = secnonces.iter().map(|n| n.public_nonce()).collect();
             let aggnonce = AggNonce::sum(pubnonces.iter());
             let mut psigs: Vec<MaybeScalar> = keypairs
                 .iter()
                 .zip(secnonces)
-                .map(|(kp, n)| adaptor::sign_partial(&group, *kp, n, &aggnonce, MaybePoint::Infinity, message).unwrap())
+                .map(|(kp, n)| {
+                    adaptor::sign_partial(&group, *kp, n, &aggnonce, MaybePoint::Infinity, message)
+                        .unwrap()
+                })
                 .collect();
             if j == 1 {
                 psigs[2] = psigs[2] + MaybeScalar::one();
@@ -174,7 +217,9 @@ mod tests {
         }
         let contexts: Vec<SessionVerificationContext<'_>> = sessions_data
             .iter()
-            .map(|(m, a, _, _)| SessionVerificationContext::new(&group, a, MaybePoint::Infinity, m).unwrap())
+            .map(|(m, a, _, _)| {
+                SessionVerificationContext::new(&group, a, MaybePoint::Infinity, m).unwrap()
+            })
             .collect();
         let sessions: Vec<SessionBatch<'_>> = sessions_data
             .iter()
@@ -190,14 +235,27 @@ mod tests {
         // 15 items over 5 keys: one combination needs 35 terms.
         for max_terms in [35, 34, 15, 9, 7, 1] {
             assert_eq!(
-                find_invalid_within(&mut rng, &sessions, &group, items.iter().copied(), max_terms),
+                find_invalid_within(
+                    &mut rng,
+                    &sessions,
+                    &group,
+                    items.iter().copied(),
+                    max_terms
+                ),
                 vec![(1, 2)],
                 "max_terms {max_terms}"
             );
         }
         let valid: Vec<(usize, usize)> = items.iter().copied().filter(|&(j, _)| j != 1).collect();
         for max_terms in [25, 9, 1] {
-            assert!(find_invalid_within(&mut rng, &sessions, &group, valid.iter().copied(), max_terms).is_empty());
+            assert!(find_invalid_within(
+                &mut rng,
+                &sessions,
+                &group,
+                valid.iter().copied(),
+                max_terms
+            )
+            .is_empty());
         }
     }
 }

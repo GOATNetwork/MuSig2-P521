@@ -31,7 +31,9 @@ struct Signed {
 
 fn bench_cross_session(c: &mut Criterion) {
     let mut rng = rand::thread_rng();
-    let keypairs: Vec<Keypair> = (0..SIGNERS).map(|_| Keypair::new(Scalar::random(&mut rng))).collect();
+    let keypairs: Vec<Keypair> = (0..SIGNERS)
+        .map(|_| Keypair::new(Scalar::random(&mut rng)))
+        .collect();
     let pubkeys: Vec<Point> = keypairs.iter().map(|kp| kp.pubkey()).collect();
     let keyagg = KeyAggContext::new(pubkeys.clone()).expect("key aggregation");
 
@@ -45,54 +47,84 @@ fn bench_cross_session(c: &mut Criterion) {
                 let message = format!("pre-signed transaction {j}").into_bytes();
                 let secnonces: Vec<SecNonce> = keypairs
                     .iter()
-                    .map(|kp| SecNonce::build_with_seckey(&mut rng, *kp).with_message(&message).build())
+                    .map(|kp| {
+                        SecNonce::build_with_seckey(&mut rng, *kp)
+                            .with_message(&message)
+                            .build()
+                    })
                     .collect();
-                let pubnonces: Vec<PubNonce> = secnonces.iter().map(|sn| sn.public_nonce()).collect();
+                let pubnonces: Vec<PubNonce> =
+                    secnonces.iter().map(|sn| sn.public_nonce()).collect();
                 let aggnonce = AggNonce::sum(pubnonces.iter());
                 let psigs = keypairs
                     .iter()
                     .zip(secnonces)
-                    .map(|(kp, sn)| sign_partial(&keyagg, *kp, sn, &aggnonce, &message).expect("sign"))
+                    .map(|(kp, sn)| {
+                        sign_partial(&keyagg, *kp, sn, &aggnonce, &message).expect("sign")
+                    })
                     .collect();
-                Signed { message, pubnonces, aggnonce, psigs }
+                Signed {
+                    message,
+                    pubnonces,
+                    aggnonce,
+                    psigs,
+                }
             })
             .collect();
 
-        group.bench_with_input(BenchmarkId::new("per_session_batch", sessions), &signed, |b, signed| {
-            let mut rng = rand::thread_rng();
-            b.iter(|| {
-                for s in signed {
-                    SessionVerificationContext::new(&keyagg, &s.aggnonce, MaybePoint::Infinity, &s.message)
+        group.bench_with_input(
+            BenchmarkId::new("per_session_batch", sessions),
+            &signed,
+            |b, signed| {
+                let mut rng = rand::thread_rng();
+                b.iter(|| {
+                    for s in signed {
+                        SessionVerificationContext::new(
+                            &keyagg,
+                            &s.aggnonce,
+                            MaybePoint::Infinity,
+                            &s.message,
+                        )
                         .expect("session")
                         .verify_batch(&mut rng, &s.psigs, &pubkeys, &s.pubnonces)
                         .expect("verify batch");
-                }
-            })
-        });
+                    }
+                })
+            },
+        );
 
-        group.bench_with_input(BenchmarkId::new("cross_session_batch", sessions), &signed, |b, signed| {
-            let mut rng = rand::thread_rng();
-            b.iter(|| {
-                let contexts: Vec<SessionVerificationContext> = signed
-                    .iter()
-                    .map(|s| {
-                        SessionVerificationContext::new(&keyagg, &s.aggnonce, MaybePoint::Infinity, &s.message)
+        group.bench_with_input(
+            BenchmarkId::new("cross_session_batch", sessions),
+            &signed,
+            |b, signed| {
+                let mut rng = rand::thread_rng();
+                b.iter(|| {
+                    let contexts: Vec<SessionVerificationContext> = signed
+                        .iter()
+                        .map(|s| {
+                            SessionVerificationContext::new(
+                                &keyagg,
+                                &s.aggnonce,
+                                MaybePoint::Infinity,
+                                &s.message,
+                            )
                             .expect("session")
-                    })
-                    .collect();
-                let batches: Vec<SessionBatch> = contexts
-                    .iter()
-                    .zip(signed)
-                    .map(|(context, s)| SessionBatch {
-                        context,
-                        partial_signatures: &s.psigs,
-                        pubkeys: &pubkeys,
-                        pubnonces: &s.pubnonces,
-                    })
-                    .collect();
-                verify_batch_across_sessions(&mut rng, &batches).expect("verify batch");
-            })
-        });
+                        })
+                        .collect();
+                    let batches: Vec<SessionBatch> = contexts
+                        .iter()
+                        .zip(signed)
+                        .map(|(context, s)| SessionBatch {
+                            context,
+                            partial_signatures: &s.psigs,
+                            pubkeys: &pubkeys,
+                            pubnonces: &s.pubnonces,
+                        })
+                        .collect();
+                    verify_batch_across_sessions(&mut rng, &batches).expect("verify batch");
+                })
+            },
+        );
     }
     group.finish();
 }

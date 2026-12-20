@@ -1,3 +1,5 @@
+> Historical record from the multi-curve implementation. Current builds support only P-521; see the root README for current commands.
+
 # Ciphersuites
 
 MuSig2 on a curve other than secp256k1 cannot reuse BIP-327's hashes. They are

@@ -64,15 +64,14 @@ fn point_serializes_to_point_width() {
         "Point::serialize must return widths::POINT bytes"
     );
 
-    #[cfg(not(feature = "p521"))]
-    assert!(
-        bytes[0] == 0x02 || bytes[0] == 0x03,
-        "first byte must be the compressed marker, got {:#04x}",
+    // Packed: only the parity bit and X's high bit may be set.
+
+    assert_eq!(
+        bytes[0] & 0x7e,
+        0,
+        "spare bits must be clear, got {:#04x}",
         bytes[0]
     );
-    // Packed: only the parity bit and X's high bit may be set.
-    #[cfg(feature = "p521")]
-    assert_eq!(bytes[0] & 0x7e, 0, "spare bits must be clear, got {:#04x}", bytes[0]);
 }
 
 /// An x-only public key must serialize to exactly `SCALAR` bytes.
@@ -100,7 +99,10 @@ fn key_agg_ctx_round_trips() {
         b[b.len() - 1] = i;
         Scalar::try_from(b).unwrap()
     };
-    let pubkeys: Vec<Point> = [3u8, 5, 7].iter().map(|&i| key(i).base_point_mul()).collect();
+    let pubkeys: Vec<Point> = [3u8, 5, 7]
+        .iter()
+        .map(|&i| key(i).base_point_mul())
+        .collect();
     let plain = KeyAggContext::new(pubkeys).unwrap();
     let tweaked = plain.clone().with_plain_tweak(key(9)).unwrap();
 

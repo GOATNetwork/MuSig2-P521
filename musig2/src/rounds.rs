@@ -76,12 +76,11 @@ impl<T: Clone + Eq> Slots<T> {
 /// the foot by attempting to work around this restriction.
 pub struct FirstRound {
     key_agg_ctx: KeyAggContext,
-    signer_index: usize, // Our key's index in `key_agg_ctx`
-    secnonce: SecNonce,  // Our secret nonce.
+    signer_index: usize,       // Our key's index in `key_agg_ctx`
+    secnonce: SecNonce,        // Our secret nonce.
     adaptor_point: MaybePoint, // Fixed before our public nonce exists.
     pubnonce_slots: Slots<PubNonce>,
     // The message given in the spices. libp521 requires it at signing.
-    #[cfg(feature = "p521")]
     bound_message: Option<Vec<u8>>,
 }
 
@@ -151,12 +150,11 @@ impl FirstRound {
         }
 
         // libp521 derives nonces from the secret key.
-        #[cfg(feature = "p521")]
+
         if spices.seckey.is_none() {
             return Err(RoundSetupError::MissingSecretKey);
         }
 
-        #[cfg(feature = "p521")]
         let bound_message = spices.message.map(|m| m.as_ref().to_vec());
 
         let secnonce = SecNonce::build_with_pubkey(nonce_seed, signer_pubkey)
@@ -176,14 +174,13 @@ impl FirstRound {
             signer_index,
             adaptor_point,
             pubnonce_slots,
-            #[cfg(feature = "p521")]
+
             bound_message,
         })
     }
 
     /// On P-521, a message given in the spices must be the one signed.
     fn check_message(&self, _message: &[u8]) -> Result<(), SigningError> {
-        #[cfg(feature = "p521")]
         if let Some(ref bound) = self.bound_message {
             if bound.as_slice() != _message {
                 return Err(SigningError::MessageMismatch);
@@ -221,11 +218,14 @@ impl FirstRound {
     ) -> Result<(), RoundContributionError> {
         // libp521 rejects a pair another occupied slot already holds; the
         // same pair again in the same slot stays a no-op.
-        #[cfg(feature = "p521")]
+
         {
-            let duplicate = self.pubnonce_slots.slots.iter().enumerate().any(|(i, slot)| {
-                i != signer_index && slot.as_ref() == Some(&pubnonce)
-            });
+            let duplicate = self
+                .pubnonce_slots
+                .slots
+                .iter()
+                .enumerate()
+                .any(|(i, slot)| i != signer_index && slot.as_ref() == Some(&pubnonce));
             if duplicate {
                 return Err(RoundContributionError {
                     index: signer_index,
@@ -290,8 +290,15 @@ impl FirstRound {
             .unwrap(); // never fails
 
         // sign_partial has accepted the aggregated nonce, so this cannot fail.
-        let session = crate::verification::SessionValues::new(&self.key_agg_ctx, &aggnonce, adaptor_point, &message)
-            .map_err(|_| RoundFinalizeError::SigningError(crate::errors::SigningError::InvalidAggregatedNonce))?;
+        let session = crate::verification::SessionValues::new(
+            &self.key_agg_ctx,
+            &aggnonce,
+            adaptor_point,
+            &message,
+        )
+        .map_err(|_| {
+            RoundFinalizeError::SigningError(crate::errors::SigningError::InvalidAggregatedNonce)
+        })?;
 
         let second_round = SecondRound {
             key_agg_ctx: self.key_agg_ctx,
@@ -409,7 +416,12 @@ impl<M: AsRef<[u8]>> SecondRound<M> {
         })?;
 
         self.session
-            .verify(&self.key_agg_ctx, partial_signature, signer_pubkey, &self.pubnonces[signer_index])
+            .verify(
+                &self.key_agg_ctx,
+                partial_signature,
+                signer_pubkey,
+                &self.pubnonces[signer_index],
+            )
             .map_err(|_| RoundContributionError::invalid_signature(signer_index))?;
 
         self.partial_signature_slots
@@ -471,316 +483,5 @@ impl<M: AsRef<[u8]>> SecondRound<M> {
             &self.message,
         )?;
         Ok(final_signature)
-    }
-}
-
-// Fork note: gated out under p384. These tests embed secp256k1 test
-// vectors -- BIP-340 CSV rows, fixed 32- and 64-byte arrays -- and are
-// not meaningful for a wider curve. P-384 coverage lives in
-// tests/p384_e2e.rs and tests/p384_musig2.rs.
-#[cfg(all(test, not(feature = "p384"), not(feature = "p521")))]
-mod tests {
-    use super::*;
-    use crate::{sign_partial, verify_single, LiftedSignature};
-    use secp::Scalar;
-
-    #[test]
-    fn test_rounds_api() {
-        // SETUP phase: key aggregation
-        let seckeys = [
-            "c52be0df73ef4354b2953deb9fdf77749b86946132176a33146f95d46fb065f3"
-                .parse::<Scalar>()
-                .unwrap(),
-            "c731a6d52303c68f3efc6c4262c99269140809c39f651196d7264d225c25360d"
-                .parse::<Scalar>()
-                .unwrap(),
-            "10e7721a3aa6de7a98cecdbd7c706c836a907ca46a43235a7b498b12498f98f0"
-                .parse::<Scalar>()
-                .unwrap(),
-        ];
-
-        let pubkeys = seckeys.iter().map(|sk| sk.base_point_mul());
-        let key_agg_ctx = KeyAggContext::new(pubkeys).unwrap();
-
-        // ROUND 1: nonces
-
-        let message = "hello interwebz!";
-
-        let mut first_rounds: Vec<FirstRound> = seckeys
-            .iter()
-            .enumerate()
-            .map(|(i, &sk)| {
-                FirstRound::new(
-                    key_agg_ctx.clone(),
-                    [0xAC; 32],
-                    i,
-                    SecNonceSpices::new().with_seckey(sk).with_message(&message),
-                )
-                .unwrap_or_else(|_| {
-                    panic!("failed to construct FirstRound machine for signer {}", i)
-                })
-            })
-            .collect();
-
-        // Nobody's round should be complete right after it was created.
-        for (i, round) in first_rounds.iter().enumerate() {
-            assert!(
-                !round.is_complete(),
-                "round should not be complete without any nonces"
-            );
-
-            let mut expected_holdouts: Vec<usize> = (0..seckeys.len()).collect();
-            expected_holdouts.remove(i);
-            assert_eq!(
-                round.holdouts(),
-                expected_holdouts,
-                "expected holdouts list to contain all other signers"
-            )
-        }
-
-        let pubnonces: Vec<PubNonce> = first_rounds
-            .iter()
-            .map(|first_round| first_round.our_public_nonce())
-            .collect();
-
-        // Distribute the pubnonces.
-        for (i, nonce) in pubnonces.iter().enumerate() {
-            for round in first_rounds.iter_mut() {
-                round
-                    .receive_nonce(i, nonce.clone())
-                    .unwrap_or_else(|_| panic!("should receive nonce {} OK", i));
-
-                let mut expected_holdouts: Vec<usize> = (0..seckeys.len()).collect();
-                expected_holdouts.retain(|&j| j != round.signer_index && j > i);
-                assert_eq!(round.holdouts(), expected_holdouts);
-
-                // Confirm the round completes only once all nonces are received
-                if expected_holdouts.is_empty() {
-                    assert!(
-                        round.is_complete(),
-                        "first round should have completed after signer {} receiving nonce {}",
-                        round.signer_index,
-                        i
-                    );
-                } else {
-                    assert!(
-                        !round.is_complete(),
-                        "first round should not have completed after signer {} receiving nonce {}",
-                        round.signer_index,
-                        i
-                    );
-                }
-            }
-        }
-
-        // The first round of nonce sharing should be complete now.
-        for round in first_rounds.iter() {
-            assert!(round.is_complete());
-        }
-
-        assert_eq!(
-            first_rounds[0].receive_nonce(2, pubnonces[1].clone()),
-            Err(RoundContributionError::inconsistent_contribution(2)),
-            "receiving a different nonce at a previously used index should fail"
-        );
-        assert_eq!(
-            first_rounds[0].receive_nonce(pubnonces.len() + 1, pubnonces[1].clone()),
-            Err(RoundContributionError::out_of_range(
-                pubnonces.len() + 1,
-                pubnonces.len()
-            )),
-            "receiving a nonce at an invalid index should fail"
-        );
-
-        // ROUND 2: signing
-
-        let mut second_rounds: Vec<SecondRound<&str>> = first_rounds
-            .into_iter()
-            .enumerate()
-            .map(|(i, first_round)| -> SecondRound<&str> {
-                first_round
-                    .finalize(seckeys[i], message)
-                    .unwrap_or_else(|_| panic!("failed to finalize first round for signer {}", i))
-            })
-            .collect();
-
-        for round in second_rounds.iter() {
-            assert!(
-                !round.is_complete(),
-                "second round should not be complete yet"
-            );
-        }
-
-        // Invalid partial signatures should be automatically rejected.
-        {
-            let wrong_nonce =
-                SecNonce::build_with_pubkey([0xCC; 32], seckeys[0].base_point_mul()).build();
-            let invalid_partial_signature: PartialSignature = sign_partial(
-                &key_agg_ctx,
-                seckeys[0],
-                wrong_nonce,
-                &second_rounds[0].aggnonce,
-                message,
-            )
-            .unwrap();
-
-            assert_eq!(
-                second_rounds[1].receive_signature(0, invalid_partial_signature),
-                Err(RoundContributionError::invalid_signature(0)),
-                "partial signature with invalid nonce should be rejected"
-            );
-        }
-
-        let partial_signatures: Vec<PartialSignature> = second_rounds
-            .iter()
-            .map(|round| round.our_signature())
-            .collect();
-
-        // Distribute the partial signatures.
-        for (i, &partial_signature) in partial_signatures.iter().enumerate() {
-            for (receiver_index, round) in second_rounds.iter_mut().enumerate() {
-                round
-                    .receive_signature(i, partial_signature)
-                    .unwrap_or_else(|_| panic!("should receive partial signature {} OK", i));
-
-                let mut expected_holdouts: Vec<usize> = (0..seckeys.len()).collect();
-                expected_holdouts.retain(|&j| j != receiver_index && j > i);
-                assert_eq!(round.holdouts(), expected_holdouts);
-
-                // Confirm the round completes only once all signatures are received
-                if expected_holdouts.is_empty() {
-                    assert!(
-                        round.is_complete(),
-                        "second round should have completed after signer {} receiving partial signature {}",
-                        receiver_index,
-                        i
-                    );
-                } else {
-                    assert!(
-                        !round.is_complete(),
-                        "second round should not have completed after signer {} receiving partial signature {}",
-                        receiver_index,
-                        i
-                    );
-                }
-            }
-        }
-
-        // The second round should be complete now that everyone has each
-        // other's partial signatures.
-        for round in second_rounds.iter() {
-            assert!(round.is_complete());
-        }
-
-        // Test supplying signatures at wrong indices
-        assert_eq!(
-            second_rounds[0].receive_signature(2, partial_signatures[1]),
-            Err(RoundContributionError::invalid_signature(2)),
-            "receiving a valid partial signature for the wrong signer should fail"
-        );
-        assert_eq!(
-            second_rounds[0].receive_signature(partial_signatures.len() + 1, partial_signatures[1]),
-            Err(RoundContributionError::out_of_range(
-                partial_signatures.len() + 1,
-                partial_signatures.len()
-            )),
-            "receiving a partial signature at an invalid index should fail"
-        );
-
-        // FINALIZATION: signatures can now be aggregated.
-        let mut signatures: Vec<LiftedSignature> = second_rounds
-            .into_iter()
-            .enumerate()
-            .map(|(i, round)| {
-                round
-                    .finalize()
-                    .unwrap_or_else(|_| panic!("failed to finalize second round for signer {}", i))
-            })
-            .collect();
-
-        let last_sig = signatures.pop().unwrap();
-
-        // All signers should output the same aggregated signature.
-        for sig in signatures {
-            assert_eq!(
-                sig, last_sig,
-                "some signers created different aggregated signatures"
-            );
-        }
-
-        // and of course, the sig should be verifiable as a standard schnorr signature.
-        let aggregated_pubkey: Point = key_agg_ctx.aggregated_pubkey();
-        verify_single(aggregated_pubkey, last_sig, message)
-            .expect("aggregated signature should be valid");
-    }
-
-    #[test]
-    fn first_round_rejects_mismatching_secret_keys() {
-        let sk1 = "c52be0df73ef4354b2953deb9fdf77749b86946132176a33146f95d46fb065f3"
-            .parse::<Scalar>()
-            .unwrap();
-        let sk2 = "c731a6d52303c68f3efc6c4262c99269140809c39f651196d7264d225c25360d"
-            .parse::<Scalar>()
-            .unwrap();
-
-        let pubkeys = [sk1.base_point_mul(), sk2.base_point_mul()];
-        let key_agg_ctx = KeyAggContext::new(pubkeys).unwrap();
-
-        let sk3 = "10e7721a3aa6de7a98cecdbd7c706c836a907ca46a43235a7b498b12498f98f0"
-            .parse::<Scalar>()
-            .unwrap();
-
-        // Specify the wrong secret key in the same KeyAggContext
-        match FirstRound::new(
-            key_agg_ctx.clone(),
-            [0xAC; 32],
-            0, // signer_index
-            SecNonceSpices::new().with_seckey(sk2),
-        ) {
-            Ok(_) => panic!("expected FirstRound::new to fail"),
-            Err(e) => {
-                assert_eq!(e, RoundSetupError::MismatchingSecretKey);
-            }
-        }
-
-        // Specify the wrong secret key outside of the KeyAggContext
-        match FirstRound::new(
-            key_agg_ctx.clone(),
-            [0xAC; 32],
-            0, // signer_index
-            SecNonceSpices::new().with_seckey(sk3),
-        ) {
-            Ok(_) => panic!("expected FirstRound::new to fail"),
-            Err(e) => {
-                assert_eq!(e, RoundSetupError::MismatchingSecretKey);
-            }
-        }
-
-        let mut first_round1 = FirstRound::new(
-            key_agg_ctx.clone(),
-            [0xAC; 32],
-            0, // signer_index
-            SecNonceSpices::new().with_seckey(sk1),
-        )
-        .unwrap();
-
-        first_round1
-            .receive_nonce(
-                1,
-                SecNonce::build_with_pubkey([0x12; 32], sk2.base_point_mul())
-                    .build()
-                    .public_nonce(),
-            )
-            .expect("failed to receive nonce");
-
-        // Finalizing with the wrong secret key but within the same KeyAggContext should
-        // return an error.
-        match first_round1.finalize(sk2, b"hello world") {
-            Ok(_) => panic!("finalizing with the wrong secret key should fail"),
-            Err(e) => assert_eq!(
-                e,
-                RoundFinalizeError::SigningError(SigningError::SecNoncePubkeyMismatch)
-            ),
-        }
     }
 }

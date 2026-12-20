@@ -1,13 +1,12 @@
 //! Replays libp521 vectors (Draft 4, or Draft 5 with `p521-short-challenge`)
 //! byte for byte through the crate's
 //! generic API on P-521.
-#![cfg(feature = "p521")]
 
 use musig2::secp::{MaybePoint, MaybeScalar, Point, Scalar};
 use musig2::{
-    adaptor, aggregate_partial_signatures, sign_partial, sign_solo, verify_partial,
-    verify_single, AdaptorSignature, AggNonce, BinaryEncoding, CompactSignature, KeyAggContext,
-    LiftedSignature, PartialSignature, PubNonce, SecNonce,
+    adaptor, aggregate_partial_signatures, sign_partial, sign_solo, verify_partial, verify_single,
+    AdaptorSignature, AggNonce, BinaryEncoding, CompactSignature, KeyAggContext, LiftedSignature,
+    PartialSignature, PubNonce, SecNonce,
 };
 
 /// Draft 4 (the default P-521 suite).
@@ -144,7 +143,10 @@ fn adaptor_vectors() {
         // The secret is fixed per draft: 5 and 7 in Draft 4, 9 and 7 in Draft 5.
         let t = scalar(*get(ADAPTOR, &format!("{label}.secret")).last().unwrap());
         let adaptor_point = t.base_point_mul();
-        assert_eq!(adaptor_point.serialize().to_vec(), get(ADAPTOR, &format!("{label}.adaptor")));
+        assert_eq!(
+            adaptor_point.serialize().to_vec(),
+            get(ADAPTOR, &format!("{label}.adaptor"))
+        );
 
         let pre: AdaptorSignature = adaptor::sign_solo(d, b"libp521", int32(4), adaptor_point);
         adaptor::verify_single(pk, &pre, b"libp521", adaptor_point).unwrap();
@@ -156,11 +158,17 @@ fn adaptor_vectors() {
         assert_eq!(carried, get(ADAPTOR, &format!("{label}.presignature")));
 
         let sig: LiftedSignature = pre.adapt(t).unwrap();
-        assert_eq!(sig.to_bytes().to_vec(), get(ADAPTOR, &format!("{label}.signature")));
+        assert_eq!(
+            sig.to_bytes().to_vec(),
+            get(ADAPTOR, &format!("{label}.signature"))
+        );
         verify_single(pk, sig, b"libp521").unwrap();
 
         let revealed: MaybeScalar = pre.reveal_secret(&sig).unwrap();
-        assert_eq!(revealed.serialize().to_vec(), get(ADAPTOR, &format!("{label}.secret")));
+        assert_eq!(
+            revealed.serialize().to_vec(),
+            get(ADAPTOR, &format!("{label}.secret"))
+        );
     }
 }
 
@@ -175,7 +183,11 @@ fn session(table: &[(&str, &str)], first: u8, second: u8, mode: Mode) {
     let msg = int32(1);
     let mut ctx = KeyAggContext::new([a.base_point_mul(), b.base_point_mul()]).unwrap();
     if let Mode::Tweaked = mode {
-        ctx = ctx.with_plain_tweak(scalar(7)).unwrap().with_plain_tweak(scalar(11)).unwrap();
+        ctx = ctx
+            .with_plain_tweak(scalar(7))
+            .unwrap()
+            .with_plain_tweak(scalar(11))
+            .unwrap();
     }
     let q: Point = ctx.aggregated_pubkey();
     assert_eq!(q.serialize().to_vec(), get(table, "aggregate"));
@@ -209,7 +221,8 @@ fn session(table: &[(&str, &str)], first: u8, second: u8, mode: Mode) {
     verify_partial(&ctx, zb, &aggnonce, b.base_point_mul(), &nonces[1], msg).unwrap();
     assert!(verify_partial(&ctx, za, &aggnonce, b.base_point_mul(), &nonces[1], msg).is_err());
 
-    let sig: CompactSignature = aggregate_partial_signatures(&ctx, &aggnonce, [za, zb], msg).unwrap();
+    let sig: CompactSignature =
+        aggregate_partial_signatures(&ctx, &aggnonce, [za, zb], msg).unwrap();
     assert_eq!(sig.to_bytes().to_vec(), get(table, "combined"));
     verify_single(q, sig, msg).unwrap();
 }
@@ -261,8 +274,14 @@ fn key_aggregation_rules() {
     let ab: Point = KeyAggContext::new([a, b]).unwrap().aggregated_pubkey();
     let ba: Point = KeyAggContext::new([b, a]).unwrap().aggregated_pubkey();
     assert_ne!(ab, ba);
-    assert!(KeyAggContext::new([a, b]).unwrap().with_xonly_tweak(scalar(7)).is_err());
-    assert!(KeyAggContext::new([a, b]).unwrap().with_tweak(scalar(7), true).is_err());
+    assert!(KeyAggContext::new([a, b])
+        .unwrap()
+        .with_xonly_tweak(scalar(7))
+        .is_err());
+    assert!(KeyAggContext::new([a, b])
+        .unwrap()
+        .with_tweak(scalar(7), true)
+        .is_err());
 }
 
 #[test]
@@ -313,7 +332,10 @@ fn first_round_without_seckey_is_rejected() {
         0,
         musig2::SecNonceSpices::new(),
     );
-    assert!(matches!(result, Err(musig2::errors::RoundSetupError::MissingSecretKey)));
+    assert!(matches!(
+        result,
+        Err(musig2::errors::RoundSetupError::MissingSecretKey)
+    ));
 }
 
 /// The experimental 131-byte encoding (Delving, sipa post 4, roasbeef post
@@ -345,7 +367,12 @@ fn packed131_round_trips_and_verifies() {
         let packed = sig.to_packed131();
         seen.insert(packed[0]);
         assert_eq!(LiftedSignature::from_packed131(&packed).unwrap(), sig);
-        verify_single(pk, LiftedSignature::from_packed131(&packed).unwrap(), i.to_be_bytes()).unwrap();
+        verify_single(
+            pk,
+            LiftedSignature::from_packed131(&packed).unwrap(),
+            i.to_be_bytes(),
+        )
+        .unwrap();
     }
     assert!(seen.iter().all(|h| h & 0x7C == 0));
 }
@@ -360,8 +387,14 @@ fn packed131_rejects_non_canonical_input() {
     for bit in 2..7 {
         let mut bad = packed;
         bad[0] |= 1 << bit;
-        assert!(CompactSignature::from_packed131(&bad).is_err(), "reserved bit {bit}");
-        assert!(LiftedSignature::from_packed131(&bad).is_err(), "reserved bit {bit}");
+        assert!(
+            CompactSignature::from_packed131(&bad).is_err(),
+            "reserved bit {bit}"
+        );
+        assert!(
+            LiftedSignature::from_packed131(&bad).is_err(),
+            "reserved bit {bit}"
+        );
     }
     assert!(CompactSignature::from_packed131(&packed[..130]).is_err());
     assert!(CompactSignature::from_packed131(&[packed.as_slice(), &[0]].concat()).is_err());
@@ -389,7 +422,7 @@ const PACKED131: &[(&str, &str)] = &[
 
 #[test]
 fn packed131_matches_independent_vectors() {
-    use musig2::{BinaryEncoding, LiftedSignature};
+    use musig2::LiftedSignature;
     for (label, draft4) in [
         ("schnorr", get(PACKED131, "schnorr.draft4")),
         ("musig2", get(PACKED131, "musig2.draft4")),
@@ -397,7 +430,11 @@ fn packed131_matches_independent_vectors() {
         let sig = LiftedSignature::from_bytes(&draft4).unwrap();
         let expected = get(PACKED131, label);
         assert_eq!(sig.to_packed131().to_vec(), expected, "{label}");
-        assert_eq!(LiftedSignature::from_packed131(&expected).unwrap(), sig, "{label}");
+        assert_eq!(
+            LiftedSignature::from_packed131(&expected).unwrap(),
+            sig,
+            "{label}"
+        );
     }
 }
 
@@ -430,7 +467,6 @@ fn packed131_header_space() {
 /// an `rx` refuses to pack.
 #[test]
 fn non_canonical_r_header_is_rejected() {
-    use musig2::BinaryEncoding;
     let sig: CompactSignature = sign_solo(scalar(3), b"libp521", int32(4));
     for bit in 1..7 {
         let mut bytes = sig.to_bytes();
@@ -448,8 +484,14 @@ fn non_canonical_r_header_is_rejected() {
 fn packed_zeros_are_a_finite_point() {
     let zeros = [0u8; 66];
     let p = Point::try_from(&zeros[..]).unwrap();
-    assert_eq!(MaybePoint::try_from(&zeros[..]).unwrap(), MaybePoint::Valid(p));
-    assert_eq!(format!("{:x}", p).parse::<MaybePoint>().unwrap(), MaybePoint::Valid(p));
+    assert_eq!(
+        MaybePoint::try_from(&zeros[..]).unwrap(),
+        MaybePoint::Valid(p)
+    );
+    assert_eq!(
+        format!("{:x}", p).parse::<MaybePoint>().unwrap(),
+        MaybePoint::Valid(p)
+    );
 }
 
 /// libp521 rejects infinity for U, V and R = U + bV instead of substituting
@@ -467,8 +509,10 @@ fn infinite_aggregate_nonce_is_rejected() {
     // A cosigner who sends the negation of our pair cancels both columns.
     let theirs = musig2::PubNonce::new(-ours.R1, -ours.R2);
     let aggnonce = musig2::AggNonce::sum([ours, theirs]);
-    let err = musig2::sign_partial::<musig2::PartialSignature>(&ctx, seckeys[0], secnonce, &aggnonce, b"m")
-        .unwrap_err();
+    let err = musig2::sign_partial::<musig2::PartialSignature>(
+        &ctx, seckeys[0], secnonce, &aggnonce, b"m",
+    )
+    .unwrap_err();
     assert_eq!(err, SigningError::InvalidAggregatedNonce);
 }
 
@@ -479,7 +523,9 @@ fn duplicate_nonce_pairs_are_rejected() {
     use musig2::errors::ContributionFaultReason;
     let seckeys = [scalar(3), scalar(5), scalar(7)];
     let ctx = musig2::KeyAggContext::new(seckeys.map(|k| k.base_point_mul())).unwrap();
-    let spices = musig2::SecNonceSpices::new().with_seckey(seckeys[0]).with_message(b"m");
+    let spices = musig2::SecNonceSpices::new()
+        .with_seckey(seckeys[0])
+        .with_message(b"m");
     let mut round = musig2::FirstRound::new(ctx.clone(), int32(1), 0, spices).unwrap();
     let ours = round.our_public_nonce();
 
@@ -505,7 +551,9 @@ fn first_round_enforces_the_bound_message() {
     let ctx = musig2::KeyAggContext::new(seckeys.map(|k| k.base_point_mul())).unwrap();
     let mut rounds: Vec<musig2::FirstRound> = (0..2)
         .map(|i| {
-            let spices = musig2::SecNonceSpices::new().with_seckey(seckeys[i]).with_message(b"bound");
+            let spices = musig2::SecNonceSpices::new()
+                .with_seckey(seckeys[i])
+                .with_message(b"bound");
             musig2::FirstRound::new(ctx.clone(), int32(i as u8 + 1), i, spices).unwrap()
         })
         .collect();
@@ -519,7 +567,9 @@ fn first_round_enforces_the_bound_message() {
     let first = rounds.pop().unwrap();
     assert!(matches!(
         first.finalize(seckeys[0], b"other".as_slice()),
-        Err(RoundFinalizeError::SigningError(SigningError::MessageMismatch))
+        Err(RoundFinalizeError::SigningError(
+            SigningError::MessageMismatch
+        ))
     ));
     assert!(second.finalize(seckeys[1], b"bound".as_slice()).is_ok());
 }
@@ -528,7 +578,6 @@ fn first_round_enforces_the_bound_message() {
 /// not verify under the other.
 #[test]
 fn drafts_do_not_cross_verify() {
-    use musig2::BinaryEncoding;
     let pk = scalar(3).base_point_mul();
     let draft4 = CompactSignature::from_bytes(&get(PACKED131, "schnorr.draft4")).unwrap();
     let ours: CompactSignature = sign_solo(scalar(3), b"libp521", int32(4));
@@ -555,7 +604,10 @@ fn draft5_challenge_is_256_bits() {
         let r = scalar(i + 1).base_point_mul().serialize();
         let e: MaybeScalar = compute_challenge_hash_tweak(&r, &q, [i; 32]);
         let bytes = e.serialize();
-        assert!(bytes[..34].iter().all(|&b| b == 0), "challenge {i} wider than 256 bits");
+        assert!(
+            bytes[..34].iter().all(|&b| b == 0),
+            "challenge {i} wider than 256 bits"
+        );
         assert_ne!(e, MaybeScalar::Zero);
     }
 }

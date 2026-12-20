@@ -12,6 +12,7 @@ use secp::{MaybePoint, MaybeScalar, Point};
 /// [`KeyAggContext`].
 #[derive(Clone, Debug)]
 pub(crate) struct SessionValues {
+    #[cfg(feature = "rand")]
     pub(crate) aggregated_nonce: AggNonce,
     pub(crate) b: MaybeScalar,
     pub(crate) e: MaybeScalar,
@@ -37,9 +38,11 @@ impl SessionValues {
         let adapted_nonce = final_nonce + adaptor_point.into();
 
         let nonce_x_bytes = crate::curve::encode(adapted_nonce);
-        let e: MaybeScalar = compute_challenge_hash_tweak(&nonce_x_bytes, &aggregated_pubkey, message);
+        let e: MaybeScalar =
+            compute_challenge_hash_tweak(&nonce_x_bytes, &aggregated_pubkey, message);
 
         Ok(SessionValues {
+            #[cfg(feature = "rand")]
             aggregated_nonce: aggregated_nonce.clone(),
             b,
             e,
@@ -72,8 +75,14 @@ impl SessionValues {
         // combination. Negate the points rather than the scalars, so that a
         // short challenge stays short.
         let rhs = MaybePoint::lincomb_vartime([
-            (MaybePoint::from(individual_pubnonce.R1).negate_if(self.nonce_parity), MaybeScalar::one()),
-            (MaybePoint::from(individual_pubnonce.R2).negate_if(self.nonce_parity), self.b),
+            (
+                MaybePoint::from(individual_pubnonce.R1).negate_if(self.nonce_parity),
+                MaybeScalar::one(),
+            ),
+            (
+                MaybePoint::from(individual_pubnonce.R2).negate_if(self.nonce_parity),
+                self.b,
+            ),
             (effective_pubkey.negate_if(self.challenge_parity), self.e),
         ]);
 
@@ -115,7 +124,10 @@ impl<'a> SessionVerificationContext<'a> {
         message: impl AsRef<[u8]>,
     ) -> Result<Self, VerifyError> {
         let values = SessionValues::new(key_agg_ctx, aggregated_nonce, adaptor_point, message)?;
-        Ok(SessionVerificationContext { key_agg_ctx, values })
+        Ok(SessionVerificationContext {
+            key_agg_ctx,
+            values,
+        })
     }
 
     /// Verifies one signer's partial signature against this session.
@@ -128,7 +140,12 @@ impl<'a> SessionVerificationContext<'a> {
         individual_pubkey: impl Into<Point>,
         individual_pubnonce: &PubNonce,
     ) -> Result<(), VerifyError> {
-        self.values.verify(self.key_agg_ctx, partial_signature, individual_pubkey, individual_pubnonce)
+        self.values.verify(
+            self.key_agg_ctx,
+            partial_signature,
+            individual_pubkey,
+            individual_pubnonce,
+        )
     }
 
     /// Verifies every signer's partial signature in this session at once,
@@ -174,12 +191,19 @@ impl<'a> SessionVerificationContext<'a> {
         if n == 0 {
             return Err(BatchVerifyError::Empty);
         }
-        let session = [SessionBatch { context: self, partial_signatures, pubkeys, pubnonces }];
+        let session = [SessionBatch {
+            context: self,
+            partial_signatures,
+            pubkeys,
+            pubnonces,
+        }];
         let invalid = find_invalid(rng, &session, self.key_agg_ctx, (0..n).map(|i| (0, i)));
         if invalid.is_empty() {
             Ok(())
         } else {
-            Err(BatchVerifyError::Invalid(invalid.into_iter().map(|(_, i)| i).collect()))
+            Err(BatchVerifyError::Invalid(
+                invalid.into_iter().map(|(_, i)| i).collect(),
+            ))
         }
     }
 

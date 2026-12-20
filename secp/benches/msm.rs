@@ -13,66 +13,67 @@
 //! RustCrypto backends only; on secp256k1 (libsecp256k1) the variable-time
 //! functions fall back to constant-time arithmetic.
 
-#[cfg(feature = "secp256k1")]
-fn main() {
-    eprintln!("msm bench: RustCrypto backends only (k256, p384, p521)");
-}
-
-#[cfg(not(feature = "secp256k1"))]
 mod rustcrypto {
-use std::time::Duration;
+    use std::time::Duration;
 
-use criterion::{criterion_group, BenchmarkId, Criterion, Throughput};
-use secp::vartime::msm;
-use secp::{MaybePoint, MaybeScalar, Scalar, G};
+    use criterion::{criterion_group, BenchmarkId, Criterion, Throughput};
+    use secp::vartime::msm;
+    use secp::{MaybePoint, MaybeScalar, Scalar, G};
 
-const SIZES: [usize; 10] = [128, 256, 384, 511, 512, 513, 768, 1024, 2048, 4096];
+    const SIZES: [usize; 10] = [128, 256, 384, 511, 512, 513, 768, 1024, 2048, 4096];
 
-fn terms(n: usize, short: bool) -> Vec<(MaybePoint, MaybeScalar)> {
-    let mut rng = rand::thread_rng();
-    (0..n)
-        .map(|_| {
-            let point = MaybePoint::from(Scalar::random(&mut rng) * G);
-            let scalar = if short {
-                let mut bytes = [0u8; secp::SCALAR_BYTES];
-                rand::RngCore::fill_bytes(&mut rng, &mut bytes[secp::SCALAR_BYTES - 32..]);
-                MaybeScalar::reduce_from(&bytes)
-            } else {
-                MaybeScalar::from(Scalar::random(&mut rng))
-            };
-            (point, scalar)
-        })
-        .collect()
-}
-
-fn bench_msm(c: &mut Criterion) {
-    for short in [false, true] {
-        let name = if short { "msm_256bit_scalars" } else { "msm_full_scalars" };
-        let mut group = c.benchmark_group(name);
-        group.sample_size(10);
-        group.warm_up_time(Duration::from_secs(1));
-        group.measurement_time(Duration::from_secs(3));
-        let all = terms(*SIZES.last().unwrap(), short);
-        for n in SIZES {
-            let t = &all[..n];
-            group.throughput(Throughput::Elements(n as u64));
-            group.bench_with_input(BenchmarkId::new("wnaf", n), t, |b, t| b.iter(|| msm::wnaf(t)));
-            group.bench_with_input(BenchmarkId::new("pippenger", n), t, |b, t| {
-                b.iter(|| msm::pippenger(t, msm::pippenger_window(n)))
-            });
-            group.bench_with_input(BenchmarkId::new("dispatch", n), t, |b, t| {
-                b.iter(|| MaybePoint::lincomb_vartime_slice(t))
-            });
-        }
-        group.finish();
+    fn terms(n: usize, short: bool) -> Vec<(MaybePoint, MaybeScalar)> {
+        let mut rng = rand::thread_rng();
+        (0..n)
+            .map(|_| {
+                let point = MaybePoint::from(Scalar::random(&mut rng) * G);
+                let scalar = if short {
+                    let mut bytes = [0u8; secp::SCALAR_BYTES];
+                    rand::RngCore::fill_bytes(&mut rng, &mut bytes[secp::SCALAR_BYTES - 32..]);
+                    MaybeScalar::reduce_from(&bytes)
+                } else {
+                    MaybeScalar::from(Scalar::random(&mut rng))
+                };
+                (point, scalar)
+            })
+            .collect()
     }
+
+    fn bench_msm(c: &mut Criterion) {
+        for short in [false, true] {
+            let name = if short {
+                "msm_256bit_scalars"
+            } else {
+                "msm_full_scalars"
+            };
+            let mut group = c.benchmark_group(name);
+            group.sample_size(10);
+            group.warm_up_time(Duration::from_secs(1));
+            group.measurement_time(Duration::from_secs(3));
+            let all = terms(*SIZES.last().unwrap(), short);
+            for n in SIZES {
+                let t = &all[..n];
+                group.throughput(Throughput::Elements(n as u64));
+                group.bench_with_input(BenchmarkId::new("wnaf", n), t, |b, t| {
+                    b.iter(|| msm::wnaf(t))
+                });
+                group.bench_with_input(BenchmarkId::new("pippenger", n), t, |b, t| {
+                    b.iter(|| msm::pippenger(t, msm::pippenger_window(n)))
+                });
+                group.bench_with_input(BenchmarkId::new("dispatch", n), t, |b, t| {
+                    b.iter(|| MaybePoint::lincomb_vartime_slice(t))
+                });
+            }
+            group.finish();
+        }
+    }
+
+    criterion_group!(benches, bench_msm);
 }
 
-criterion_group!(benches, bench_msm);
-}
-
-#[cfg(not(feature = "secp256k1"))]
 fn main() {
     rustcrypto::benches();
-    criterion::Criterion::default().configure_from_args().final_summary();
+    criterion::Criterion::default()
+        .configure_from_args()
+        .final_summary();
 }

@@ -3,12 +3,14 @@
 
 use musig2::secp::{MaybeScalar, Point, Scalar};
 use musig2::{
-    AdaptorSignature, FirstRound, KeyAggContext, LiftedSignature, PartialSignature,
-    SecNonceSpices, SecondRound,
+    AdaptorSignature, FirstRound, KeyAggContext, LiftedSignature, PartialSignature, SecNonceSpices,
+    SecondRound,
 };
 
 fn session(n: usize, adaptor_point: Point, message: &'static [u8]) -> (Point, AdaptorSignature) {
-    let seckeys: Vec<Scalar> = (0..n).map(|_| Scalar::random(&mut rand::rngs::OsRng)).collect();
+    let seckeys: Vec<Scalar> = (0..n)
+        .map(|_| Scalar::random(&mut rand::rngs::OsRng))
+        .collect();
     let key_agg_ctx = KeyAggContext::new(seckeys.iter().map(|sk| sk.base_point_mul())).unwrap();
 
     let mut first_rounds: Vec<FirstRound> = (0..n)

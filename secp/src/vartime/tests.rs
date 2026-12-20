@@ -21,7 +21,10 @@ fn vartime_matches_constant_time() {
         let short = MaybeScalar::from(Scalar::reduce_from(&bytes));
         assert_eq!(MaybePoint::lincomb_vartime([(p, short)]), short * p);
     }
-    assert_eq!(MaybeScalar::Zero.base_point_mul_vartime(), MaybePoint::Infinity);
+    assert_eq!(
+        MaybeScalar::Zero.base_point_mul_vartime(),
+        MaybePoint::Infinity
+    );
     let terms: Vec<(MaybePoint, MaybeScalar)> = (0..9)
         .map(|_| {
             (
@@ -35,18 +38,31 @@ fn vartime_matches_constant_time() {
     assert_eq!(MaybePoint::lincomb_vartime_slice(&[]), MaybePoint::Infinity);
     // Above the Pippenger threshold.
     let big: Vec<(MaybePoint, MaybeScalar)> = (0..600)
-        .map(|i| (terms[i % terms.len()].0, MaybeScalar::from(Scalar::random(&mut rng))))
+        .map(|i| {
+            (
+                terms[i % terms.len()].0,
+                MaybeScalar::from(Scalar::random(&mut rng)),
+            )
+        })
         .collect();
     let expected_big: MaybePoint = big.iter().map(|&(p, k)| k * p).sum();
     assert_eq!(MaybePoint::lincomb_vartime_slice(&big), expected_big);
-    #[cfg(all(any(feature = "k256", feature = "p384", feature = "p521"), not(feature = "secp256k1")))]
+
     for window in 2..=9 {
-        assert_eq!(super::pippenger(&terms, window), expected, "window {window}");
+        assert_eq!(
+            super::pippenger(&terms, window),
+            expected,
+            "window {window}"
+        );
         let mut with_gaps = terms.clone();
         with_gaps[3].0 = MaybePoint::Infinity;
         with_gaps[5].1 = MaybeScalar::Zero;
         let expected: MaybePoint = with_gaps.iter().map(|&(p, k)| k * p).sum();
-        assert_eq!(super::pippenger(&with_gaps, window), expected, "window {window}");
+        assert_eq!(
+            super::pippenger(&with_gaps, window),
+            expected,
+            "window {window}"
+        );
     }
     let p = MaybePoint::from(Scalar::one() * G);
     assert_eq!(
@@ -65,7 +81,7 @@ fn vartime_matches_constant_time() {
 ///  --lib msm_timing -- --ignored --nocapture`
 #[test]
 #[ignore]
-#[cfg(all(any(feature = "k256", feature = "p384", feature = "p521"), not(feature = "secp256k1")))]
+
 fn msm_timing() {
     use std::time::Instant;
     let mut rng = rand::thread_rng();
@@ -99,7 +115,7 @@ fn msm_timing() {
 /// Both sides of the Pippenger threshold, and both methods at each size,
 /// agree with the constant-time sum, for full-width and 256-bit scalars.
 #[test]
-#[cfg(all(any(feature = "k256", feature = "p384", feature = "p521"), not(feature = "secp256k1")))]
+
 fn dispatch_boundary_matches_constant_time() {
     let mut rng = rand::thread_rng();
     let t = super::PIPPENGER_THRESHOLD;
@@ -131,11 +147,22 @@ fn dispatch_boundary_matches_constant_time() {
             })
             .collect();
         for n in [t - 1, t, t + 1] {
-            let terms: Vec<(MaybePoint, MaybeScalar)> =
-                points[..n].iter().copied().zip(scalars[..n].iter().copied()).collect();
-            let log: MaybeScalar = logs[..n].iter().zip(&scalars[..n]).map(|(&d, &k)| d * k).sum();
+            let terms: Vec<(MaybePoint, MaybeScalar)> = points[..n]
+                .iter()
+                .copied()
+                .zip(scalars[..n].iter().copied())
+                .collect();
+            let log: MaybeScalar = logs[..n]
+                .iter()
+                .zip(&scalars[..n])
+                .map(|(&d, &k)| d * k)
+                .sum();
             let expected = log * G;
-            assert_eq!(MaybePoint::lincomb_vartime_slice(&terms), expected, "dispatch n={n} short={short}");
+            assert_eq!(
+                MaybePoint::lincomb_vartime_slice(&terms),
+                expected,
+                "dispatch n={n} short={short}"
+            );
             assert_eq!(super::wnaf(&terms), expected, "wnaf n={n} short={short}");
             assert_eq!(
                 super::pippenger(&terms, super::pippenger_window(n)),
@@ -144,7 +171,15 @@ fn dispatch_boundary_matches_constant_time() {
             );
         }
     }
-    for (n, w) in [(1, 4), (128, 4), (511, 5), (512, 6), (1024, 7), (4096, 9), (1 << 20, 10)] {
+    for (n, w) in [
+        (1, 4),
+        (128, 4),
+        (511, 5),
+        (512, 6),
+        (1024, 7),
+        (4096, 9),
+        (1 << 20, 10),
+    ] {
         assert_eq!(super::pippenger_window(n), w, "window for {n}");
     }
 }
@@ -154,7 +189,7 @@ fn dispatch_boundary_matches_constant_time() {
 /// digit carries into the extra window) and all-zero input must all match
 /// the expected sum, for every window.
 #[test]
-#[cfg(all(any(feature = "k256", feature = "p384", feature = "p521"), not(feature = "secp256k1")))]
+
 fn pippenger_with_short_and_mixed_scalars() {
     let mut rng = rand::thread_rng();
     let q = Scalar::random(&mut rng);
@@ -185,25 +220,48 @@ fn pippenger_with_short_and_mixed_scalars() {
         vec![256; 40],
         vec![1; 40],
         (0..40).map(|i| if i % 3 == 0 { 256 } else { 64 }).collect(),
-        (0..40).map(|i| [5, 6, 7, 8, 12, 24, 30, 36, 60, 64][i % 10]).collect(),
-        (0..40).map(|i| if i == 7 { 8 * crate::SCALAR_BYTES - 7 } else { 128 }).collect(),
+        (0..40)
+            .map(|i| [5, 6, 7, 8, 12, 24, 30, 36, 60, 64][i % 10])
+            .collect(),
+        (0..40)
+            .map(|i| {
+                if i == 7 {
+                    8 * crate::SCALAR_BYTES - 7
+                } else {
+                    128
+                }
+            })
+            .collect(),
     ];
     for widths in &cases {
-        let scalars: Vec<MaybeScalar> = widths.iter().map(|&b| scalar_of_width(b.min(crate::SCALAR_BYTES * 8 - 8), &mut rng)).collect();
-        let terms: Vec<(MaybePoint, MaybeScalar)> = points.iter().copied().zip(scalars.iter().copied()).collect();
+        let scalars: Vec<MaybeScalar> = widths
+            .iter()
+            .map(|&b| scalar_of_width(b.min(crate::SCALAR_BYTES * 8 - 8), &mut rng))
+            .collect();
+        let terms: Vec<(MaybePoint, MaybeScalar)> = points
+            .iter()
+            .copied()
+            .zip(scalars.iter().copied())
+            .collect();
         let log: MaybeScalar = logs.iter().zip(&scalars).map(|(&d, &k)| d * k).sum();
         let expected = log * G;
         for window in 2..=10 {
-            assert_eq!(super::pippenger(&terms, window), expected, "window {window} widths {:?}", &widths[..4]);
+            assert_eq!(
+                super::pippenger(&terms, window),
+                expected,
+                "window {window} widths {:?}",
+                &widths[..4]
+            );
         }
     }
-    let zeros: Vec<(MaybePoint, MaybeScalar)> = points.iter().map(|&p| (p, MaybeScalar::Zero)).collect();
+    let zeros: Vec<(MaybePoint, MaybeScalar)> =
+        points.iter().map(|&p| (p, MaybeScalar::Zero)).collect();
     assert_eq!(super::pippenger(&zeros, 5), MaybePoint::Infinity);
     assert_eq!(super::pippenger(&[], 5), MaybePoint::Infinity);
 }
 
 #[test]
-#[cfg(all(any(feature = "k256", feature = "p384", feature = "p521"), not(feature = "secp256k1")))]
+
 fn significant_bits_of_encodings() {
     assert_eq!(super::pippenger::significant_bits(&[0, 0, 0]), 0);
     assert_eq!(super::pippenger::significant_bits(&[0, 0, 1]), 1);

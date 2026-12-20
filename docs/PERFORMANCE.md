@@ -1,4 +1,12 @@
+> Historical record from the multi-curve implementation. Current builds support only P-521; see the root README for current commands.
+
 # Performance across curves
+
+For the newer 2026-12-18 secp256k1 MuSig2 versus P-521 comparison, see the
+[README performance tables](../README.md#performance-compared-with-secp256k1-musig2).
+The measurements below are the earlier 2026-12-09 run and are retained as
+optimization history. Its reproduction commands require the corresponding
+historical source, including the now-removed `curves` benchmark.
 
 Measurements from `musig2/benches/curves.rs`, run with criterion after the fixes
 at the end of this document: one pinned core of a shared Xeon Platinum 8375C,

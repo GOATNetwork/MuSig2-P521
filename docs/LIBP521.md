@@ -45,7 +45,7 @@ All of it is libp521 draft 4; the crate adds nothing of its own here.
 The crate's API keeps its BIP-327 tag names; on P-521 they map to libp521's
 (`KeyAgg list` to `musig/list`, `KeyAgg coefficient` to `musig/weight`,
 `MuSig/noncecoef` to `musig/binding`, `BIP0340/*` to `schnorr/*`). A
-[`TaggedHash`](../musig2/src/ciphersuite/mod.rs) field is one frame, so
+[`TaggedHash`](../musig2/src/ciphersuite.rs) field is one frame, so
 `update(a).update(b)` hashes `F(a) ‖ F(b)`.
 
 ## Draft 5: 256-bit challenge (experimental)

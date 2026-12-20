@@ -11,11 +11,10 @@ use rand::SeedableRng as _;
 
 use subtle::ConstantTimeEq as _;
 
-/// Create a [BIP340-compatible](https://github.com/bitcoin/bips/blob/master/bip-0340.mediawiki)
-/// Schnorr adaptor signature on the given message with a single private key.
+/// Create a libp521 Schnorr adaptor signature on the given message with a single private key.
 ///
 /// The resulting signature is verifiably encrypted under the given `adaptor_point`,
-/// such that it can only be considered valid under BIP340 if it is then
+/// such that it can only be considered valid under libp521 if it is then
 /// _adapted_ using the discrete log of `adaptor_point`. See
 /// [`AdaptorSignature::adapt`] to decrypt it once you know the adaptor secret.
 ///
@@ -49,13 +48,15 @@ pub fn sign_solo_adaptor(
 
     // libp521 derives an adaptor pre-signature's nonce under its own tag and
     // binds the adaptor point: k = H("schnorr/adaptor/nonce", w, C(P), C(T), m).
-    #[cfg(feature = "p521")]
+
     let rand = match adaptor_point {
-        MaybePoint::Infinity => crate::ciphersuite::TaggedHash::new(crate::hash::tags::BIP0340_NONCE)
-            .update(&t)
-            .update(&crate::curve::encode(pubkey))
-            .update(message.as_ref())
-            .to_scalar(),
+        MaybePoint::Infinity => {
+            crate::ciphersuite::TaggedHash::new(crate::hash::tags::BIP0340_NONCE)
+                .update(&t)
+                .update(&crate::curve::encode(pubkey))
+                .update(message.as_ref())
+                .to_scalar()
+        }
         MaybePoint::Valid(_) => crate::ciphersuite::TaggedHash::new(b"schnorr/adaptor/nonce")
             .update(&t)
             .update(&crate::curve::encode(pubkey))
@@ -63,13 +64,6 @@ pub fn sign_solo_adaptor(
             .update(message.as_ref())
             .to_scalar(),
     };
-
-    #[cfg(not(feature = "p521"))]
-    let rand = crate::ciphersuite::TaggedHash::new(crate::hash::tags::BIP0340_NONCE)
-        .update(&t)
-        .update(&crate::curve::encode(pubkey))
-        .update(message.as_ref())
-        .to_scalar();
 
     // BIP340 says to fail if we get a nonce reducing to zero, but this is so
     // unlikely that the failure condition is not worth it. Default to 1 instead.
@@ -147,10 +141,16 @@ pub fn verify_single_adaptor(
 
     // If the adapted nonce is odd-parity, the signer should have negated their nonce
     // when signing.
-    let effective_nonce = if bool::from(crate::curve::parity_maybe(adapted_nonce)) { -R } else { R };
+    let effective_nonce = if bool::from(crate::curve::parity_maybe(adapted_nonce)) {
+        -R
+    } else {
+        R
+    };
 
     // sG = R + eD, with public inputs only, so in variable time.
-    if s.base_point_mul_vartime() != effective_nonce + MaybePoint::lincomb_vartime([(pubkey.into(), e)]) {
+    if s.base_point_mul_vartime()
+        != effective_nonce + MaybePoint::lincomb_vartime([(pubkey.into(), e)])
+    {
         return Err(BadSignature);
     }
 
@@ -223,8 +223,11 @@ impl BatchVerificationRow {
         signature: LiftedSignature,
     ) -> Self {
         let pubkey = pubkey.into();
-        let challenge =
-            compute_challenge_hash_tweak(&crate::curve::encode(signature.R), &pubkey, message.as_ref());
+        let challenge = compute_challenge_hash_tweak(
+            &crate::curve::encode(signature.R),
+            &pubkey,
+            message.as_ref(),
+        );
 
         BatchVerificationRow {
             pubkey,
@@ -288,11 +291,8 @@ impl BatchVerificationRow {
 pub fn verify_batch(rows: &[BatchVerificationRow]) -> Result<(), VerifyError> {
     // Seed the CSPRNG
     let mut rng = {
-        let mut seed_state = crate::hash::TaggedHashState::new(
-            crate::hash::Sha256Hasher,
-            crate::hash::tags::BIP0340_BATCH,
-            32,
-        );
+        use sha2::Digest as _;
+        let mut seed_state = crate::tagged_hashes::BIP0340_BATCH_TAG_HASHER.clone();
 
         // Challenges commit to the pubkey, nonce, and message. That's why
         // we're not explicitly seeding the RNG with the pubkey, nonce, and message
@@ -304,7 +304,7 @@ pub fn verify_batch(rows: &[BatchVerificationRow]) -> Result<(), VerifyError> {
         for row in rows {
             seed_state.update(&row.s.serialize());
         }
-        rand::rngs::StdRng::from_seed(seed_state.finalize_array())
+        rand::rngs::StdRng::from_seed(seed_state.finalize().into())
     };
 
     let mut lhs = MaybeScalar::Zero;
@@ -331,144 +331,5 @@ pub fn verify_batch(rows: &[BatchVerificationRow]) -> Result<(), VerifyError> {
         Ok(())
     } else {
         Err(VerifyError::BadSignature)
-    }
-}
-
-// Fork note: gated out under p384. These tests embed secp256k1 test
-// vectors -- BIP-340 CSV rows, fixed 32- and 64-byte arrays -- and are
-// not meaningful for a wider curve. P-384 coverage lives in
-// tests/p384_e2e.rs and tests/p384_musig2.rs.
-#[cfg(all(test, not(feature = "p384"), not(feature = "p521")))]
-mod tests {
-    use super::*;
-    use crate::{testhex, BinaryEncoding, CompactSignature};
-    use secp::Scalar;
-
-    #[test]
-    fn test_bip340_signatures() {
-        const BIP340_TEST_VECTORS: &[u8] = include_bytes!("test_vectors/bip340_vectors.csv");
-
-        #[derive(serde::Deserialize)]
-        struct TestVectorRecord {
-            index: usize,
-            #[serde(rename = "secret key")]
-            seckey: Option<Scalar>,
-            #[serde(rename = "public key", deserialize_with = "testhex::deserialize")]
-            pubkey_x: [u8; 32],
-            #[serde(deserialize_with = "testhex::deserialize")]
-            aux_rand: Vec<u8>,
-            #[serde(deserialize_with = "testhex::deserialize")]
-            message: Vec<u8>,
-            signature: String,
-            #[serde(rename = "verification result")]
-            verification_result: String,
-            comment: String,
-        }
-
-        let mut csv_reader = csv::Reader::from_reader(BIP340_TEST_VECTORS);
-
-        let mut valid_sigs_batch = Vec::<BatchVerificationRow>::new();
-
-        for result in csv_reader.deserialize() {
-            let record: TestVectorRecord = result.expect("failed to parse BIP340 test vector");
-
-            let pubkey = match Point::lift_x(&record.pubkey_x) {
-                Ok(p) => p,
-                Err(_) => {
-                    if record.verification_result == "TRUE" {
-                        panic!(
-                            "expected verification to succeed on invalid public key {}",
-                            base16ct::lower::encode_string(&record.pubkey_x)
-                        );
-                    }
-                    continue; // not a test case we have to worry about.
-                }
-            };
-
-            let test_vec_signature: [u8; 64] = base16ct::mixed::decode_vec(&record.signature)
-                .unwrap_or_else(|_| panic!("invalid signature hex: {}", record.signature))
-                .try_into()
-                .expect("invalid signature length");
-
-            if let Some(seckey) = record.seckey {
-                let aux_rand =
-                    <[u8; 32]>::try_from(record.aux_rand.as_slice()).unwrap_or_else(|_| {
-                        panic!(
-                            "invalid aux_rand: {}",
-                            base16ct::lower::encode_string(&record.aux_rand)
-                        )
-                    });
-
-                let created_signature: CompactSignature =
-                    sign_solo(seckey, &record.message, aux_rand);
-
-                assert_eq!(
-                    created_signature.to_bytes(),
-                    test_vec_signature,
-                    "test vector signature does not match for test vector {}; {}",
-                    record.index,
-                    &record.comment
-                );
-
-                // Test adaptor signatures
-                {
-                    let adaptor_secret = MaybeScalar::Valid(seckey); // arbitrary secret
-                    let adaptor_point = adaptor_secret * G;
-                    let adaptor_signature =
-                        sign_solo_adaptor(seckey, &record.message, aux_rand, adaptor_point);
-
-                    verify_single_adaptor(
-                        pubkey,
-                        &adaptor_signature,
-                        &record.message,
-                        adaptor_point,
-                    )
-                    .expect("failed to verify valid adaptor signature");
-
-                    // Ensure the decrypted signature is valid.
-                    let valid_sig = adaptor_signature.adapt(adaptor_secret).unwrap();
-                    verify_single(pubkey, valid_sig, &record.message)
-                        .expect("failed to verify decrypted adaptor signature");
-
-                    // Ensure observers can learn the adaptor secret from published signatures.
-                    let revealed: MaybeScalar = adaptor_signature
-                        .reveal_secret(&valid_sig)
-                        .expect("decrypted signature should reveal adaptor secret");
-                    assert_eq!(revealed, adaptor_secret);
-                }
-            }
-
-            let verify_result = verify_single(pubkey, test_vec_signature, &record.message);
-            match record.verification_result.as_str() {
-                "TRUE" => {
-                    verify_result.unwrap_or_else(|_| {
-                        panic!(
-                            "verification should pass for signature {} - {}",
-                            &record.signature, record.comment
-                        )
-                    });
-                    valid_sigs_batch.push(BatchVerificationRow::from_signature(
-                        pubkey,
-                        record.message,
-                        LiftedSignature::try_from(test_vec_signature).unwrap(),
-                    ));
-                }
-
-                "FALSE" => {
-                    assert_eq!(
-                        verify_result,
-                        Err(VerifyError::BadSignature),
-                        "verification should fail for signature {} - {}",
-                        &record.signature,
-                        record.comment
-                    );
-                }
-
-                s => panic!("unexpected verification result column value: {}", s),
-            };
-        }
-
-        // test batch verification
-        verify_batch(&valid_sigs_batch).expect("batch verification failed");
     }
 }

@@ -5,16 +5,16 @@
 //! arithmetic. Signers check their own shares with constant-time arithmetic
 //! in [`crate::signing`] instead.
 
-mod context;
 #[cfg(feature = "rand")]
 mod combination;
+mod context;
 #[cfg(feature = "rand")]
 mod cross_session;
 #[cfg(feature = "rand")]
 mod fault;
 
-pub use context::SessionVerificationContext;
 pub(crate) use context::SessionValues;
+pub use context::SessionVerificationContext;
 
 /// The most terms one batch combination holds. A batch whose combination
 /// would be larger is checked in chunks (see
@@ -25,7 +25,9 @@ pub(crate) use context::SessionValues;
 /// each chunk adds one `s * G` and its own key terms.
 pub const MAX_BATCH_TERMS: usize = 1 << 15;
 #[cfg(feature = "rand")]
-pub use cross_session::{verify_batch_across_sessions, verify_complete_committees_across_sessions, SessionBatch};
+pub use cross_session::{
+    verify_batch_across_sessions, verify_complete_committees_across_sessions, SessionBatch,
+};
 
 use crate::errors::VerifyError;
 use crate::{AggNonce, KeyAggContext, PartialSignature, PubNonce};
@@ -50,8 +52,11 @@ pub fn verify_partial_adaptor(
     individual_pubnonce: &PubNonce,
     message: impl AsRef<[u8]>,
 ) -> Result<(), VerifyError> {
-    SessionVerificationContext::new(key_agg_ctx, aggregated_nonce, adaptor_point, message)?
-        .verify(partial_signature, individual_pubkey, individual_pubnonce)
+    SessionVerificationContext::new(key_agg_ctx, aggregated_nonce, adaptor_point, message)?.verify(
+        partial_signature,
+        individual_pubkey,
+        individual_pubnonce,
+    )
 }
 
 /// Verify a partial signature, usually from an untrusted co-signer.

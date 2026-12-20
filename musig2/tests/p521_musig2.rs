@@ -2,13 +2,10 @@
 //!
 //! Run with: cargo test --no-default-features --features p521,rand --test p521_musig2
 
-#![cfg(feature = "p521")]
-
 use musig2::secp::{Point, Scalar};
 use musig2::{
-    aggregate_partial_signatures, sign_partial, verify_partial, AggNonce,
-    CompactSignature, KeyAggContext, LiftedSignature, PartialSignature, PubNonce,
-    SecNonce,
+    aggregate_partial_signatures, sign_partial, verify_partial, AggNonce, CompactSignature,
+    KeyAggContext, LiftedSignature, PartialSignature, PubNonce, SecNonce,
 };
 
 fn run_session(signers: usize, message: &[u8]) -> Result<(), String> {
@@ -24,8 +21,7 @@ fn run_session(signers: usize, message: &[u8]) -> Result<(), String> {
         .iter()
         .map(|sk| SecNonce::build_with_seckey(&mut rand::rngs::OsRng, *sk).build())
         .collect();
-    let pubnonces: Vec<PubNonce> =
-        secnonces.iter().map(|sn| sn.public_nonce()).collect();
+    let pubnonces: Vec<PubNonce> = secnonces.iter().map(|sn| sn.public_nonce()).collect();
 
     let aggnonce = AggNonce::sum(pubnonces.iter());
 
@@ -51,13 +47,9 @@ fn run_session(signers: usize, message: &[u8]) -> Result<(), String> {
         .map_err(|e| format!("verify_partial signer {i}: {e}"))?;
     }
 
-    let agg: LiftedSignature = aggregate_partial_signatures(
-        &keyagg_ctx,
-        &aggnonce,
-        psigs.clone(),
-        message,
-    )
-    .map_err(|e| format!("aggregate: {e}"))?;
+    let agg: LiftedSignature =
+        aggregate_partial_signatures(&keyagg_ctx, &aggnonce, psigs.clone(), message)
+            .map_err(|e| format!("aggregate: {e}"))?;
 
     let agg_pk: Point = keyagg_ctx.aggregated_pubkey();
     musig2::verify_single(agg_pk, CompactSignature::from(agg), message)
@@ -87,10 +79,8 @@ fn aggregate_differs_per_session() {
     let seckey = Scalar::random(&mut rand::rngs::OsRng);
     let message = b"same message, different nonces";
 
-    let s1: LiftedSignature =
-        musig2::sign_solo(seckey, message, &mut rand::rngs::OsRng);
-    let s2: LiftedSignature =
-        musig2::sign_solo(seckey, message, &mut rand::rngs::OsRng);
+    let s1: LiftedSignature = musig2::sign_solo(seckey, message, &mut rand::rngs::OsRng);
+    let s2: LiftedSignature = musig2::sign_solo(seckey, message, &mut rand::rngs::OsRng);
 
     assert_ne!(
         s1.compact().serialize(),

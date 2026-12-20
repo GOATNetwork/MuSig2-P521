@@ -2,47 +2,31 @@
 name = "secp"
 version = "0.3.0"
 edition = "2021"
-# Forked from conduition/secp; upstream authorship is kept. See NOTICE and
-# docs/PROVENANCE.md at the repository root.
 authors = ["conduition <conduition@proton.me>"]
-description = "Elliptic curve arithmetic over secp256k1, P-384 and P-521 with constant-time and public variable-time paths. Fork of conduition/secp."
+description = "Elliptic curve arithmetic over P-521 with constant-time and public variable-time paths. Fork of conduition/secp."
 readme = "README.md"
-keywords = ["secp256k1", "p521", "elliptic", "curve", "schnorr"]
+keywords = ["p521", "elliptic", "curve", "schnorr"]
 license = "Unlicense"
-repository = "https://github.com/GOATNetwork/XMuSig2"
+repository = "https://github.com/GOATNetwork/MuSig2-P521"
 publish = false
 
 [package.metadata.docs.rs]
 all-features = true
 
 [features]
-default = ["secp256k1"]
-secp256k1 = ["dep:secp256k1"]
-k256 = ["dep:k256"]
-# Fork addition: a wider curve, to test what retargeting requires.
-# P-384's order is 384 bits and byte-aligned, so it isolates the width
-# question from the unaligned-order question.
-p384 = ["dep:p384"]
-# Fork addition: P-521. The order is 521 bits, which is not a multiple of 8, so
-# the scalar width (66 bytes) overshoots the order by 7 bits. That is the case
-# the width analysis in ADVERSARIAL.md is about.
-p521 = ["dep:p521"]
-secp256k1-invert = ["dep:crypto-bigint"]
+default = []
+p521 = []
 num-traits = ["dep:num-traits"]
-rand = ["dep:rand", "secp256k1?/rand-std"]
+rand = ["dep:rand"]
 cli-rng = ["rand", "rand/std"]
-serde = ["dep:serde", "secp256k1?/serde", "dep:serdect"]
+serde = ["dep:serde", "dep:serdect"]
 
 [dependencies]
 base16ct = { version = "0.2", default-features = false }
 once_cell = { version = "1.18", default-features = false, features = ["std"] }
 subtle = { version = "2", default-features = false, features = ["std", "const-generics"] }
 
-secp256k1 = { version = "0.29", default-features = false, optional = true, features = ["std"] }
-k256 = { version = "0.14", default-features = false, optional = true, features = ["std", "arithmetic", "precomputed-tables"] }
-p384 = { version = "0.14", default-features = false, optional = true, features = ["arithmetic", "precomputed-tables", "std"] }
-p521 = { version = "0.14", default-features = false, optional = true, features = ["arithmetic", "ecdsa", "precomputed-tables", "std"] }
-crypto-bigint = { version = "0.7", default-features = false, optional = true }
+p521 = { version = "0.14", default-features = false, features = ["arithmetic", "ecdsa", "precomputed-tables", "std"] }
 num-traits = { version = "0.2", default-features = false, optional = true }
 rand = { version = "0.8", default-features = false, optional = true }
 serde = { version = "1.0", default-features = false, optional = true }
@@ -50,12 +34,10 @@ serdect = { version = "0.2", default-features = false, optional = true, features
 
 [dev-dependencies]
 criterion = "0.8.2"
-crypto-bigint = "0.7"
 hex = "0.4.3"
 rand = "0.8.5"
 serde = { version = "1.0.188", features = ["serde_derive"] }
 serde_json = "1.0.107"
-sha2 = "0.10.8"
 
 [[bench]]
 name = "msm"

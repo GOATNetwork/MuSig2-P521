@@ -108,7 +108,10 @@ pub fn verify_complete_committees_across_sessions<R: rand::RngCore + rand::Crypt
         if session.pubkeys.len() != n || session.pubnonces.len() != n {
             return Err(E::LengthMismatch(j));
         }
-        match session.context.committee_mismatch(&committee, session.pubkeys, session.pubnonces) {
+        match session
+            .context
+            .committee_mismatch(&committee, session.pubkeys, session.pubnonces)
+        {
             Some(CommitteeMismatch::Keys) => return Err(E::NotCommittee(j)),
             Some(CommitteeMismatch::Nonces) => return Err(E::NonceMismatch(j)),
             None => {}

@@ -97,8 +97,11 @@ mod signing_tests {
 
         let from_seckey: CompactSignature =
             sign_solo(seckey, message, [0xAB; crate::widths::NONCE_SEED]);
-        let from_keypair: CompactSignature =
-            sign_solo(Keypair::new(seckey), message, [0xAB; crate::widths::NONCE_SEED]);
+        let from_keypair: CompactSignature = sign_solo(
+            Keypair::new(seckey),
+            message,
+            [0xAB; crate::widths::NONCE_SEED],
+        );
 
         assert_eq!(from_seckey, from_keypair);
         verify_single(seckey.base_point_mul(), from_keypair, message).unwrap();
@@ -145,7 +148,8 @@ mod signing_tests {
 
         let secnonce =
             SecNonce::build_with_seckey([0x01; crate::widths::NONCE_SEED], keypairs[0]).build();
-        let other = SecNonce::build_with_seckey([0x02; crate::widths::NONCE_SEED], keypairs[1]).build();
+        let other =
+            SecNonce::build_with_seckey([0x02; crate::widths::NONCE_SEED], keypairs[1]).build();
         let aggnonce = AggNonce::sum([secnonce.public_nonce(), other.public_nonce()]);
 
         let result: Result<PartialSignature, _> =

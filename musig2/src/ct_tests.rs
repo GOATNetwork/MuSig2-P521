@@ -116,7 +116,11 @@ fn max_t<I>(
         let (mut f, mut r) = (Vec::new(), Vec::new());
         for (&t, &is_random) in times.iter().zip(&classes) {
             if t <= limit {
-                if is_random { r.push(t as f64) } else { f.push(t as f64) }
+                if is_random {
+                    r.push(t as f64)
+                } else {
+                    f.push(t as f64)
+                }
             }
         }
         let t = welch_t(&f, &r);
@@ -165,12 +169,15 @@ fn control_early_exit_compare_leaks() {
             black_box(naive_eq(black_box(x), &target));
         },
     );
-    assert!(t > THRESHOLD, "the harness did not detect a known leak (|t| = {t:.2})");
+    assert!(
+        t > THRESHOLD,
+        "the harness did not detect a known leak (|t| = {t:.2})"
+    );
 }
 
 /// libp521's `H`: 66 hash bytes reduced mod n over all 528 bits. It reduces
 /// every nonce hash, whose input holds the secret key.
-#[cfg(feature = "p521")]
+
 #[test]
 #[ignore]
 fn libp521_hash_reduction() {
@@ -180,7 +187,7 @@ fn libp521_hash_reduction() {
         || [0xFFu8; W],
         random_bytes,
         |x| {
-            black_box(super::suite::reduce(x));
+            black_box(super::reduce(x));
         },
     );
     assert!(t < THRESHOLD, "timing depends on the input (|t| = {t:.2})");
@@ -238,7 +245,10 @@ fn nonce_generation() {
             black_box(&nonce);
         },
     );
-    assert!(t < THRESHOLD, "timing depends on the secret key (|t| = {t:.2})");
+    assert!(
+        t < THRESHOLD,
+        "timing depends on the secret key (|t| = {t:.2})"
+    );
 }
 
 /// Solo Schnorr signing, end to end: nonce derivation, `kG`, challenge and
@@ -253,32 +263,18 @@ fn sign_solo() {
         || crate::Keypair::new(secp::Scalar::one()),
         |rng| crate::Keypair::new(random_scalar(rng)),
         |keypair| {
-            let sig: crate::LiftedSignature =
-                crate::sign_solo(keypair.clone(), b"timing", [0x5Au8; crate::widths::NONCE_SEED]);
+            let sig: crate::LiftedSignature = crate::sign_solo(
+                keypair.clone(),
+                b"timing",
+                [0x5Au8; crate::widths::NONCE_SEED],
+            );
             black_box(sig);
         },
     );
-    assert!(t < THRESHOLD, "timing depends on the secret key (|t| = {t:.2})");
-}
-
-/// P-384's hash to scalar: RFC 9380 `hash_to_field` with
-/// `expand_message_xmd(SHA-384)`, a 72-byte expansion reduced mod n. It
-/// reduces every protocol hash, the nonce hashes over the secret key among
-/// them. The hashed input is the class.
-#[cfg(feature = "p384")]
-#[test]
-#[ignore]
-fn p384_hash_to_scalar() {
-    let t = max_t(
-        "ciphersuite hash_to_scalar (RFC 9380)",
-        samples(200_000),
-        || vec![vec![0xFFu8; W]],
-        |rng| vec![random_bytes(rng).to_vec()],
-        |fields| {
-            black_box(super::suite::hash_to_scalar(b"timing", fields));
-        },
+    assert!(
+        t < THRESHOLD,
+        "timing depends on the secret key (|t| = {t:.2})"
     );
-    assert!(t < THRESHOLD, "timing depends on the input (|t| = {t:.2})");
 }
 
 /// Base-point multiplication `dG` alone, the public-key derivation that
@@ -298,7 +294,10 @@ fn base_point_mul() {
             black_box(sk.base_point_mul());
         },
     );
-    assert!(t < THRESHOLD, "timing depends on the secret key (|t| = {t:.2})");
+    assert!(
+        t < THRESHOLD,
+        "timing depends on the secret key (|t| = {t:.2})"
+    );
 }
 
 /// As `base_point_mul`, with a fixed dense key instead of one: a leak only
@@ -316,5 +315,8 @@ fn base_point_mul_dense_fixed_key() {
             black_box(sk.base_point_mul());
         },
     );
-    assert!(t < THRESHOLD, "timing depends on the secret key (|t| = {t:.2})");
+    assert!(
+        t < THRESHOLD,
+        "timing depends on the secret key (|t| = {t:.2})"
+    );
 }
