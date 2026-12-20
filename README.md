@@ -20,6 +20,24 @@ The functional API and `FirstRound` / `SecondRound` API are retained, along
 with adaptor signatures, session verification, and batch verification.
 See the [API guide](musig2/doc/API.md).
 
+## Paper
+
+**A 256-Bit Challenge for MuSig2-P521: An AOMDL Reduction for Dynamic Signer
+Sets**, Stephen Duan, GOAT Network — preprint, revision 5.
+[PDF](docs/paper/MuSig2-P521-r5.pdf) ·
+[LaTeX source](docs/paper/MuSig2-P521-r5.tex).
+
+The paper studies the optional Draft 5 profile and presents a reduction in
+the algebraic group and random oracle models for ordinary untweaked
+signatures with ideal nonces and adaptive signer lists. Its theorem does
+not cover concrete nonce derivation, arbitrary byte-level adversaries,
+adaptor signatures, tweaks, or randomized batch acceptance.
+
+The implementation correspondence refers to revision `476b20d`, before the
+P-521-only cleanup. The paper also reports the existing Draft 4/5
+[verification measurements](docs/BENCHMARK-MATRIX.md), without rerunning
+them. Draft 4 remains the default implementation profile.
+
 ## Performance compared with secp256k1 MuSig2
 
 These are the recorded measurements from 2026-12-18, preserved from the
