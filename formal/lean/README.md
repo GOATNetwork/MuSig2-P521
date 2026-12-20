@@ -133,23 +133,61 @@ The more specialized endpoint `Audit.Finite.Source.reduction` constructs
   2^256 when B bounds installed residues. Challenge.fits bounds all
   recorded comparisons by C(s + sB + 1). Source.challengeClean excludes
   all three recorded target families on a clean execution.
+* RosterLog.lean registers eligible list misses. Its checks cover point
+  targets, the two disjoint slot cases, prior binding slopes and the
+  final lookup using the prior history. The point target uses the
+  mathematical logarithm on the proof tape. This observer is outside
+  the timed solver. The second position has fixed weight one and cannot
+  be the random pivot. RosterLog.pivotFixed proves target invariance
+  under changing that raw column when slopes are unchanged.
+  RosterLog.productsFixed proves lookup invariance under such changes.
+  The count is at most D(D+B+C+s+sB+1). Source.rosterClean rules out
+  recorded matches on clean paths.
 * Slots.lean maps replay counts to the four test capacities and proves
   their monotonicity up to the budget. TraceReduction.lean turns indexed
   comparisons into a catalogue and applies the finite reduction.
+
+### Adaptive sampling
+
+Adaptive.lean enumerates independent function tables on a finite list
+of typed addresses. The policy sees the entire chronological read
+history, stored newest first. Repeats read the same value. For each
+specific history H and fresh next address q in the domain, conditional
+proves the exact count identity
+
+    count(H and table[q] = v) * alphabet(q) = count(H)
+
+for every in-range v. It holds even for unreachable histories and gives
+conditional uniformity whenever H has positive mass. The proof changes
+one table cell in both directions and partitions the product into full
+fibers of that cell. Independent coins can be fixed before the policy runs.
+
+AdaptiveLayout.lean allows the selected address to vary across fibers.
+A Rule fixes the selected address and target when only that address
+is resampled. fromPolicy derives this stability from a fresh read after
+an adaptive history. Product.layout groups by selected address, lifts
+fibers through independent coins and constructs the Layout partition.
+
+Source.productReduction uses a common product representation and indexed
+selection rules to construct all four layouts. The user of that theorem
+must supply the product representation and show the comparison at each
+active index uses the selected word and target. The rule must be total
+even at inactive indices. The generic conditional theorem alone does
+not establish that the simulator implements a particular policy.
 
 ### Remaining protocol obligations
 
 | Paper | Still required for an end-to-end theorem |
 | --- | --- |
 | Lemma 1 | Instantiate the source, product law, independent oracle tables and policy coins for all admissible adversaries. Justify the instrumented real game against the intended protocol. |
-| Lemmas 2–3 | Construct uniform partitions for digest and binding comparisons. Generate the roster comparisons and prove their local counts and pre-draw targets. |
+| Lemmas 2–3 | Instantiate the product selection rules on digest, roster and binding traces. Prove fresh weight addresses are distinct on clean paths, and justify all affine and constant cases over the field. |
 | Lemma 4 | Connect book membership and first assignments to the ledger and prove the field identities that turn rejection guards into ratio matches. Derive the time premises for completed transactions. |
-| Lemma 5 | Prove that varying a fresh word preserves the entire adaptive prefix, connect the computed targets to the field tests, justify lookup uniqueness, and construct the uniform partitions. |
+| Lemma 5 | Prove that varying a fresh word preserves the entire adaptive prefix, connect the computed targets to the field tests, justify lookup uniqueness, and instantiate the challenge selection rule. |
 | Lemma 6 | Prove that absence of all recorded failures on a winning path yields both scan heights and the correct solution vector over the field. |
 
-Source.Remaining still accepts a roster comparison log with a local bound,
-the four sampling layouts, and a clean-win extraction implication.
-A layout witnesses a uniform block for each index and fixes the target
-within each block when the comparison is active. No claim is made here
-that the ideal random functions induce such layouts for every adaptive
-trace. Neither a Rust byte interface nor physical timing is modeled.
+Source.Remaining now takes four layouts and a clean-win extraction
+implication. No comparison logs or local size bounds are supplied.
+The product endpoint replaces the layouts with the common law and
+pointwise index proofs. Neither endpoint yet proves security for every
+typed AGM adversary. The byte interface and physical timing are outside
+this model.
