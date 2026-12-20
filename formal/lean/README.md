@@ -122,6 +122,17 @@ The more specialized endpoint `Audit.Finite.Source.reduction` constructs
   final log. Source.bindingClean excludes all three target families on
   clean catalogue paths. The length proof gives B(B + Ds + Cs) using
   replay counters. Both digest and binding logs append chronologically.
+* ChallengeLog.lean computes the three challenge tests from the replay.
+  The pending residue participates in the slope tests. Only earlier
+  completed bindings enter the final lookup, which requires one matching
+  record per required slot and excludes the current address. The monitor
+  records a new binding even when the nested challenge hits the cache.
+  Challenge.scheduleFixed proves local invariance under replacement of
+  the challenge function at fixed prior state, history and request.
+  Challenge.fixedDraw counts at most s + sB + 1 matching words out of
+  2^256 when B bounds installed residues. Challenge.fits bounds all
+  recorded comparisons by C(s + sB + 1). Source.challengeClean excludes
+  all three recorded target families on a clean execution.
 * Slots.lean maps replay counts to the four test capacities and proves
   their monotonicity up to the budget. TraceReduction.lean turns indexed
   comparisons into a catalogue and applies the finite reduction.
@@ -133,10 +144,10 @@ The more specialized endpoint `Audit.Finite.Source.reduction` constructs
 | Lemma 1 | Instantiate the source, product law, independent oracle tables and policy coins for all admissible adversaries. Justify the instrumented real game against the intended protocol. |
 | Lemmas 2–3 | Construct uniform partitions for digest and binding comparisons. Generate the roster comparisons and prove their local counts and pre-draw targets. |
 | Lemma 4 | Connect book membership and first assignments to the ledger and prove the field identities that turn rejection guards into ratio matches. Derive the time premises for completed transactions. |
-| Lemma 5 | Generate the challenge comparisons, derive the frozen history and qualifying records, and establish the partitions without conditioning on future delivery. |
+| Lemma 5 | Prove that varying a fresh word preserves the entire adaptive prefix, connect the computed targets to the field tests, justify lookup uniqueness, and construct the uniform partitions. |
 | Lemma 6 | Prove that absence of all recorded failures on a winning path yields both scan heights and the correct solution vector over the field. |
 
-Source.Remaining still accepts roster and challenge comparison logs with local bounds,
+Source.Remaining still accepts a roster comparison log with a local bound,
 the four sampling layouts, and a clean-win extraction implication.
 A layout witnesses a uniform block for each index and fixes the target
 within each block when the comparison is active. No claim is made here
