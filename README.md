@@ -24,8 +24,8 @@ See the [API guide](musig2/doc/API.md).
 
 **A 256-Bit Challenge for MuSig2-P521: An AOMDL Reduction for Dynamic Signer
 Sets**, Stephen Duan, GOAT Network — preprint, revision 5.
-[PDF](docs/paper/MuSig2-P521-r5.pdf) ·
-[LaTeX source](docs/paper/MuSig2-P521-r5.tex).
+[PDF](docs/paper/MuSig2-P521.pdf) ·
+[LaTeX source](docs/paper/MuSig2-P521.tex).
 
 The paper studies the optional Draft 5 profile and presents a reduction in
 the algebraic group and random oracle models for ordinary untweaked
