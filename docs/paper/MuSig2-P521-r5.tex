@@ -1,0 +1,824 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=30mm,top=27mm,bottom=29mm]{geometry}
+\usepackage{amsmath,amssymb,amsthm,booktabs,url}
+\usepackage[hidelinks,pdfauthor={Stephen Duan},pdftitle={A 256-Bit Challenge for MuSig2-P521}]{hyperref}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}{Lemma}
+\setlength{\parskip}{2pt}
+\setlength{\parindent}{1.3em}
+\setlength{\emergencystretch}{2em}
+\widowpenalty=10000
+\clubpenalty=10000
+\renewcommand{\arraystretch}{1.13}
+\newcommand{\F}{\mathbb F_n}
+\newcommand{\sig}{H_{\rm sig}}
+\newcommand{\non}{H_{\rm non}}
+\newcommand{\agg}{H_{\rm agg}}
+\newcommand{\Bad}{\mathsf{Bad}}
+\newcommand{\A}{\mathcal A}
+\newcommand{\B}{\mathcal B}
+\newcommand{\dd}{\delta_c}
+\newcommand{\K}{\mathcal K}
+\newcommand{\J}{\mathcal J}
+\newcommand{\Z}{\mathcal Z}
+\raggedbottom
+
+\begin{document}
+\begin{center}
+{\LARGE\bfseries A 256-Bit Challenge for MuSig2-P521\par}
+\vspace{6pt}
+{\large An AOMDL Reduction for Dynamic Signer Sets\par}
+\vspace{8pt}
+{\large Stephen Duan\par}
+{\normalsize GOAT Network\par}
+\vspace{5pt}
+{\small Preprint $\cdot$ Revision 5}
+\end{center}
+\begin{abstract}
+We study two-round Schnorr multisignatures on P-521 with a 256-bit
+challenge and a fixed coefficient for the second public key.
+We give a direct reduction to algebraic one-more discrete logarithms
+(AOMDL) in the algebraic group and random oracle models with ideal
+nonces. The reduction permits adaptive signer lists. For $s$ session
+starts, $B$ binding records and $C$ challenge records, the contribution
+of challenge sampling to the additive loss is at most
+$C(s+sB+1)2^{-256}$. We specify the order of oracle calls and the
+scope of the checks used in the reduction. Separately, we report
+measurements for two experimental Rust profiles.
+\par\medskip\noindent\textbf{Keywords:} MuSig2, Schnorr multisignatures, P-521,
+algebraic group model, random oracles.
+\end{abstract}
+
+\section{Introduction}
+The scalar field of P-521 is substantially larger than the range of a
+256-bit challenge. This raises a question for MuSig2-P521. Which steps of
+the two-nonce MuSig2 proof of Nick, Ruffing and Seurin (NRS)
+\cite{nrs} require a uniform field element, and which use only the
+probability of hitting a prescribed value?
+
+We adapt the NRS argument to the untweaked Draft 5 equations
+\cite{spec}. The rescaling in NRS Theorem 3 need not preserve a short
+challenge. We handle the fixed second weight directly and couple
+the public views using the typed group inputs of NRS
+\cite[p.~28]{nrs}. We follow the call order of NRS Figure 8
+and include Figure 9, line 15. For Figure 10 we distinguish
+challenge records already present before a binding draw from a record
+created by its nested call. Appendix~\ref{sec:G} explains this choice.
+
+\section{Protocol and oracle domains}\label{sec:1}
+Let $G$ generate the prime-order group $\mathbb G$ of secp521r1 \cite{nist},
+with order $n$ and scalar field $\F$. Write $[M]=\{0,\ldots,M-1\}$
+in the table below. Let $\mathcal L$ contain ordered lists of
+2 to $N_{\max}$ distinct nonidentity points, and $\mathcal M$
+be the message space. Use four independent uniform random functions.
+\begin{table}[!htb]\centering\small\caption{Typed random oracles and their output ranges.}\medskip
+\begin{tabular}{lll}
+\toprule
+Function & Domain & Range\\\midrule
+$H_L$ & $\mathcal L$ & $[2^{512}]$\\
+$H_W$ & $[2^{512}]\times\mathbb G$ & $[2^{528}]$\\
+$H_B$ & $\mathbb G^3\times\mathcal M$ & $[2^{528}]$\\
+$H_C$ & $\mathbb G^2\times\mathcal M$ & $[2^{256}]$
+\\\bottomrule\end{tabular}\end{table}
+
+An adversarially chosen ordered roster $L=(P_1,\ldots,P_u)$ has $u\ge2$ distinct nonidentity
+keys. With one-based indices, compute
+\[
+ d=H_L(L),\quad
+ a_i=\begin{cases}1&i=2,\\H_W(d,P_i)\bmod n&i\ne2,\end{cases}
+ \qquad Q=\sum_i a_i P_i .
+\]
+For aggregate nonce components $D_1',D_2'$, the binding and challenge are
+\[
+ b=H_B(D_1',D_2',Q,m)\bmod n,\qquad
+ R=D_1'+bD_2',\qquad c=H_C(R,Q,m).
+\]
+The honest share is $s_k=r_{1k}+b r_{2k}+a_*cx\bmod n$ for
+$X_*=xG$. A final signature $(R,\sigma)$ satisfies $\sigma G=R+cQ$.
+
+\textbf{Scope.} We adopt the NRS algebraic adversary convention.
+The game changes the oracle domains and distributions, separates
+the list digest from the weight function and uses ordered rosters.
+The honest index $*$ is determined afresh in every eligible list.
+A digest is an integer. A message is opaque. Neither entails a
+group representation. We use the 48-page revision of NRS dated 20 October 2023.
+
+\section{Security statement}\label{sec:2}
+Use the classical random oracle and algebraic group models of \cite{nrs}.
+Sample $x$ and each honest nonce scalar independently and uniformly
+from $\F^*$. Start exposes two points before the adversary chooses
+the other contributions, roster and message. At most one share is
+delivered per start. Allow arbitrary interleaving and abandonment.
+Every signing roster and the final roster must contain $X_*$.
+The winning pair $(L,m)$ must have received no honest share.
+The adversary supplies aggregate nonce components directly.
+A live slot is consumed on its first finish attempt. Failed calls
+never restore consumed slots. Every actual oracle read counts.
+Different rosters may sign the same message. No advance registration
+or common committee is required.
+
+All hash calls are typed as in Section~\ref{sec:1}. For each adversarial group
+output, including typed oracle inputs, the algebraic adversary supplies
+coefficients in the exposed tuple $G,X_*,U_k,V_k$, where $U_k,V_k$
+are the points of start $k$. Fix representations before the answer,
+pad unseen coordinates with zeros and derive internal representations
+from the input points. Use the canonical representation for $X_*$ in rosters.
+Use the representation fixed at the first assignment of each address, including internal assignments. Reject invalid fields and identity aggregate keys or final nonces.
+The model covers ordinary untweaked signatures with ideal nonces.
+Only external group outputs require adversary vectors. Adaptor signatures, tweaks and nonce derivation are excluded.
+
+\textbf{Budgets.} Let $s$ bound starts. Let $D,W,B,C$ bound distinct
+list inputs, external weight addresses, binding inputs
+and challenge inputs respectively. Count internal reads, final
+verification and the nested reads in Section~\ref{sec:4}. Here $D$ includes all
+eligible lists, even if queried only through the list oracle.
+Eligibility means a valid roster containing $X_*$. A public query
+for a weight on an arbitrary digest counts toward $W$.
+Each query returns a complete function value. Put
+\[
+ \rho=\frac{\lceil 2^{528}/n\rceil}{2^{528}}=\frac{129}{2^{528}},
+ \qquad \dd=2^{-256},\qquad H=2^{512}.
+\]
+A residue has at most 129 preimages. Since $2^{256}<n$, every
+challenge has mass at most $\dd$.
+
+\begin{theorem}[Security of MuSig2-P521]\label{thm:main} For an algebraic forger of success $\epsilon$
+there exists an algorithm of success $\epsilon'$ in the NRS AOMDL
+game with $2s+1$ uniform points and at most $2s$ logarithm calls such that
+\begin{equation}\label{eq:loss}
+\begin{aligned}
+ \epsilon\le \epsilon' &+\frac{2s+1}{n}
+ +\frac{\binom D2+DW}{H}\\
+ &+\rho D(D+B+C+s+sB+1)\\
+ &+\rho B(B+Ds+Cs)+\dd C(s+sB+1).
+\end{aligned}
+\end{equation}
+\end{theorem}
+The local time bound, including representation arithmetic and
+repeated calls, is given in Appendix H. The bound above is additive
+and does not imply 256 bits of security. See Sections~\ref{sec:3}--\ref{sec:7} and
+Appendices A--C and G. Appendix G specifies the one timing-related
+restriction on the Figure 10 scan.
+
+\section{The NRS reduction and short challenges}\label{sec:3}
+\textbf{The baseline.} In \cite[Theorem 2]{nrs}, for a $\lambda$-bit group
+order the additive loss is $26q^3/2^\lambda$, with
+$q=2q_h+(N_{\max}+2)(s+1)$. Here $q_h$ bounds external queries per
+oracle and $N_{\max}$ bounds roster size. All three oracles return
+uniform scalars. The proof operates in the algebraic group model
+with random oracles. Its reduction must also give representations
+for every logarithm query in the AOMDL game \cite[Figure 1]{nrs}.
+
+\textbf{The optimized scheme.} NRS Theorem 3 reduces MuSig2$^*$ to
+MuSig2 while preserving algebraicity. With distinct keys the
+second distinct key is exactly the second key. In additive notation,
+Equations (31)--(33) relate the normalized and ordinary aggregate
+keys and challenges by
+\[
+ Q'=tQ,\qquad c'=t^{-1}c\pmod n ,
+\]
+where $t$ is a nonzero normalization factor. This identity preserves
+$cQ$. The original simulation uses invariance of the challenge
+law under multiplication by $t$.
+
+For $M=2^{256}$ let $S_M=\{0,\ldots,M-1\}$. A uniform draw
+from $S_M$ scaled by $t$ is uniform on $tS_M$. For example,
+$2\in\F^*$ and $2(M-1)$ lies outside $S_M$ and below $n$.
+Even equality of maximum point masses cannot establish equality
+of those distributions. The weight normalization also relies on
+the distribution of the random weights. We do not add the
+Theorem 3 loss $(3q_*^2+q_*)/2^{\lambda-1}$, where
+$q_*=q_h+s+1$, to a modified Theorem 2. We prove the fixed-weight
+case directly, without scaling any challenge.
+
+\textbf{Proof strategy.} Use the first-assignment records of NRS
+Figures 8--11. The checks in Sections~\ref{sec:4}--\ref{sec:5} are analytical stopping
+events. They have no effect on the unfiltered oracle simulation.
+Each check is charged to the draw that supplies its last random
+coefficient. The rank argument then runs on a fixed successful
+transcript avoiding these events.
+
+\textbf{Reading the bound.} The linear combination
+of historical answers in Figure 11 is not assumed uniform. Only
+the probability of the pending answer hitting a fixed target is
+bounded. This distinction is essential for a restricted range.
+
+A binding query may cause a private
+challenge assignment even when the adversary never asks for it.
+With $h_c$ direct challenge queries one can take $C=h_c+B+1$,
+including final verification. The term $C(s+sB+1)/M$ bounds
+target hits, not collisions between challenges. It neither bounds
+AOMDL success nor expresses a computational security level.
+
+\section{First records and the fixed weight}\label{sec:4}
+All aborts below are for analysis. Charge the first failure at its
+fresh draw. Given the past, an affine equation with a nonzero
+coefficient of an independent draw costs at most its maximum atom:
+fix the other draws and use uniqueness of the root. Do not condition
+on passing another test on that same draw.
+
+At the first digest input of each eligible roster freeze the point
+representations. Charge a digest collision or a match to the digest
+field of a prior external weight query. Union bounding gives
+$(\binom D2+DW)/H$. Off this event privately sample all random weights
+at their fresh addresses and reuse them on later reads. Ignore
+ineligible lists for private weight sampling. This preserves the
+external oracle law. On exceptions the unfiltered simulator reuses existing table entries. Record $Q$, its roster, honest weight and
+representation. For each roster point $P$ write $P_{1k},P_{2k}$
+for its nonce coefficients. Let $A,U'_k,V'_k$ be the coefficients
+of $Q$ on $X_*,U_k,V_k$ and
+$\K=\{k:\exists P,\ P_{1k}\ne0\}$.
+
+\textbf{Aggregation tests (NRS Figure 9).} Reject identity $Q$ or a match of $Q$
+to an earlier aggregate or a key field of a prior binding or
+challenge. Fixing all weights except the first leaves a nonzero
+point $P_1$, so each match costs at most $\rho$. Also reject:
+\begin{enumerate}
+\item $U'_k=0$ for $k\in\K$ (line 11).
+For $k\notin\K$ with some $P_{2k}\ne0$, reject
+$V'_k=0$ (line 15, P8).
+\item $V'_k-b'U'_k=0$ for $k\in\K$ and an earlier binding value
+$b'$ when some $P_{2k}-b'P_{1k}\ne0$.
+\item For every $k\in\K$, seek a prior binding record with known
+aggregate and $P_{2k}=b'P_{1k}$ for all $P$. If all exist, take
+their stored honest weights and challenges $\hat a_k,\hat c_k$.
+Reject $A-\sum_{k\in\K}\hat a_k\hat c_k U'_k=0$.
+\end{enumerate}
+In tests 1 and 2 a nonzero coefficient either multiplies a random
+weight or occurs only at position two, making zero impossible.
+Test 3 uses only earlier aggregates (Appendix A).
+Selection is independent of this roster's weights. A
+nonzero $P_{1k}$ and binding uniqueness fix the record. If $X_*$
+is not second, its random coefficient enters with slope one.
+If it is second, the expression is $1$ plus a linear form in the
+other weights. Either a slope is nonzero or the expression is one.
+This gives the $D\rho$ term. Lines 11 and 15 have disjoint
+index sets, hence together cost at most $Ds\rho$.
+
+\textbf{Binding records.} For a fresh input store its $b'$ and
+ensure the induced challenge at $z'=(Q',D'_1+b'D'_2,m')$ is assigned
+before returning, as in Figure 8. Derive the representation of $D_1^\prime+b^\prime D_2^\prime$ from the two binding inputs. Even identity $R$ has a typed address. Such a binding cannot yield a share.
+
+\section{Binding and challenge tests}\label{sec:5}
+For $z=(Q,R,m)$ indexing $H_C(R,Q,m)$ set $\beta=[R]_x$,
+$u_k=[R]_{1k}$ and $v_k=[R]_{2k}$ from its first representation.
+Write $d_k=u_k+cU'_k$. Tests involving an unknown aggregate are
+skipped. A later assignment of that aggregate would trigger the test in Section~\ref{sec:4}.
+
+\textbf{Binding tests (Figure 10).} After the nested read, reject a
+duplicate $b'$ at a distinct address. For known aggregates and
+$U'_k\ne0$, reject $V'_k=b'U'_k$. For each challenge record
+present before drawing $b'$ with known aggregate and $d_k\ne0$,
+reject $v_k+cV'_k=b'd_k$. The $B+Ds+Cs$ targets are fixed
+before the draw. Appendix G proves sufficiency of this scan.
+
+\textbf{Signature tests (Figure 11).} Fix the history immediately
+before the fresh answer at $z$, including its representations and
+any pending binding input and answer. Each nonconstant affine
+equality in $c$ costs at most $\dd$.
+\textbf{Line 7.} For $k\in\K$, $U'_k\ne0$ by the aggregation test.
+Reject exactly when $d_k=0$. This costs at most $s\dd$.
+This is the zero test of line 6, establishing P5. If $k\notin\K$
+then $U'_k=0$ and $d_k=u_k$. Thus the support of $d_k$ is fixed
+before sampling on paths passing line 7. This statement is
+a pointwise implication, not conditioning on passing the test.
+
+\textbf{Line 11.} For each $k$ and installed binding value $b'$
+with $V'_k-b'U'_k\ne0$, reject
+\[
+ c(V'_k-b'U'_k)+v_k-b'u_k=0 .
+\]
+Each slope is nonzero by the guard. There are at most $sB$
+tests, costing $sB\dd$ in total.
+
+\textbf{Line 28.} Put $\J=\{k\notin\K:u_k\ne0\}$. For each
+$k\in\K\cup\J$ seek an installed binding record with known key and
+induced address $z'\ne z$. Require
+\[
+ \begin{cases}
+ P_{2k}=b'P_{1k}\text{ for every }P,& k\in\K,\\
+ v_k=b'u_k,& k\in\J .
+ \end{cases}
+\]
+This partitions the NRS union $\widetilde K\cup K$ into
+$\K=\widetilde K$ and $\J=K\setminus\widetilde K$.
+Each criterion fixes at most one value $b'$, and distinct records have
+distinct values on surviving prefixes. If any record is missing, skip
+this test. Otherwise read $\hat a_k,\hat c_k$ from the selected records.
+Reject if $T\ne0$ and $cT+Z=0$, where
+\[
+ T=A-\sum_{k\in\K}\hat a_k\hat c_k U'_k,\qquad
+ Z=\beta-\sum_{k\in\K\cup\J}\hat a_k\hat c_k u_k .
+\]
+The $u_k=0$ terms contribute zero to $Z$. Selection uses no $c$.
+Lines 15--23 implement the lookup. Line 17 excludes $z'=z$. The address exclusion removes
+even the pending nested record (Appendix B). All other selected answers were
+installed earlier. Duplicate uses of an answer are harmless. Thus
+there is at most one target per fresh address, costing $\dd$.
+Summing gives $C(s+sB+1)\dd$. No independence among
+the selected historical challenges is required. In particular, the
+choices of future signers are never used in setting these targets.
+
+\section{Rank and conclusion of the reduction}\label{sec:6}
+Take a winning execution with no abort. The forged aggregate was
+recorded before its challenge, and each signing aggregate before its
+binding. No delivered share induces the forgery address: equality
+of aggregate keys implies the same roster, so the message would
+violate pair freshness.
+
+Let $I$ index delivered shares and $a_k,b_k,c_k$ be their actual
+honest weights, binding values and challenges. The rows of the
+share equations have distinct unit pivots on the first nonce
+coordinates. Dependence of the verification row forces
+\begin{equation}
+ v_k+cV'_k=b_kd_k\ (k\in I),\qquad
+ \beta+cA=\sum_{k\in I}a_kc_kd_k .
+ \label{eq:rank}
+\end{equation}
+For $k\notin I$ both $d_k$ and $v_k+cV'_k$ must vanish. Hence
+$\K\cup\J\subseteq I$ by line 7 and the definition of $\J$.
+Fix $k\in\K$. First suppose $V'_k-b_kU'_k\ne0$. If the binding record was installed
+before the challenge answer, line 11 rejects \eqref{eq:rank}. If later, line 7
+ensures $d_k\ne0$ and the binding test rejects \eqref{eq:rank}. Thus $V^\prime_k=b_k U^\prime_k$. Since $U'_k\ne0$, a binding installed after the candidate roster
+assignment would now fail the binding test. Thus it predates the roster.
+The aggregation test at that assignment forces
+$P_{2k}=b_kP_{1k}$ for all $P$. Hence the selected records for
+$\K$ in the aggregation test are exactly the actual records, and
+$T\ne0$.
+
+For $k\notin\K\cup\J$, $d_k=0$. Such slots vanish from the
+key equation even if their second nonce coefficient is nonzero.
+For $k\in\J$, $U'_k=0$ and $d_k=u_k\ne0$. A later
+binding record would fail the binding test since $d_k=u_k\ne0$.
+For an earlier one, line 11 forces $V'_k=0$ and \eqref{eq:rank} gives
+$v_k=b_ku_k$. Line 15 then also implies $P_{2k}=0$ for all roster
+points at these slots. All records needed at line 28 are therefore present
+and uniquely identified. The key equality in \eqref{eq:rank} is precisely $cT+Z=0$.
+Line 28 rejects, a contradiction. This proves the rank claim without
+conditioning the sampling argument on later session choices.
+
+
+\textbf{AOMDL simulation.} Draw $2s+1$ points in
+the order $X_*,U_1,V_1,\ldots,U_s,V_s$. Stop on any identity at
+loss at most $(2s+1)/n$. Conditional on no identity, these are
+independent nonzero points. Reveal each pair only at its start.
+For share $k$ the public point $U_k+b_kV_k+a_kc_kX_*$ has
+representation $(a_kc_k,0,\ldots,1,b_k,\ldots,0)$ on those
+points, with generator coefficient zero. Its oracle reply is exactly
+the ideal share. Section~\ref{sec:7} proves equality of views.
+
+There are $|I|+1$ independent equations. Their right sides are the
+shares and $\sigma-[R]_G-c[Q]_G$ from verification. Extend the
+rows with independent coordinate vectors to full rank, as in NRS
+Theorem 2. Each added query has that unit vector as representation
+and generator coefficient zero. The consistent system uniquely
+determines the ordered vector. The total is $|I|+(2s-|I|)=2s$
+queries, strictly fewer than the AOMDL point count. The identity
+loss and the union of the stated tests give Theorem~\ref{thm:main} (Appendices C and G).
+
+\section{Typed simulation and equality of views}\label{sec:7}
+\textbf{Ledger.} An address is a typed tuple of values. Its key omits
+the representations. Use four lazy tables, shared by public and private
+calls. For a new eligible list freeze the supplied vectors before
+sampling its digest. For $X_*$ use its unit vector. Compute the
+aggregate vector as the weighted sum. For each challenge keep the
+first nonce vector, even on an internal read. The same point may
+later have a different vector. Verification combines the original
+roster vector for $Q$ and the original nonce vector for $R$.
+Both represent the required points. No equality of vectors is used.
+For clarity, if $v(P)$ denotes a chosen representation, the simulator
+derives $v(Q)=\sum_i a_iv(P_i)$ and, on a fresh nested challenge,
+$v(R)=v(D'_1)+b v(D'_2)$. A direct first challenge uses the supplied
+$v(R)$. Thus no external witness is requested for a private read.
+
+\textbf{Transitions.} In the real game start creates a live index
+and returns $(U_k,V_k)$. Finish on a live index consumes it,
+checks roster eligibility and evaluates $Q$. Reject identity $Q$.
+Read $b$, compute $R$, reject identity components or identity $R$,
+then read $c$ and deliver the share. Record the pair only on delivery.
+Dead indices fail. On final output check eligibility, freshness and
+nonidentity of $Q,R$, then evaluate the verification equation.
+The simulator mirrors these transitions with the Section~\ref{sec:6} oracles.
+On fresh eligible list and binding reads perform the additional Section~\ref{sec:4}
+initializations before returning. On any collision reuse old entries,
+retain every list record, and continue. Analytical failures never
+alter the unfiltered view.
+
+\begin{lemma}[Equality of views]\label{lem:views} Let $N$ mean that all challenger points are
+nonidentity. For every event $E$ of the public transcript,
+\[
+ \Pr[\mathrm{View}_{\rm real}\in E]
+ =\Pr[\mathrm{View}_{\rm sim}\in E\mid N].
+\]
+\end{lemma}\begin{proof} Couple the adversary coins and the four random
+functions pointwise. Conditional on $N$, the challenger exponents
+have the real joint product law. Couple them to the real secrets
+without computing them. Induct on observable transitions. The
+views initially agree. Equal views fix the next request. A private
+read only caches the value of the same function. It cannot change
+a public answer, including a previously cached one. List reads
+can prefetch weights and binding reads can prefetch challenges,
+with no recursion back. Starts reveal coupled pairs. Checks and
+errors coincide, and each delivered scalar agrees by the group
+equation in Section~\ref{sec:6}. Live sets and delivered pairs thus remain equal.
+Final verification agrees as well. This proves the lemma without
+conditioning on any analytical test. \end{proof}
+
+\begin{thebibliography}{9}
+\bibitem{nrs} J. Nick, T. Ruffing, and Y. Seurin.
+MuSig2: Simple two-round Schnorr multi-signatures.
+In \emph{CRYPTO 2021}. Cryptology ePrint Archive, Report 2020/1261,
+revision of 20 October 2023. \url{https://eprint.iacr.org/2020/1261}.
+\bibitem{spec} GOAT Network. \emph{MuSig2-P521: libp521, Draft 5}.
+Specification revision \texttt{7e50470}.
+\url{https://github.com/GOATNetwork/MuSig2-P521/blob/476b20d/docs/LIBP521.md}.
+\bibitem{nist} National Institute of Standards and Technology.
+\emph{Recommendations for Discrete Logarithm-Based Cryptography:
+Elliptic Curve Domain Parameters}. NIST SP 800-186, 2023.
+\url{https://doi.org/10.6028/NIST.SP.800-186}.
+\bibitem{bench} GOAT Network. \emph{MuSig2-P521 benchmark matrix}.
+Repository revision \texttt{476b20d}.
+\url{https://github.com/GOATNetwork/MuSig2-P521/blob/476b20d/docs/BENCHMARK-MATRIX.md}.
+\end{thebibliography}
+
+\appendix
+\section{Two sampling times in the proof}\label{sec:A}
+This appendix makes explicit the stopping-time claims used in Sections~\ref{sec:4}--\ref{sec:6}. The tests are evaluated on the original unfiltered experiment.
+An earlier failure means the current test need not be charged.
+Within a single draw we upper-bound intersections by dropping
+earlier pass conditions on that draw.
+
+\subsection{The roster cut}
+Fix a first eligible list input, before revealing any digest bits.
+Condition on the preceding history and the list representations.
+The chance of hitting one of the prior eligible digests or a
+digest used in a prior weight call is bounded by the number of such
+strings divided by $H$. After fixing a digest outside that set, the
+random weights are independent since the keys are distinct. This
+holds even if the adversary later declines to use this list.
+Precomputation must occur at the first list read, not when the
+roster is selected for signing. Any internally evaluated weight
+for a noneligible list must be counted as an external weight access
+if exposed. The simulation performs no such private evaluation.
+
+Use a snapshot strictly preceding this roster to do the lookup
+in aggregation test 3. For $k\in\K$ denote the selected product by
+$h_k=\hat a_k\hat c_k$. Skip the test if any is undefined.
+Write $p_{ix}=[P_i]_x$ and $p_{ik}=[P_i]_{1k}$. Define
+\[
+ \ell_i=p_{ix}-\sum_{k\in\K}h_kp_{ik},
+ \qquad T_L=\ell_2+\sum_{i\ne 2}a_i\ell_i .
+\]
+All $\ell_i$ are fixed at this cut. In particular the eligible
+records are chosen using the individual representations rather
+than the newly weighted sums. The canonical honest column gives
+$\ell_*=1$. If $*\ne2$, fix all weights except $a_*$.
+If $*=2$, either choose the first nonzero random slope and fix
+the remaining draws, or all random slopes vanish and $T_L=1$.
+Thus the conditional mass of $T_L=0$ is at most $\rho$.
+The argument uses no uniformity of $Q$ given the other tests.
+It also covers $\K=\varnothing$, when $T_L=A$.
+
+\subsection{Scope of the fixed-weight argument}
+In tests 1 and 2, if only the second key has a nonzero coefficient,
+the tested sum is that nonzero coefficient. The collision check
+instead varies $a_1$ against the nonidentity point $P_1$. These
+are different reasons for the same bound. If the second key
+is honest the first key is still random. If the first key is
+honest its canonical representation is fixed. Neither case
+restricts the position of the honest key in a later roster.
+
+\section{The fresh challenge and the final output}\label{sec:B}
+\subsection{The challenge cut}
+Index first assignments by chronological ordinal $j\le C$, including
+private nested assignments. Stop just before reading the new word
+at $z$. Let $\mathcal F_j^-$ include the query, its representation,
+completed records, and any current binding input and its sampled
+value. Exclude the pending challenge bits and all later choices.
+Calls are atomic, including private initialization. For an unused ordinal set the event to false. Given any prefix reaching the draw,
+changing only the unread word at $z$ leaves the prefix unchanged.
+This follows by replay of the deterministic lazy sampler with
+the same coins and earlier answers. Domain separation and distinct
+addresses therefore give the original conditional word law.
+
+The Line 28 test can be evaluated from this prefix and the one
+pending word. Treat a current binding record as installed for
+Line 11. For Line 28 its induced address equals $z$, so Line 17
+excludes it. All older binding calls have returned and initialized
+their induced addresses. Uniqueness of completed binding values makes
+each qualifying entry unique, even across rosters. This proves
+the necessary part of NRS P9--P11 at the pre-answer cut.
+
+Let $E_j$ denote availability of the required records with known
+key and nonzero $T$ at that cut, on a prefix without earlier failures.
+Set $T,Z$ to dummy values when the lookup fails. The first abort
+at Line 28 is contained in $E_j\cap\{cT+Z=0\}$. Hence
+\[
+ \Pr[\text{first abort at Line 28, }j\mid\mathcal F_j^-]
+ \le {\bf1}_{E_j}\Pr[cT+Z=0\mid\mathcal F_j^-]
+ \le {\bf1}_{E_j}2^{-256}.
+\]
+This calculation does not condition on passing Lines 7 or 11,
+on the eventual winning index, or on absence of future collisions.
+
+\subsection{Why the two coefficients agree}
+On a winning path passing all tests, suppose the rows are dependent. Then
+Section~\ref{sec:6} forces every actual record for $\K$ to predate the forged
+roster. Its session aggregate is older still. Pair freshness and
+uniqueness of the aggregate rule out $z'=z$. Thus the same record
+qualifies at both cuts and remains unique. Its binding value fixes
+the address, whose aggregate fixes the roster and honest weight.
+Consequently $\hat a_k\hat c_k=h_k$ for all $k\in\K$, so $T=T_L$.
+Records for $\J$ may arrive later but affect only $Z$. Slots outside
+the union have $d_k=0$ and cannot change the key equality.
+This is a pathwise implication used after the probability estimate.
+
+\section{Accounting and scope of the reduction}\label{sec:C}
+\textbf{Query bounds.} Let $h_L,h_W,h_B,h_C$ bound external calls
+to the four typed functions. There are at most $s$ live finishes
+and one verification. Repeated failures on dead indices read no
+oracle. The following bounds suffice, including aborted sessions:
+\[
+ D=h_L+s+1,\quad W=h_W,\quad B=h_B+s,\quad C=h_C+B+1 .
+\]
+Each eligible list can privately initialize at most $N_{\max}-1$
+weights. All subsequent evaluations reuse those entries. No private
+weights are needed for an ineligible list. Each signing challenge
+is covered by its binding prefetch, including when the binding was
+first queried publicly. The final verification may add one address.
+
+\textbf{First failures.} Condition throughout on $N$ from Section~\ref{sec:7}.
+For each draw restrict to histories with no strictly earlier
+failure. Bound each test on this draw separately, dropping any
+same-draw and later pass conditions. Use a single block of fresh weights
+per eligible list. The following are upper bounds on numbers of
+targets, with $H,\rho,\delta_c$ as in Section~\ref{sec:2}.
+\begin{table}[!htb]\centering\small\caption{Upper bounds on the number and probability of targets.}\medskip
+\begin{tabular}{lrl}
+\toprule
+Draw and test & Targets & Mass per target\\\midrule
+List digest, prior digest or weight input &
+$\binom D2+DW$ & $1/H$\\
+Aggregate match, including identity &
+$D(D+B+C)$ & $\rho$\\
+Aggregate tests including line 15 &
+$D(s+sB+1)$ & $\rho$\\
+Binding tests & $B(B+Ds+Cs)$ & $\rho$\\
+Challenge lines 7, 11 and 28 & $C(s+sB+1)$ & $\delta_c$
+\\\bottomrule\end{tabular}\end{table}
+
+At most $D-1$ older aggregates leave room for the identity target.
+For each roster, line 11 has $|\K|$ targets and line 15 at most
+$s-|\K|$. Line 19 has at most $sB$ and line 33 at most one.
+The same-draw argument does not assume that surviving weights
+remain independent. Appendices A and B justify the two selection
+steps. Let $f$ be the sum of the products in the table.
+
+\begin{proof}[Completion of the proof of Theorem~\ref{thm:main}] Let $p=\Pr[N]$. On an unsuccessful forgery or
+a rank-deficient system the solver may stop without extra queries.
+Otherwise complete the basis as in Section~\ref{sec:6}. For bookkeeping on a
+collision use the list specified by the output. The query cap holds
+on all paths. For the final share equations the coefficients on the first
+nonce columns give the identity submatrix indexed by $I$.
+A dependent verification row must therefore use multipliers $d_k$.
+The remaining columns yield \eqref{eq:rank}, including the zero conditions
+outside $I$. This justifies the dependence criterion in Section~\ref{sec:6}.
+Lemma~\ref{lem:views} gives $\Pr[\mathrm{win}\mid N]=\epsilon$,
+hence $\epsilon'\ge p(\epsilon-f)$ and
+$\epsilon\le\epsilon'+f+1-p$. Since $1-p\le(2s+1)/n$, this gives
+Theorem~\ref{thm:main}. No reduction between models of byte-string adversaries
+enters this calculation.\end{proof}
+
+
+\section{Byte encoding outside the theorem}\label{sec:D}
+Both experimental profiles encode a nonidentity point by
+$\mathrm{enc}(P)=\mathrm{BE}_{66}(x(P)+2^{527}(y(P)\bmod 2))$.
+Draft 5 uses a 32-byte challenge and a new profile identifier.
+Draft 4 reduces a 66-byte challenge modulo $n$. Both signatures
+occupy 132 bytes in the ordinary compact format.
+\textbf{Interface.} Let $F(v)=\mathrm{BE64}(|v|)\parallel v$. The input
+to the ideal XOF is the concatenation of $F(\texttt{libp521/v5})$,
+$F(\texttt{SHAKE256})$, $F(t)$, $\mathrm{BE64}(j)$ and the framed
+fields below. Lengths are in bytes and must fit their encodings.
+The table describes the intended encoding of valid protocol
+arguments. The proof uses no parsing assumption.
+\begin{table}[!htb]\centering\small\caption{Draft 5 hash inputs in wire order.}\medskip
+\begin{tabular}{lll}
+\toprule
+Tag $t$ & $j$ & Fields in wire order\\\midrule
+\texttt{musig/list} &64& $\mathrm{enc}(P_1)\parallel\cdots\parallel\mathrm{enc}(P_u)$ (one field)\\
+\texttt{musig/weight}&66& $d,\mathrm{enc}(P)$\\
+\texttt{musig/binding}&66& $\mathrm{enc}(D'_1),\mathrm{enc}(D'_2),\mathrm{enc}(Q),m$\\
+\texttt{schnorr/challenge}&32& $\mathrm{enc}(R),\mathrm{enc}(Q),m$
+\\\bottomrule\end{tabular}\end{table}
+
+The logical index $(Q,R,m)$ in Section~\ref{sec:5} names the last row in this
+wire order. Parse the complete string, including the end boundary.
+Require $|d|=64$, the roster rules in Section~\ref{sec:1} and exact round-trip
+encoding of each nonidentity group element. Messages are opaque.
+Lengths uniquely delimit the fields, fixed widths delimit the list,
+and the coordinate and parity specify a unique point. Thus each
+recognized string names exactly one typed address. The typed domain includes identities for oracle bookkeeping.
+This encoding claim concerns nonidentity point fields only.
+
+
+\textbf{Compact verification.} For nonce bytes $r$ the verifier
+computes $c$ on $r,Q,m$ and checks that $Y=\sigma G-cQ$ is
+nonidentity with $\mathrm{enc}(Y)=r$. An accepting input thus
+determines the unique point $R=Y$ required by the equation.
+This observation concerns functional correctness. It supplies
+no algebraic representation of a raw hash input.
+
+\textbf{Type boundary.} The all-zero packed string can name the
+finite point with $x=0$ and even parity in a point field, while the
+optional-point codec also uses it for infinity. The binding hash
+can precede rejection of an invalid component. No global injectivity
+claim across these types is needed or made. Mapping accepted equations
+does not identify the complete oracle transcripts of the two games.
+
+\textbf{No lifting claim.} Theorem~\ref{thm:main} has no raw hash port.
+There is no annotation rule for arbitrary strings, partial XOF
+reads or failed decoding. We claim no transformation of an arbitrary
+byte-level algorithm into a typed algebraic one.
+
+\section{Correspondence with the Rust profile}\label{sec:E}
+We examine MuSig2-P521 \cite{bench} at
+\texttt{476b20d} with
+\texttt{p521-short-challenge}. Paths below start in \texttt{musig2/src/}
+unless indicated. The scope is ordinary signing with an untweaked
+context and the identity adaptor.
+
+\textbf{Encoding and framing.} In \texttt{ciphersuite/p521.rs}
+(lines 15--119), the profile selects the 32-byte challenge, puts
+the requested width inside the framed input and converts the short
+word exactly. The other scalar reads reduce 66 bytes. The parity
+function returns zero and the signing key is unchanged.
+The repository file \texttt{secp/src/backend/p521.rs} (187--192,
+254--258) packs the parity bit and separately serializes an identity
+component as 66 zero bytes. See Appendix D for the scope of this convention.
+
+\textbf{Roster.} In \texttt{key\_agg.rs} (111--164, 579--606)
+the list is a single concatenated field, the digest is 64 bytes,
+and index one in zero-based notation has weight one. A context
+may cache the resulting key. Recomputing the same deterministic
+value from the same oracle streams changes no public result.
+
+\textbf{Signing and verification.} In \texttt{signing.rs} (21--32,
+67--107), \texttt{nonces.rs} (874--915) and\newline
+\texttt{verification/context.rs} (24--47), the order is binding,
+nonce validation, then challenge. The simulator may already have
+initialized the challenge privately. In \texttt{bip340.rs} (168--198),
+the supplied nonce bytes enter the hash and the recomputed point
+must encode to those bytes. Appendix D explains the accepted equation.
+
+\textbf{Limits of the comparison.} In \texttt{rounds.rs} (156--169,
+265--290) the context precedes nonce publication and finalization
+consumes the round. An adversary in our game may select the roster
+early. The game still requires one use per slot, including across
+restores of serialized state. The default builder in
+\texttt{nonces.rs} (459--519) derives two scalars using secret and
+context fields and maps zero to one. Theorem~\ref{thm:main} assumes ideal
+nonces throughout. It gives no equivalence for that derivation,
+concrete SHAKE256, arbitrary byte-level adversaries, storage
+rollback or randomized batch acceptance. These are separate claims.
+
+\section{Measurements in MuSig2-P521}\label{sec:F}
+We use published project measurements \cite{bench} without rerunning them. The two
+profiles ran sequentially on one thread of an Intel Xeon Platinum
+8375C at 2.90 GHz on AWS. The harness used rustc 1.100.0,
+RustCrypto \texttt{p521} 0.14.1, \texttt{primeorder} 0.14.0 and
+optimization level 2. Each cell is a median over 3--200 runs.
+Session-context construction is timed. These are verification
+measurements, excluding signing and network latency.
+
+\begin{table}[!htb]\centering\small\caption{Median verification time in milliseconds.}\medskip
+\begin{tabular}{r rr rr rr}
+\toprule
+
+ &\multicolumn{2}{c}{Final signature}&\multicolumn{2}{c}{Shared context}
+ &\multicolumn{2}{c}{Partial batch}\\
+Signers & v4 & v5 & v4 & v5 & v4 & v5\\ \midrule
+10&1.35&0.51&16.37&16.10&6.76&6.95\\
+32&1.42&0.90&52.41&48.88&14.18&14.11\\
+100&1.40&0.90&161.48&153.13&36.06&35.62\\
+256&1.42&0.91&407.93&386.07&84.73&84.82\\ \bottomrule\end{tabular}\end{table}
+
+
+Final verification checks one aggregate signature regardless of roster
+size. At 100 and 256 signers its median time fell by 35.7\% and
+35.9\%. Individual partial checks sharing one session context saw
+smaller changes. For the partial batch, time fell 1.2\% at 100
+and rose 0.1\% at 256. The data show no consistent batch gain.
+Sequential builds, different profile identifiers and the absence of
+confidence intervals limit causal interpretation.
+
+The implementation factors the common $b$ and $c$ out of randomized
+weighted sums of nonce and weighted-key points. The large sums use
+the same width of random weights in both drafts. Shortening $c$
+affects the final combination, where $b$ is still full width. This
+explains why the benefit can depend on the verification path.
+At 100 signers the v5 batch is $153.13/35.62=4.30$ times as fast
+as the shared-context loop. That ratio compares algorithms within
+one profile. Theorem~\ref{thm:main} concerns forgery, not batch soundness.
+
+\textbf{Conclusion.} The main measured benefit is final verification.
+A deployment decision also requires a nonce-generation argument,
+a separate treatment of the byte interface and a concrete security
+target. The challenge term can be large even if the group is large.
+
+\paragraph{Reproducibility.} Measured code \texttt{d86c258} plus \texttt{musig2/benches/matrix.rs}.
+Run \texttt{cargo bench --no-default-features --features p521,rand --bench matrix}
+in \texttt{musig2}, then replace \texttt{p521} with \texttt{p521-short-challenge}.
+
+
+\section{Order of the analytical checks}\label{sec:G}
+\textbf{Figure 8.} The following is the complete transaction for a
+binding input $w=(D'_1,D'_2,Q,m)$. Calls are atomic. A record
+carries a monotonically increasing creation index. Denote by $j_0$
+the last challenge index before this transaction, initially zero.
+\begin{enumerate}
+\item On a hit return the stored word. On a miss save $j_0$, sample
+$H_B(w)$ and install the word and its residue $b$.
+\item Form $R=D'_1+bD'_2$ and its vector. Call $H_C(R,Q,m)$.
+A hit preserves the old vector. A miss installs the new record and
+runs Figure 11, with the pending binding visible.
+\item After that call returns, run $\mathrm{CheckTnon}$. Compare
+$b$ to older binding residues, then test known aggregates, then
+test signature records of index at most $j_0$. Return the word.
+\end{enumerate}
+Checks flag analytical events. Only the analysis stops at a first
+failure. The solver of Section~\ref{sec:7} can omit all checks.
+
+\textbf{Figure 10, lines 10--18.} The execution order is that of
+Figure 8. The index bound is an explicit refinement of the scan.
+We give no bound for an unrestricted scan of a row just created
+by the nested call. Its address and nonce vector can depend on
+the new $b$. A hit, however, is covered even when the choice of
+which old address to hit depends on $b$, since we test all old rows.
+
+\textbf{Sufficiency.} On a winning path passing the tests, let $z$
+be the forged address. Every delivered share has an induced
+address different from $z$ by Section~\ref{sec:6}. For any such share, if its
+binding was installed later than the first assignment at $z$,
+then $z$ belongs to that transaction's saved set. If installed
+earlier, the binding was visible at $z$ and Figure 11 applies.
+The binding cannot itself have caused the first assignment at
+$z$. These are exactly the cases used in \eqref{eq:rank}, for both $\K$ and
+$\J$. Neither the aggregate tests nor the historical lookup requires
+a self-comparison with a new nested row.
+
+\textbf{Probability.} At the cut before the binding draw, all three
+sets of targets in step 3 are fixed. A first failure in step 3
+implies a hit in their union. Drop the condition that the nested
+checks passed. Conversely charge a nested challenge at its own
+pre-answer cut, without conditioning on the later step 3 result.
+The pending record is excluded from the Line 28 lookup by address.
+Older bindings have completed step 3. This supplies the uniqueness
+used in Appendix~\ref{sec:B} even before the pending duplicate check runs.
+
+\section{Running time of the solver}\label{sec:H}
+Use a word RAM with fixed P-521 parameters and word-sized indices.
+Let $t_G$ bound one scalar multiplication or point operation and
+$t_F$ bound one field operation including inversion. Let $t_R$
+bound sampling and reducing a fixed-width oracle word. We count
+oracle calls in the AOMDL game separately. Put
+\[
+ m_0=s+1,\quad
+ A_0=DN_{\max}+W+B+C+m_0,\quad
+ q_0=1+h_L+h_W+h_B+h_C+2s+1 .
+\]
+Let $L_0$ count the total word length of external requests and
+replies, including representations, failed calls and the final
+output. Use canonical dictionary keys for typed values, excluding
+representations. A binary trie on self-delimiting keys takes time
+linear in the key length at fixed word size. Intern messages once
+per input and pass their indices internally. Sorted copies can
+check list distinctness while preserving the supplied order.
+
+For an adversary of time $t$, a conservative bound on local time is
+\[
+\begin{split}
+ t'\le t+O\big(& L_0+q_0 N_{\max}\log(2N_{\max})\\
+ &+ A_0(t_G+t_R)
+ +(A_0 m_0+m_0^3)t_F\big).
+\end{split}
+\]
+Here $h_i$ count all external function calls, including repeated
+ones. Dead-index requests can be rejected in time charged to $L_0$.
+All internal list traversals, including repeated finishes on the
+same roster with distinct slots, fit the $q_0$ term. Cache $Q$ and
+its vector for every eligible list. No validation of adversarial
+vector equalities is necessary in the algebraic game.
+
+There are at most $D(N_{\max}-1)+D+W+B+C$ new random words.
+Each aggregate takes $O(N_{\max})$ group operations and
+$O(N_{\max}m_0)$ field operations. Each binding, signing response
+or verification needs $O(1)$ more group operations and at most
+$O(m_0)$ field operations on vectors. The challenge oracle is called
+$2s+1$ times. The logarithm oracle is called at most $2s$ times.
+Gaussian elimination selects missing pivot columns. Appending unit
+rows on the nonpivot columns gives full rank. Both selection and
+solution cost $O(m_0^3)$ field operations. The proof-only scans in
+Figures 9--11 are absent from this running time. If oracle latency
+is charged, add $(2s+1)t_{\rm Ch}+2s t_{\rm Log}$.
+\end{document}
