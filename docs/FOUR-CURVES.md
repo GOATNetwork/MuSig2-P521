@@ -1,3 +1,5 @@
+> Historical record from the multi-curve implementation. Current builds support only P-521; see the root README for current commands.
+
 # Four curves, one abstraction
 
 Final state of the fork: secp256k1, k256, P-384 and P-521 all build, sign and

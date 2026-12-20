@@ -10,9 +10,9 @@ compliance.
 The crates are copied into `musig2/` and `secp/` because the fork modifies
 their internals. See `docs/PROVENANCE.md` for the full list of changes.
 
-The public API is musig2 0.1.1's plus the BIP-327 changes upstream made
-later, and secp256k1 output is byte-identical to BIP-327/BIP-340. Signatures
-on P-384 and P-521 are a different scheme, because the hash construction
-differs.
+The public API follows musig2 0.1.1 with later BIP-327 API updates and
+P-521-specific additions. This repository now supports only P-521, using
+libp521 Draft 4 by default and Draft 5 as an optional feature. Its encodings
+and protocol hashes differ from upstream's Bitcoin implementation.
 
-`ADVERSARIAL.md` records every known defect.
+`ADVERSARIAL.md` records existing implementation limitations.

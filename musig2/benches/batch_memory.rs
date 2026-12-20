@@ -58,12 +58,17 @@ struct Signed {
 fn main() {
     // `cargo bench` passes `--bench`; nothing else to parse.
     let mut rng = rand::thread_rng();
-    let keypairs: Vec<Keypair> = (0..SIGNERS).map(|_| Keypair::new(Scalar::random(&mut rng))).collect();
+    let keypairs: Vec<Keypair> = (0..SIGNERS)
+        .map(|_| Keypair::new(Scalar::random(&mut rng)))
+        .collect();
     let pubkeys: Vec<Point> = keypairs.iter().map(|kp| kp.pubkey()).collect();
     let keyagg = KeyAggContext::new(pubkeys.clone()).expect("key aggregation");
 
     println!("MAX_BATCH_TERMS = {MAX_BATCH_TERMS}, {SIGNERS} signers");
-    println!("{:>9} {:>10} {:>12} {:>14} {:>10}", "sessions", "partials", "terms", "peak heap", "time");
+    println!(
+        "{:>9} {:>10} {:>12} {:>14} {:>10}",
+        "sessions", "partials", "terms", "peak heap", "time"
+    );
 
     let mut signed: Vec<Signed> = Vec::new();
     for sessions in [1usize, 10, 50, 100, 160, 200, 320, 400] {
@@ -71,7 +76,11 @@ fn main() {
             let message = format!("pre-signed transaction {}", signed.len()).into_bytes();
             let secnonces: Vec<SecNonce> = keypairs
                 .iter()
-                .map(|kp| SecNonce::build_with_seckey(&mut rng, *kp).with_message(&message).build())
+                .map(|kp| {
+                    SecNonce::build_with_seckey(&mut rng, *kp)
+                        .with_message(&message)
+                        .build()
+                })
                 .collect();
             let pubnonces: Vec<PubNonce> = secnonces.iter().map(|sn| sn.public_nonce()).collect();
             let aggnonce = AggNonce::sum(pubnonces.iter());
@@ -80,11 +89,23 @@ fn main() {
                 .zip(secnonces)
                 .map(|(kp, sn)| sign_partial(&keyagg, *kp, sn, &aggnonce, &message).expect("sign"))
                 .collect();
-            signed.push(Signed { message, pubnonces, aggnonce, psigs });
+            signed.push(Signed {
+                message,
+                pubnonces,
+                aggnonce,
+                psigs,
+            });
         }
         let contexts: Vec<SessionVerificationContext<'_>> = signed[..sessions]
             .iter()
-            .map(|s| SessionVerificationContext::new(&keyagg, &s.aggnonce, MaybePoint::Infinity, &s.message))
+            .map(|s| {
+                SessionVerificationContext::new(
+                    &keyagg,
+                    &s.aggnonce,
+                    MaybePoint::Infinity,
+                    &s.message,
+                )
+            })
             .collect::<Result<_, _>>()
             .expect("context");
         let batches: Vec<SessionBatch<'_>> = signed[..sessions]

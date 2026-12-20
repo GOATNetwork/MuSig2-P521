@@ -26,9 +26,9 @@ use std::time::Instant;
 
 use musig2::secp::{MaybePoint, MaybeScalar, Point, Scalar};
 use musig2::{
-    aggregate_partial_signatures, sign_partial, verify_batch_across_sessions, verify_partial, verify_single,
-    AggNonce, CompactSignature, KeyAggContext, Keypair, PartialSignature, PubNonce, SecNonce, SessionBatch,
-    SessionVerificationContext,
+    aggregate_partial_signatures, sign_partial, verify_batch_across_sessions, verify_partial,
+    verify_single, AggNonce, CompactSignature, KeyAggContext, Keypair, PartialSignature, PubNonce,
+    SecNonce, SessionBatch, SessionVerificationContext,
 };
 
 struct Counting;
@@ -69,7 +69,11 @@ fn session(keypairs: &[Keypair], keyagg: &KeyAggContext, j: usize) -> Session {
     let message = format!("pre-signed transaction {j}").into_bytes();
     let secnonces: Vec<SecNonce> = keypairs
         .iter()
-        .map(|kp| SecNonce::build_with_seckey(&mut rng, *kp).with_message(&message).build())
+        .map(|kp| {
+            SecNonce::build_with_seckey(&mut rng, *kp)
+                .with_message(&message)
+                .build()
+        })
         .collect();
     let pubnonces: Vec<PubNonce> = secnonces.iter().map(|sn| sn.public_nonce()).collect();
     let aggnonce = AggNonce::sum(pubnonces.iter());
@@ -78,8 +82,16 @@ fn session(keypairs: &[Keypair], keyagg: &KeyAggContext, j: usize) -> Session {
         .zip(secnonces)
         .map(|(kp, sn)| sign_partial(keyagg, *kp, sn, &aggnonce, &message).expect("sign"))
         .collect();
-    let signature = aggregate_partial_signatures(keyagg, &aggnonce, psigs.iter().copied(), &message).expect("aggregate");
-    Session { message, pubnonces, aggnonce, psigs, signature }
+    let signature =
+        aggregate_partial_signatures(keyagg, &aggnonce, psigs.iter().copied(), &message)
+            .expect("aggregate");
+    Session {
+        message,
+        pubnonces,
+        aggnonce,
+        psigs,
+        signature,
+    }
 }
 
 /// Median wall time over enough runs to fill about a second (at least 3),
@@ -107,23 +119,41 @@ fn main() {
     let mut rng = rand::thread_rng();
     println!("suite,signers,operation,median_ms,peak_kib");
     for n in SIZES {
-        let keypairs: Vec<Keypair> = (0..n).map(|_| Keypair::new(Scalar::random(&mut rng))).collect();
+        let keypairs: Vec<Keypair> = (0..n)
+            .map(|_| Keypair::new(Scalar::random(&mut rng)))
+            .collect();
         let pubkeys: Vec<Point> = keypairs.iter().map(|kp| kp.pubkey()).collect();
         let keyagg = KeyAggContext::new(pubkeys.clone()).expect("key aggregation");
         let q: Point = keyagg.aggregated_pubkey();
-        let sessions: Vec<Session> = (0..SESSIONS).map(|j| session(&keypairs, &keyagg, j)).collect();
+        let sessions: Vec<Session> = (0..SESSIONS)
+            .map(|j| session(&keypairs, &keyagg, j))
+            .collect();
         let s = &sessions[0];
-        let ctx = || SessionVerificationContext::new(&keyagg, &s.aggnonce, MaybePoint::Infinity, &s.message).unwrap();
+        let ctx = || {
+            SessionVerificationContext::new(&keyagg, &s.aggnonce, MaybePoint::Infinity, &s.message)
+                .unwrap()
+        };
         let mut tampered = s.psigs.clone();
         tampered[n / 3] = MaybeScalar::from(tampered[n / 3]) + MaybeScalar::one();
 
         let mut ops: Vec<(&str, Box<dyn FnMut() + '_>)> = vec![
-            ("single", Box::new(|| verify_single(q, s.signature, &s.message).unwrap())),
+            (
+                "single",
+                Box::new(|| verify_single(q, s.signature, &s.message).unwrap()),
+            ),
             (
                 "individual",
                 Box::new(|| {
                     for i in 0..n {
-                        verify_partial(&keyagg, s.psigs[i], &s.aggnonce, pubkeys[i], &s.pubnonces[i], &s.message).unwrap();
+                        verify_partial(
+                            &keyagg,
+                            s.psigs[i],
+                            &s.aggnonce,
+                            pubkeys[i],
+                            &s.pubnonces[i],
+                            &s.message,
+                        )
+                        .unwrap();
                     }
                 }),
             ),
@@ -138,22 +168,38 @@ fn main() {
             ),
             (
                 "batch",
-                Box::new(|| ctx().verify_batch(&mut rand::thread_rng(), &s.psigs, &pubkeys, &s.pubnonces).unwrap()),
+                Box::new(|| {
+                    ctx()
+                        .verify_batch(&mut rand::thread_rng(), &s.psigs, &pubkeys, &s.pubnonces)
+                        .unwrap()
+                }),
             ),
             (
                 "committee",
                 Box::new(|| {
-                    ctx().verify_complete_committee(&mut rand::thread_rng(), &s.psigs, &pubkeys, &s.pubnonces).unwrap()
+                    ctx()
+                        .verify_complete_committee(
+                            &mut rand::thread_rng(),
+                            &s.psigs,
+                            &pubkeys,
+                            &s.pubnonces,
+                        )
+                        .unwrap()
                 }),
             ),
             (
                 "per_session_x10",
                 Box::new(|| {
                     for s in &sessions {
-                        SessionVerificationContext::new(&keyagg, &s.aggnonce, MaybePoint::Infinity, &s.message)
-                            .unwrap()
-                            .verify_batch(&mut rand::thread_rng(), &s.psigs, &pubkeys, &s.pubnonces)
-                            .unwrap();
+                        SessionVerificationContext::new(
+                            &keyagg,
+                            &s.aggnonce,
+                            MaybePoint::Infinity,
+                            &s.message,
+                        )
+                        .unwrap()
+                        .verify_batch(&mut rand::thread_rng(), &s.psigs, &pubkeys, &s.pubnonces)
+                        .unwrap();
                     }
                 }),
             ),
@@ -162,7 +208,15 @@ fn main() {
                 Box::new(|| {
                     let contexts: Vec<SessionVerificationContext<'_>> = sessions
                         .iter()
-                        .map(|s| SessionVerificationContext::new(&keyagg, &s.aggnonce, MaybePoint::Infinity, &s.message).unwrap())
+                        .map(|s| {
+                            SessionVerificationContext::new(
+                                &keyagg,
+                                &s.aggnonce,
+                                MaybePoint::Infinity,
+                                &s.message,
+                            )
+                            .unwrap()
+                        })
                         .collect();
                     let batches: Vec<SessionBatch<'_>> = sessions
                         .iter()
@@ -180,13 +234,19 @@ fn main() {
             (
                 "fault_bisect",
                 Box::new(|| {
-                    assert!(ctx().verify_batch(&mut rand::thread_rng(), &tampered, &pubkeys, &s.pubnonces).is_err())
+                    assert!(ctx()
+                        .verify_batch(&mut rand::thread_rng(), &tampered, &pubkeys, &s.pubnonces)
+                        .is_err())
                 }),
             ),
         ];
         for (name, op) in ops.iter_mut() {
             let (ms, peak) = measure(op.as_mut());
-            println!("{},{n},{name},{ms:.3},{:.1}", musig2::ciphersuite::ID, peak as f64 / 1024.0);
+            println!(
+                "{},{n},{name},{ms:.3},{:.1}",
+                musig2::ciphersuite::ID,
+                peak as f64 / 1024.0
+            );
         }
     }
 }

@@ -68,18 +68,27 @@ fn bench_committee(c: &mut Criterion) {
     group.bench_function("verify_all_partials", |b| {
         b.iter(|| {
             for i in 0..SIGNERS {
-                verify_partial(&keyagg, psigs[i], &aggnonce, pubkeys[i], &pubnonces[i], message)
-                    .expect("verify partial");
+                verify_partial(
+                    &keyagg,
+                    psigs[i],
+                    &aggnonce,
+                    pubkeys[i],
+                    &pubnonces[i],
+                    message,
+                )
+                .expect("verify partial");
             }
         })
     });
 
     group.bench_function("verify_all_partials_shared", |b| {
         b.iter(|| {
-            let ctx = SessionVerificationContext::new(&keyagg, &aggnonce, MaybePoint::Infinity, message)
-                .expect("session");
+            let ctx =
+                SessionVerificationContext::new(&keyagg, &aggnonce, MaybePoint::Infinity, message)
+                    .expect("session");
             for i in 0..SIGNERS {
-                ctx.verify(psigs[i], pubkeys[i], &pubnonces[i]).expect("verify partial");
+                ctx.verify(psigs[i], pubkeys[i], &pubnonces[i])
+                    .expect("verify partial");
             }
         })
     });
@@ -100,12 +109,14 @@ fn bench_committee(c: &mut Criterion) {
     group.bench_function("identify_one_fault_individually", |b| {
         let mut rng = rand::thread_rng();
         b.iter(|| {
-            let ctx = SessionVerificationContext::new(&keyagg, &aggnonce, MaybePoint::Infinity, message)
-                .expect("session");
+            let ctx =
+                SessionVerificationContext::new(&keyagg, &aggnonce, MaybePoint::Infinity, message)
+                    .expect("session");
             // The failed whole-batch check costs the same as a passing one,
             // so time a passing one; then check every share on its own, as
             // verify_batch did before bisection.
-            ctx.verify_batch(&mut rng, &psigs, &pubkeys, &pubnonces).expect("batch");
+            ctx.verify_batch(&mut rng, &psigs, &pubkeys, &pubnonces)
+                .expect("batch");
             let bad: Vec<usize> = (0..SIGNERS)
                 .filter(|&i| ctx.verify(faulty[i], pubkeys[i], &pubnonces[i]).is_err())
                 .collect();
@@ -116,10 +127,14 @@ fn bench_committee(c: &mut Criterion) {
     group.bench_function("identify_one_fault_bisection", |b| {
         let mut rng = rand::thread_rng();
         b.iter(|| {
-            let result = SessionVerificationContext::new(&keyagg, &aggnonce, MaybePoint::Infinity, message)
-                .expect("session")
-                .verify_batch(&mut rng, &faulty, &pubkeys, &pubnonces);
-            assert_eq!(result, Err(musig2::errors::BatchVerifyError::Invalid(vec![37])));
+            let result =
+                SessionVerificationContext::new(&keyagg, &aggnonce, MaybePoint::Infinity, message)
+                    .expect("session")
+                    .verify_batch(&mut rng, &faulty, &pubkeys, &pubnonces);
+            assert_eq!(
+                result,
+                Err(musig2::errors::BatchVerifyError::Invalid(vec![37]))
+            );
         })
     });
 
@@ -128,8 +143,12 @@ fn bench_committee(c: &mut Criterion) {
             let sig: LiftedSignature =
                 aggregate_partial_signatures(&keyagg, &aggnonce, psigs.iter().copied(), message)
                     .expect("aggregate");
-            musig2::verify_single(keyagg.aggregated_pubkey::<Point>(), CompactSignature::from(sig), message)
-                .expect("verify");
+            musig2::verify_single(
+                keyagg.aggregated_pubkey::<Point>(),
+                CompactSignature::from(sig),
+                message,
+            )
+            .expect("verify");
             black_box(sig)
         })
     });

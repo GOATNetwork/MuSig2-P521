@@ -12,15 +12,21 @@
 //! reduction defers to `elliptic-curve`'s `Reduce` rather than porting the
 //! original's hand-rolled circuit, and no unit test can verify either way.
 
-#![cfg(feature = "p521")]
-
 use crate::{MaybePoint, MaybeScalar, Point, Scalar};
 
 #[test]
 fn widths_are_p521_not_secp256k1() {
     assert_eq!(crate::scalars::SCALAR_BYTES, 66);
-    assert_ne!(crate::scalars::SCALAR_BYTES, 32, "must not be secp256k1's width");
-    assert_ne!(crate::scalars::SCALAR_BYTES, 48, "must not be P-384's width");
+    assert_ne!(
+        crate::scalars::SCALAR_BYTES,
+        32,
+        "must not be secp256k1's width"
+    );
+    assert_ne!(
+        crate::scalars::SCALAR_BYTES,
+        48,
+        "must not be P-384's width"
+    );
 }
 
 #[test]
@@ -107,8 +113,7 @@ fn generator_times_n_is_infinity() {
     let last = n_minus_one.len() - 1;
     n_minus_one[last] -= 1;
 
-    let nm1 =
-        Scalar::from_slice(&n_minus_one).expect("n-1 should be a valid scalar");
+    let nm1 = Scalar::from_slice(&n_minus_one).expect("n-1 should be a valid scalar");
     let nm1_g: Point = nm1 * g;
 
     let sum = nm1_g + g;
@@ -126,7 +131,11 @@ fn point_arithmetic_is_consistent() {
 
     let three = (Scalar::one() + Scalar::two()).unwrap();
     let three_g: Point = three * g;
-    assert_eq!(MaybePoint::from(three_g), two_g + g, "3G should be consistent either way");
+    assert_eq!(
+        MaybePoint::from(three_g),
+        two_g + g,
+        "3G should be consistent either way"
+    );
 }
 
 #[test]
@@ -162,7 +171,11 @@ fn point_serialization_is_packed_66_bytes() {
     let bytes = g.serialize();
     assert_eq!(bytes.len(), 66);
     assert_eq!(bytes.len(), crate::scalars::SCALAR_BYTES);
-    assert_eq!(bytes[0] & 0x7e, 0, "only the parity bit and X's high bit may be set");
+    assert_eq!(
+        bytes[0] & 0x7e,
+        0,
+        "only the parity bit and X's high bit may be set"
+    );
 
     // The packed form is the SEC1 form with the tag folded into bit 7.
     let sec = g.serialize_sec1();
@@ -228,9 +241,8 @@ fn p521_supports_point_compression() {
     // The crate's own decompression round-trips it.
     let x = p521::FieldBytes::try_from(&compressed[1..]).unwrap();
     let choice = Choice::from(lsb);
-    let recovered =
-        <p521::AffinePoint as DecompressPoint<p521::NistP521>>::decompress(&x, choice)
-            .into_option();
+    let recovered = <p521::AffinePoint as DecompressPoint<p521::NistP521>>::decompress(&x, choice)
+        .into_option();
 
     assert_eq!(
         recovered,

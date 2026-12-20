@@ -1,6 +1,5 @@
 use once_cell::sync::Lazy;
 
-#[cfg(not(feature = "secp256k1"))]
 use p521::elliptic_curve::point::AffineCoordinates as _;
 use p521::elliptic_curve::sec1::ToSec1Point as _;
 
@@ -17,7 +16,9 @@ pub(crate) fn scalar_from_be(bytes: &[u8]) -> Option<Scalar> {
     let fb = p521::FieldBytes::try_from(bytes).ok()?;
     // Reduce modulo the group order, not the field prime.
     let s = <p521::Scalar as Reduce<p521::FieldBytes>>::reduce(&fb);
-    p521::NonZeroScalar::new(s.into()).into_option().map(Scalar::from)
+    p521::NonZeroScalar::new(s.into())
+        .into_option()
+        .map(Scalar::from)
 }
 
 /// P-521 scalar width. 521 bits is not a multiple of 8, so this rounds up to
@@ -31,9 +32,6 @@ pub const SCALAR_BYTES: usize = 66;
 /// P-521's X takes 521 of the 528 bits, so no tag byte is needed.
 pub const COMPRESSED_POINT_BYTES: usize = 66;
 
-/// Width of a compressed SEC1 point, still accepted on input.
-pub const SEC1_COMPRESSED_POINT_BYTES: usize = 67;
-
 /// Width of an uncompressed SEC1 point: a tag byte and both coordinates.
 pub const UNCOMPRESSED_POINT_BYTES: usize = 133;
 
@@ -42,12 +40,11 @@ pub const UNCOMPRESSED_POINT_BYTES: usize = 133;
 /// n is a 521-bit prime distinct from the field prime 2^521 - 1. Taken from
 /// the p521 crate's ORDER_HEX rather than transcribed.
 pub(crate) const CURVE_ORDER_BYTES: [u8; 66] = [
-    0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
-    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
-    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFA, 0x51, 0x86,
-    0x87, 0x83, 0xBF, 0x2F, 0x96, 0x6B, 0x7F, 0xCC, 0x01, 0x48, 0xF7, 0x09,
-    0xA5, 0xD0, 0x3B, 0xB5, 0xC9, 0xB8, 0x89, 0x9C, 0x47, 0xAE, 0xBB, 0x6F,
-    0xB7, 0x1E, 0x91, 0x38, 0x64, 0x09,
+    0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+    0xFF, 0xFA, 0x51, 0x86, 0x87, 0x83, 0xBF, 0x2F, 0x96, 0x6B, 0x7F, 0xCC, 0x01, 0x48, 0xF7, 0x09,
+    0xA5, 0xD0, 0x3B, 0xB5, 0xC9, 0xB8, 0x89, 0x9C, 0x47, 0xAE, 0xBB, 0x6F, 0xB7, 0x1E, 0x91, 0x38,
+    0x64, 0x09,
 ];
 
 /// Half the curve order, rounded up. Used for low-s normalisation of signatures.
@@ -94,7 +91,7 @@ impl Scalar {
         out
     }
 
-    /// P-521 entry point. Fork addition; see the note on the P-384 one.
+    /// Construct a P-521 scalar from a byte slice.
     pub fn reduce_from(z_bytes: &[u8; 66]) -> Self {
         use p521::elliptic_curve::bigint::{ArrayEncoding as _, NonZero, U576};
         const PAD: usize = 72 - 66;
@@ -103,7 +100,9 @@ impl Scalar {
         let mut z = [0u8; 72];
         z[PAD..].copy_from_slice(z_bytes);
         let modulus = NonZero::new(U576::from_be_slice(&order).wrapping_sub(&U576::ONE)).unwrap();
-        let reduced = U576::from_be_slice(&z).rem(&modulus).wrapping_add(&U576::ONE);
+        let reduced = U576::from_be_slice(&z)
+            .rem(&modulus)
+            .wrapping_add(&U576::ONE);
         scalar_from_be(&reduced.to_be_byte_array()[PAD..]).unwrap()
     }
 }
@@ -122,7 +121,7 @@ impl MaybeScalar {
         Self::reduce_from_p521(z_bytes)
     }
 
-    /// P-521 reduction. Fork addition; see the note on `reduce_from_p384`.
+    /// Reduce a 66-byte integer modulo the P-521 group order.
     fn reduce_from_p521(z_bytes: &[u8; 66]) -> Self {
         use p521::elliptic_curve::ops::Reduce;
         let fb = p521::FieldBytes::from(*z_bytes);
@@ -144,7 +143,7 @@ impl From<u128> for MaybeScalar {
         let mut arr = [0u8; 66];
         arr[50..].clone_from_slice(&value.to_be_bytes());
 
-        // As for P-384: a u128 is far below the P-521 order, so the
+        // A u128 is below the P-521 order, so the
         // reduction is the identity. This keeps the helper total.
         use p521::elliptic_curve::ops::Reduce;
         let fb = p521::FieldBytes::from(arr);
@@ -158,7 +157,7 @@ impl From<u128> for MaybeScalar {
 
 /// P-521 generator, uncompressed SEC1 encoding.
 ///
-/// Fork addition. 133 bytes, against 65 for secp256k1 and 97 for P-384.
+/// P-521 uncompressed SEC1 points occupy 133 bytes.
 ///
 /// The `p521` crate sets `PointCompression = false`, so its `EncodedPoint`
 /// emits the uncompressed form by default. That is a crate default, not a

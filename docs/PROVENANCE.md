@@ -1,152 +1,52 @@
 # Provenance
 
-What this repository is derived from, and what was changed.
-
-## Derivation
+MuSig2-P521 derives from these public-domain crates:
 
 | Component | Source | Version | License |
 |---|---|---|---|
 | `musig2` | [conduition/musig2](https://github.com/conduition/musig2) | 0.1.1 | Unlicense |
 | `secp` | [conduition/secp](https://github.com/conduition/secp) | 0.3.0 | Unlicense |
 
-Both are public domain. This fork inherits that status, and the upstream
-authors retain no obligations to attribute *to* under the license — the
-attribution here is a matter of accuracy rather than compliance.
+Upstream authorship and licenses are retained. Both crates are maintained
+locally because the fork changes their internals.
 
-The crates are vendored rather than depended on because the fork modifies their
-internals: the `secp` curve abstraction gained two backends, and `musig2`'s
-widths and hash selection became derived rather than literal.
+## Current structure
 
-## Why a new repository rather than a GitHub fork
+`musig2` keeps the upstream protocol modules: `key_agg`, `nonces`, `rounds`,
+`signing`, `sig_agg`, and `signature`. Verification is grouped in
+`verification/`. P-521 protocol hashes and point conventions live in
+`ciphersuite.rs`; the optional Draft 5 feature changes the profile.
 
-A GitHub fork signals intent to contribute changes back. This fork will not:
+`secp` keeps the upstream point/scalar wrappers and arithmetic traits.
+`backend.rs` supplies P-521 constants and packed encoding, backed by
+RustCrypto `p521`. `vartime/` provides arithmetic for public verification
+inputs. The CLI uses the same library types.
 
-- it changes the hash construction on every curve wider than secp256k1, which
-  produces signatures incompatible with upstream by design
-- the `secp` abstraction is restructured around a `CurveBackend` alias that
-  upstream does not have
-- two of upstream's test modules are gated out per backend rather than
-  generalised, because they embed secp256k1 vectors
+## Differences from upstream
 
-Those are not changes upstream would accept, so a fork link would misrepresent
-the relationship. The convention for a divergent derivative is a separate
-repository with the source named, which is what this is.
+- P-521 is the only backend; secp256k1 and P-384 support were removed.
+- Scalars and packed points occupy 66 bytes. Signatures occupy 132 bytes.
+- Protocol hashes and nonce generation follow libp521 Draft 4 by default;
+  `p521-short-challenge` selects Draft 5.
+- The fork includes `Keypair`, session verification contexts, batch and
+  cross-session verification, and libp521 interoperability vectors.
+- The former multi-curve analysis crate, unused hash-selection abstraction,
+  and other-curve fixtures are removed. Earlier measurements remain in Git
+  history and explicitly historical documents.
 
-## What changed in `secp`
+Crate names and upstream base versions remain `musig2` 0.1.1 and `secp`
+0.3.0. Both set `publish = false`. These versions do not imply compatibility
+with upstream's wire format. The workspace commits `Cargo.lock` for
+reproducible builds.
 
-| Area | Change |
-|---|---|
-| Backends | `p384` and `p521` features added alongside `secp256k1` and `k256` |
-| Layout | per-curve code moved into `src/backend/`, one module per curve (`secp256k1`, which serves both secp256k1 backends, `p384`, `p521`); upstream's secp256k1 constants, serialization and reduction now live in `backend/secp256k1.rs` |
-| `CurveBackend` | type alias selecting the active curve, replacing direct `k256` references |
-| Widths | `SCALAR_BYTES`, `COMPRESSED_POINT_BYTES` and `UNCOMPRESSED_POINT_BYTES` derived per backend rather than fixed at 32, 33 and 65; hex, `Debug`, serde, array conversions and zero and infinity detection use them |
-| `k256::Sec1Point` (formerly `EncodedPoint`) from `MaybePoint` | encodes the point, or infinity as the SEC1 identity. Upstream secp 0.7.0 cuts off the tag byte and panics |
-| `scalar_from_be` | per-backend construction; P-521 reduces rather than range-checks |
-| `Point::serialize` | per-backend widths; P-521 packed at 66 bytes, as libp521 encodes it |
-| `Point::serialize_xonly` | per-backend widths |
-| `Point::lift_x` | per-backend decompression |
-| `secp256k1::Scalar` conversion | a zero scalar no longer panics, from upstream secp 0.7.0 |
-| libsecp256k1 context | a `static`, not a `const`, so it is built once rather than at every use. From upstream secp 0.7.0 |
-| `MaybeScalar * G` | uses the generator path, `base_point_mul`, instead of multiplying `G` as an ordinary point |
-| `reduce_from` | per-backend: `MaybeScalar` delegates to `elliptic-curve`'s `Reduce`; `Scalar` computes `(z mod (n-1)) + 1` with `crypto-bigint` |
-| Test modules | secp256k1-specific modules gated per backend, each with a comment |
+## Why `analysis/` was removed
 
-The reduction paths for P-384 and P-521 defer to `elliptic-curve` rather than
-porting upstream's hand-rolled constant-time circuit. That is a deliberate
-trade, recorded in `ADVERSARIAL.md`.
+The separate `pqmusig2-analysis` crate held early multi-curve width and hash
+experiments. Neither protocol crate depended on it, and the performance
+harnesses live in `musig2/benches/` and `secp/benches/`. It is not required
+to build, test, or benchmark the P-521 implementation.
 
-## What changed in `musig2`
-
-| Area | Change |
-|---|---|
-| `widths` module | new; derives every wire width from the backend |
-| `hash` module | new `Hasher` trait with SHA-256, SHA-384, SHA-512 and SHAKE256 implementations, and `hasher_for_order` |
-| `ciphersuite` module | new; one hash suite per curve. BIP-327 on secp256k1; RFC 9380 under a suite ID on P-384 and P-521 |
-| Hash call sites | every protocol hash routed through `ciphersuite` |
-| `hash_pubkeys` | was hardcoded to SHA-256; now derives |
-| Nonce binding | length prefixes were hardcoded 33/32; now derive |
-| Wire serialization | four hardcoded widths fixed |
-| Taproot tweak | gated to the secp256k1 curve (`secp256k1` and `k256` backends) |
-| Backends | `p384` and `p521` features |
-| `SecNonce` | carries the signer's public key; signing rejects a mismatch. From upstream 0.1.2 |
-| Nonce generation | absent inputs encoded as BIP-327 specifies. From upstream 0.1.2 |
-| Tweaks | accept zero. From upstream 0.4.1 |
-| `KeyAggContext::new` | an empty key set is an error, not a panic |
-| `Keypair` | new; carries the public key, derived once. Signing and nonce functions take `impl Into<Keypair>`, so a bare secret key still works |
-| `deterministic` | gated to the secp256k1 curve; it panicked on P-384 and P-521 |
-
-The public API is musig2 0.1.1's except for the BIP-327 changes ported from
-later upstream releases. `SecNonce::new`, `SecNonce::random` and the
-`SecNonceBuilder` constructors (`from_pubkey`, `from_seckey`) take the signer's
-key; `SecNonce::build` is now `build_with_pubkey` or `build_with_seckey`.
-`FirstRound::new` returns `RoundSetupError`, signing can return
-`SigningError::SecNoncePubkeyMismatch`, and the tweak methods take
-`MaybeScalar`. A `SecNonce` stored by an earlier build needs the signer's public
-key appended.
-
-## Compatibility
-
-**secp256k1 output is byte-identical to BIP-327/BIP-340.** This is asserted, not
-assumed:
-
-- `secp256k1_selects_sha256_and_stays_byte_compatible` compares the tagged
-  digest against the BIP-340 construction byte for byte
-- `secp256k1_musig2` passes, including the BIP-340 test vectors
-
-**Every other curve is a different scheme.** The hash construction differs, so
-the challenge, the nonce coefficient, the key-aggregation coefficients and the
-nonce itself all differ. A musig2 signature on P-384 or P-521 is not compatible
-with musig2 0.1.1 on any curve. `docs/CIPHERSUITES.md` specifies each of those
-schemes as a named ciphersuite, with test vectors.
-
-That was the finding this work started from, and building the generic version
-confirmed it rather than changed it.
-
-## Known defects
-
-See `ADVERSARIAL.md`. Fifteen defects were found and fixed; three remain
-open. The fixed defects changed output on P-384 and P-521, so signatures
-produced by earlier builds of those backends are incompatible.
-
-## Dependency versions
-
-All three RustCrypto curves are on the 0.14 line, under one `elliptic-curve`.
-
-| Package | `elliptic-curve` | `k256` / `p384` / `p521` | `crypto-bigint` | `sha2` / `sha3` | `rand` |
-|---|---|---|---|---|---|
-| `analysis` (`pqmusig2-analysis`) | 0.14.3 | | | | |
-| `secp`, `musig2` | 0.14.3 | 0.14.0 / 0.14.0 / 0.14.1 | 0.7 | 0.11 / 0.11 | 0.8 |
-
-The fork moved from 0.13 because `p384` 0.13.1's base-point multiplication
-showed a key-dependent timing difference that 0.14.0 does not (ADVERSARIAL.md,
-item 7). The move changed no output: every test vector, including the libp521
-and BIP-327 ones, passes unchanged.
-
-`rand` stays at 0.8 in the public API because the `secp256k1` 0.29 backend
-takes a rand 0.8 RNG. RustCrypto 0.14 takes `rand_core` 0.10 RNGs instead, so
-on the RustCrypto backends `Scalar::random` draws the scalar's bytes from the
-rand 0.8 RNG and rejects values outside $[1, n)$, masking P-521's seven spare
-bits first. `hash2curve` is a separate crate in 0.14, re-exported as
-`p384::hash2curve`; it needs a digest 0.11 hash, so `sha2`, `sha3` and `hmac`
-moved with it. `sha3` 0.11 still carries SHAKE.
-
-The analysis crate moved to 0.14 first, which surfaced two breaking changes
-worth recording:
-
-**SHAKE left the `sha3` crate.** In 0.12.0, `Shake`, `Shake128` and `Shake256`
-moved to a separate `shake` crate — RustCrypto/hashes#869, merged 2026-05-15. The
-type aliases and the `ExtendableOutput` surface are unchanged, so only the import
-path moved. `musig2` is unaffected because it uses `sha3` 0.11, where SHAKE is still
-present.
-
-**`generic-array` was replaced by the `array` crate.** `elliptic_curve::
-generic_array` no longer exists. The code that needed it wanted a compressed
-point size, which 0.14 already exposes as `sec1::CompressedPoint<C>` — so the fix
-was to use the alias rather than to name the array type. The `ModulusSize` bound
-is still required on both functions that compute a compressed size.
-
-## Upstream status
-
-The fork is based on `conduition/musig2` 0.1.1 and `secp` 0.3.0. Upstream has
-since released musig2 0.1.2 and 0.4.1 and secp 0.7.0. Their BIP-327 and panic
-fixes are ported here, as listed above; nothing else from them is tracked.
+The workspace therefore contains only `musig2` and `secp`. Recorded
+secp256k1 MuSig2 comparisons remain in the [README](../README.md), with
+earlier measurements in [PERFORMANCE.md](PERFORMANCE.md). The removed
+experimental code remains available in Git history.

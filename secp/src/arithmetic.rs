@@ -1,10 +1,5 @@
 use super::{MaybePoint, MaybeScalar, Point, Scalar, G};
 
-#[cfg(feature = "secp256k1")]
-use super::LIBSECP256K1_CTX;
-#[cfg(any(feature = "p384", feature = "p521"))]
-use crate::k256;
-
 /// Can't just use `Option<T>` directly here because the blanket
 /// `impl Option<T> for T` in the standard library causes conflicts.
 trait Optional<T> {
@@ -45,12 +40,8 @@ mod inner_operator_impl {
         type Output = MaybeScalar;
 
         fn add(self, other: Scalar) -> Self::Output {
-            #[cfg(feature = "secp256k1")]
-            let inner_result = self.inner.add_tweak(&secp256k1::Scalar::from(other.inner));
-
-            #[cfg(all(any(feature = "k256", feature = "p384", feature = "p521"), not(feature = "secp256k1")))]
-            let inner_result: Option<k256::NonZeroScalar> =
-                (k256::NonZeroScalar::new(self.inner.as_ref() + other.inner.as_ref())).into();
+            let inner_result: Option<p521::NonZeroScalar> =
+                (p521::NonZeroScalar::new(self.inner.as_ref() + other.inner.as_ref())).into();
 
             inner_result
                 .map(MaybeScalar::from)
@@ -62,12 +53,8 @@ mod inner_operator_impl {
     impl std::ops::Add<Point> for Point {
         type Output = MaybePoint;
         fn add(self, other: Point) -> Self::Output {
-            #[cfg(feature = "secp256k1")]
-            let inner_result = self.inner.combine(&other.inner);
-
-            #[cfg(all(any(feature = "k256", feature = "p384", feature = "p521"), not(feature = "secp256k1")))]
             let inner_result =
-                k256::PublicKey::try_from(self.inner.to_projective() + other.inner.as_affine());
+                p521::PublicKey::try_from(self.inner.to_projective() + other.inner.as_affine());
 
             inner_result
                 .map(MaybePoint::from)
@@ -79,14 +66,6 @@ mod inner_operator_impl {
     impl std::ops::Mul<Scalar> for Scalar {
         type Output = Scalar;
         fn mul(self, other: Scalar) -> Self::Output {
-            #[cfg(feature = "secp256k1")]
-            return self
-                .inner
-                .mul_tweak(&secp256k1::Scalar::from(other.inner))
-                .map(Scalar::from)
-                .expect("non-zero scalar multiplication never results in zero");
-
-            #[cfg(all(any(feature = "k256", feature = "p384", feature = "p521"), not(feature = "secp256k1")))]
             return Scalar::from(self.inner * other.inner);
         }
     }
@@ -95,15 +74,11 @@ mod inner_operator_impl {
     impl std::ops::Mul<Scalar> for Point {
         type Output = Point;
         fn mul(self, scalar: Scalar) -> Self::Output {
-            #[cfg(feature = "secp256k1")]
-            return self.mul(&LIBSECP256K1_CTX, scalar);
-
-            #[cfg(all(any(feature = "k256", feature = "p384", feature = "p521"), not(feature = "secp256k1")))]
             return {
                 let nonidentity =
-                    k256::elliptic_curve::point::NonIdentity::new(self.inner.to_projective())
+                    p521::elliptic_curve::point::NonIdentity::new(self.inner.to_projective())
                         .unwrap();
-                let inner = k256::PublicKey::from(nonidentity * scalar.inner);
+                let inner = p521::PublicKey::from(nonidentity * scalar.inner);
                 Point::from(inner)
             };
         }
@@ -120,10 +95,6 @@ mod inner_operator_impl {
     impl std::ops::Neg for Scalar {
         type Output = Scalar;
         fn neg(self) -> Self::Output {
-            #[cfg(feature = "secp256k1")]
-            let inner = self.inner.negate();
-
-            #[cfg(all(any(feature = "k256", feature = "p384", feature = "p521"), not(feature = "secp256k1")))]
             let inner = -self.inner;
 
             Scalar::from(inner)
@@ -142,12 +113,8 @@ mod inner_operator_impl {
     impl std::ops::Neg for Point {
         type Output = Point;
         fn neg(self) -> Self::Output {
-            #[cfg(feature = "secp256k1")]
-            return self.negate(&LIBSECP256K1_CTX);
-
-            #[cfg(all(any(feature = "k256", feature = "p384", feature = "p521"), not(feature = "secp256k1")))]
             return Point::from(
-                k256::PublicKey::from_affine(-self.inner.as_affine().clone()).unwrap(),
+                p521::PublicKey::from_affine(-self.inner.as_affine().clone()).unwrap(),
             );
         }
     }
@@ -403,74 +370,6 @@ implement_assign_ops!(
     MaybePoint * Scalar;
     MaybePoint * MaybeScalar;
 );
-
-#[cfg(any(feature = "k256", feature = "secp256k1-invert"))]
-mod division {
-    use super::*;
-
-    /// To divide by `rhs`, we simply multiply by `rhs.inverse()`, because `rhs.inverse()`
-    /// is algebraically the same as `1 / rhs`.
-    impl std::ops::Div<Scalar> for Scalar {
-        type Output = Scalar;
-        fn div(self, rhs: Scalar) -> Self::Output {
-            self * rhs.invert()
-        }
-    }
-
-    /// To divide by `rhs`, we simply multiply by `rhs.inverse()`, because `rhs.inverse()`
-    /// is algebraically the same as `1 / rhs`.
-    impl std::ops::Div<Scalar> for Point {
-        type Output = Point;
-        fn div(self, rhs: Scalar) -> Self::Output {
-            self * rhs.invert()
-        }
-    }
-
-    /// To divide by `rhs`, we simply multiply by `rhs.inverse()`, because `rhs.inverse()`
-    /// is algebraically the same as `1 / rhs`.
-    impl std::ops::Div<Scalar> for G {
-        type Output = Point;
-        fn div(self, rhs: Scalar) -> Self::Output {
-            self * rhs.invert()
-        }
-    }
-
-    /// Divides any two items which can be divided. The left-hand-side type `T1`
-    /// can be optional with internal type `I1`, but the right-hand-side must
-    /// be non-zero for division to be defined.
-    ///
-    /// The quotient type of `T1 / I1` must be convertible to the output type `T3`.
-    ///
-    /// This implementation supports point multiplication by inverted scalars, or
-    /// modular division of scalars.
-    fn divide_any<T1, T2, I1, I3, T3>(a: T1, b: T2) -> T3
-    where
-        T1: Optional<I1>,
-        I1: std::ops::Div<T2, Output = I3>,
-        T3: Default + From<I3>,
-    {
-        match a.option() {
-            None => T3::default(),
-            Some(a_inner) => T3::from(a_inner / b),
-        }
-    }
-
-    implement_binary_ops!(
-        Div, div, divide_any,
-        MaybeScalar / Scalar -> MaybeScalar;
-        MaybePoint / Scalar -> MaybePoint;
-    );
-
-    implement_assign_ops!(
-        DivAssign, div_assign,
-
-        Scalar / Scalar;
-        MaybeScalar / Scalar;
-
-        Point / Scalar;
-        MaybePoint / Scalar;
-    );
-}
 
 #[cfg(test)]
 mod generator_mul_tests {

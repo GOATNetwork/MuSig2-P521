@@ -1,22 +1,6 @@
-#[cfg(all(not(feature = "secp256k1"), not(feature = "k256"), not(feature = "p384"), not(feature = "p521")))]
-compile_error!(
-    "At least one of the `secp256k1`, `k256`, `p384` or `p521` features must be enabled."
-);
-
-#[cfg(all(feature = "p384", not(feature = "p521")))]
-pub use p384 as k256;
-
-#[cfg(feature = "p521")]
-pub use p521 as k256;
-
-mod arithmetic;
-mod backend;
-mod errors;
-mod points;
-mod scalars;
-
-use points::*;
-use scalars::*;
+use secp::{MaybePoint, MaybeScalar, Point};
+#[cfg(feature = "cli-rng")]
+use secp::{Scalar, G};
 
 use std::{env, process};
 
@@ -29,10 +13,7 @@ fn usage() {
     println!("  secp scalar gen                           Generate a random scalar.");
     println!("  secp scalar add <scalar> [<scalar>...]    Sum two or more scalars.");
     println!("  secp scalar mul <scalar> [<scalar>...]    Multiply two or more scalars.");
-    #[cfg(any(feature = "k256", feature = "secp256k1-invert"))]
-    println!(
-        "  secp scalar inv <scalar>                  Multiplicative inverse of a scalar mod n."
-    );
+
     println!("");
     println!("-- Point operations --");
     #[cfg(feature = "cli-rng")]
@@ -48,18 +29,18 @@ fn usage() {
     let scalar_example = format!(
         "{:0>width$}",
         "e8c23ee3c98e040adea5dc92c5c381d6be93615f289ec2d505909657368a0c8f",
-        width = 2 * backend::SCALAR_BYTES
+        width = 2 * secp::SCALAR_BYTES
     );
     println!(
         "Points are represented in {}-byte compressed hex format. Example:",
-        backend::COMPRESSED_POINT_BYTES
+        secp::COMPRESSED_POINT_BYTES
     );
     println!("");
     println!("  {}", point_example);
     println!("");
     println!(
         "Scalars are represented in {}-byte hex format. Example:",
-        backend::SCALAR_BYTES
+        secp::SCALAR_BYTES
     );
     println!("");
     println!("  {}", scalar_example);
@@ -71,9 +52,7 @@ fn usage() {
     println!("-- Special values --");
     println!("");
     println!("- The values '0', '1', or '-1' may be substituted for any scalar.");
-    println!(
-        "- The value 'G' may be substituted for any point to represent the secp256k1 base point."
-    );
+    println!("- The value 'G' may be substituted for any point to represent the P-521 base point.");
     println!("- The value '0' may be substituted for any point to represent the additive identity point (infinity).");
     println!("");
 }
@@ -191,7 +170,7 @@ fn run_scalar_op(args: &[String]) -> Result<(), Error> {
             println!("{:x}", product);
         }
 
-        #[cfg(any(feature = "k256", feature = "secp256k1-invert"))]
+        #[cfg(false)]
         "inv" => {
             let v = parse_scalar(
                 args.get(1)

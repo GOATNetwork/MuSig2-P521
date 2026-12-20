@@ -1,3 +1,5 @@
+> Historical record from the multi-curve implementation. Current builds support only P-521; see the root README for current commands.
+
 # Width analysis
 
 What retargeting MuSig2 to a wider curve actually requires, and what it

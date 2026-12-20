@@ -26,8 +26,13 @@ fn bench_rounds(c: &mut Criterion) {
         .iter()
         .enumerate()
         .map(|(i, &sk)| {
-            FirstRound::new(key_agg_ctx.clone(), &mut rng, i, SecNonceSpices::new().with_seckey(sk).with_message(message))
-                .expect("first round")
+            FirstRound::new(
+                key_agg_ctx.clone(),
+                &mut rng,
+                i,
+                SecNonceSpices::new().with_seckey(sk).with_message(message),
+            )
+            .expect("first round")
         })
         .collect();
     let pubnonces: Vec<PubNonce> = first_rounds.iter().map(|r| r.our_public_nonce()).collect();
@@ -41,7 +46,8 @@ fn bench_rounds(c: &mut Criterion) {
         .zip(&seckeys)
         .map(|(round, &sk)| round.finalize(sk, &message[..]).expect("finalize"))
         .collect();
-    let signatures: Vec<PartialSignature> = second_rounds.iter().map(|r| r.our_signature()).collect();
+    let signatures: Vec<PartialSignature> =
+        second_rounds.iter().map(|r| r.our_signature()).collect();
     let round = &mut second_rounds[0];
 
     let mut group = c.benchmark_group("rounds_100");
@@ -50,7 +56,9 @@ fn bench_rounds(c: &mut Criterion) {
     group.bench_function("second_round_receive_99", |b| {
         b.iter(|| {
             for (i, &sig) in signatures.iter().enumerate().skip(1) {
-                round.receive_signature(i, sig).expect("valid partial signature");
+                round
+                    .receive_signature(i, sig)
+                    .expect("valid partial signature");
             }
         })
     });

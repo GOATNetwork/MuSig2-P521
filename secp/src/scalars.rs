@@ -3,12 +3,6 @@ use subtle::{ConditionallySelectable, ConstantTimeEq, ConstantTimeGreater};
 
 use super::errors::{InvalidScalarBytes, InvalidScalarString, ZeroScalarError};
 use super::{MaybePoint, Point};
-#[cfg(any(feature = "p384", feature = "p521"))]
-use crate::k256;
-
-#[cfg(feature = "secp256k1")]
-pub(crate) static LIBSECP256K1_CTX: Lazy<secp256k1::Secp256k1<secp256k1::All>> =
-    Lazy::new(secp256k1::Secp256k1::new);
 
 pub use crate::backend::SCALAR_BYTES;
 use crate::backend::{scalar_from_be, SCALAR_HALF_ORDER, SCALAR_MAX};
@@ -26,7 +20,7 @@ static SCALAR_TWO: Lazy<Scalar> = Lazy::new(|| {
 });
 
 /// Represents a non-zero scalar in the range `[1, n)` where `n` is the order
-/// of the secp256k1 curve. A `Scalar` can be:
+/// of the P-521 curve. A `Scalar` can be:
 ///
 /// - added, negated, subtracted, and multiplied with other `Scalar` instances.
 /// - added, negated, subtracted, and multiplied with [`MaybeScalar`].
@@ -42,13 +36,9 @@ static SCALAR_TWO: Lazy<Scalar> = Lazy::new(|| {
 /// `Scalar`s may be additive inverses of each other and their output would result
 /// in [`MaybeScalar::Zero`] when taken mod `n`.
 #[derive(Copy, Clone)]
-#[cfg_attr(feature = "secp256k1", derive(PartialEq))]
-pub struct Scalar {
-    #[cfg(feature = "secp256k1")]
-    pub(crate) inner: secp256k1::SecretKey,
 
-    #[cfg(all(any(feature = "k256", feature = "p384", feature = "p521"), not(feature = "secp256k1")))]
-    pub(crate) inner: k256::NonZeroScalar,
+pub struct Scalar {
+    pub(crate) inner: p521::NonZeroScalar,
 }
 
 impl Scalar {
@@ -102,21 +92,17 @@ impl Scalar {
     /// Generates a new random scalar from the given CSPRNG.
     #[cfg(feature = "rand")]
     pub fn random<R: rand::RngCore + rand::CryptoRng>(rng: &mut R) -> Scalar {
-        #[cfg(feature = "secp256k1")]
-        let inner = secp256k1::SecretKey::new(rng);
-
-        #[cfg(all(any(feature = "k256", feature = "p384", feature = "p521"), not(feature = "secp256k1")))]
         let inner = {
             // Rejection sampling over the scalar width. RustCrypto 0.14 takes
             // rand_core 0.10 RNGs, so draw bytes from the rand 0.8 RNG here.
-            let mut bytes = k256::FieldBytes::default();
+            let mut bytes = p521::FieldBytes::default();
             loop {
                 rng.fill_bytes(&mut bytes);
-                #[cfg(feature = "p521")]
+
                 {
                     bytes[0] &= 0x01;
                 }
-                if let Some(nz) = k256::NonZeroScalar::from_repr(bytes).into_option() {
+                if let Some(nz) = p521::NonZeroScalar::from_repr(bytes).into_option() {
                     break nz;
                 }
             }
@@ -129,30 +115,22 @@ impl Scalar {
     /// which must be exactly 32-byte long and must represent the scalar in
     /// big-endian format.
     pub fn from_slice(bytes: &[u8]) -> Result<Self, InvalidScalarBytes> {
-        #[cfg(feature = "secp256k1")]
-        let inner = secp256k1::SecretKey::from_slice(bytes).map_err(|_| InvalidScalarBytes)?;
-
-        #[cfg(all(any(feature = "k256", feature = "p384", feature = "p521"), not(feature = "secp256k1")))]
-        let inner = k256::NonZeroScalar::try_from(bytes).map_err(|_| InvalidScalarBytes)?;
+        let inner = p521::NonZeroScalar::try_from(bytes).map_err(|_| InvalidScalarBytes)?;
 
         Ok(Scalar::from(inner))
     }
 
-    /// Parses a `Scalar` from a 32-byte hex string representation.
+    /// Parses a `Scalar` from a 66-byte hex string representation.
     pub fn from_hex(hex: &str) -> Result<Self, InvalidScalarString> {
         hex.parse()
     }
 
-    /// Multiplies the secp256k1 base point by this scalar. This is how
+    /// Multiplies the P-521 base point by this scalar. This is how
     /// public keys (points) are derived from private keys (scalars).
     /// Since this scalar is non-zero, the point derived from base-point
     /// multiplication is also guaranteed to be valid.
     pub fn base_point_mul(&self) -> Point {
-        #[cfg(feature = "secp256k1")]
-        let inner = self.inner.public_key(&LIBSECP256K1_CTX);
-
-        #[cfg(all(any(feature = "k256", feature = "p384", feature = "p521"), not(feature = "secp256k1")))]
-        let inner = k256::PublicKey::from_secret_scalar(&self.inner);
+        let inner = p521::PublicKey::from_secret_scalar(&self.inner);
 
         Point::from(inner)
     }
@@ -162,43 +140,10 @@ impl Scalar {
         Scalar::conditional_select(&self, &(-self), parity)
     }
 
-    /// Inverts a scalar modulo the curve order `n` in constant time. This
-    /// outputs a scalar such that `self * self.inverse() == Scalar::one()` for
-    /// all non-zero scalars.
-    #[cfg(any(feature = "k256", feature = "p384", feature = "secp256k1-invert"))]
+    /// Returns the multiplicative inverse modulo the P-521 group order.
     pub fn invert(self) -> Scalar {
-        // Simplest case: we have a k256::NonZeroScalar available.
-        #[cfg(any(feature = "k256", feature = "p384", feature = "p521"))]
-        return {
-            use k256::elliptic_curve::ops::Invert as _;
-            let inverted = k256::NonZeroScalar::from(self).invert();
-            Self::from(inverted)
-        };
-
-        // Aw jeez we gotta compute the multiplicative inverse ourselves using
-        // crypto_bigint. Strange that libsecp256k1 doesn't expose this feature.
-        //
-        // Fork note: this guard was `not(feature = "k256")`, which after the
-        // p384 feature was added also admits p384 -- and then the p384 branch
-        // above already returned, making this unreachable-but-still-compiled.
-        // Excluding p384 explicitly keeps the two branches mutually exclusive.
-        #[cfg(all(not(feature = "k256"), not(feature = "p384"), not(feature = "p521")))]
-        return {
-            use crypto_bigint::modular::ConstMontyForm;
-
-            crypto_bigint::const_monty_params!(
-                CurveModulus,
-                crypto_bigint::U256,
-                "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141" // curve order
-            );
-
-            let bigint = crypto_bigint::U256::from_be_slice(&self.serialize());
-            let residue = ConstMontyForm::<CurveModulus, { crypto_bigint::U256::LIMBS }>::new(&bigint);
-            // A Scalar is nonzero, so the inverse exists.
-            let inverted_bytes = residue.invert().unwrap().retrieve().to_be_bytes();
-
-            Self::try_from(inverted_bytes.as_ref()).unwrap()
-        };
+        use p521::elliptic_curve::ops::Invert as _;
+        Self::from(p521::NonZeroScalar::from(self).invert())
     }
 }
 
@@ -355,7 +300,7 @@ impl MaybeScalar {
             })
     }
 
-    /// Parses a `MaybeScalar` from a 32-byte hex string representation.
+    /// Parses a `MaybeScalar` from a 66-byte hex string representation.
     pub fn from_hex(hex: &str) -> Result<Self, InvalidScalarString> {
         hex.parse()
     }
@@ -381,7 +326,7 @@ impl MaybeScalar {
         }
     }
 
-    /// Multiplies the secp256k1 base point by this scalar. This is how
+    /// Multiplies the P-521 base point by this scalar. This is how
     /// public keys (points) are derived from private keys (scalars).
     ///
     /// If this scalar is [`MaybeScalar::Zero`], this method returns [`MaybePoint::Infinity`].
@@ -401,8 +346,7 @@ impl MaybeScalar {
 mod std_traits {
     use super::*;
 
-    /// This implementation was duplicated from the [`secp256k1`] crate, because
-    /// [`k256::NonZeroScalar`] doesn't implement `Debug`.
+    /// Debug output hashes the secret scalar rather than displaying it.
     impl std::fmt::Debug for Scalar {
         fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
             use std::hash::Hasher as _;
@@ -424,9 +368,9 @@ mod std_traits {
         }
     }
 
-    /// Reimplemented manually, because [`k256::NonZeroScalar`] doesn't implement
+    /// Reimplemented manually, because [`p521::NonZeroScalar`] doesn't implement
     /// `PartialEq`.
-    #[cfg(all(any(feature = "k256", feature = "p384", feature = "p521"), not(feature = "secp256k1")))]
+
     impl PartialEq for Scalar {
         fn eq(&self, rhs: &Self) -> bool {
             self.inner.ct_eq(&rhs.inner).into()
@@ -503,69 +447,6 @@ mod num_traits_impls {
 mod conversions {
     use super::*;
 
-    #[cfg(feature = "secp256k1")]
-    mod as_ref_conversions {
-        use super::*;
-
-        impl AsRef<secp256k1::SecretKey> for Scalar {
-            fn as_ref(&self) -> &secp256k1::SecretKey {
-                &self.inner
-            }
-        }
-
-        impl AsRef<[u8; 32]> for Scalar {
-            /// Returns a reference to the underlying secret bytes of this scalar.
-            ///
-            /// # Warning
-            ///
-            /// Use cautiously. Non-constant time operations on these bytes
-            /// could reveal secret key material.
-            fn as_ref(&self) -> &[u8; 32] {
-                return self.inner.as_ref();
-            }
-        }
-
-        impl AsRef<[u8; 32]> for MaybeScalar {
-            /// Returns a reference to the underlying secret bytes of this scalar.
-            ///
-            /// # Warning
-            ///
-            /// Use cautiously. Non-constant time operations on these bytes
-            /// could reveal secret key material.
-            fn as_ref(&self) -> &[u8; 32] {
-                const EMPTY: [u8; 32] = [0; 32];
-                match self {
-                    Valid(ref scalar) => scalar.as_ref(),
-                    Zero => &EMPTY,
-                }
-            }
-        }
-
-        impl AsRef<[u8]> for Scalar {
-            /// Returns a reference to the underlying secret bytes of this scalar.
-            ///
-            /// # Warning
-            ///
-            /// Use cautiously. Non-constant time operations on these bytes
-            /// could reveal secret key material.
-            fn as_ref(&self) -> &[u8] {
-                <Self as AsRef<[u8; 32]>>::as_ref(self) as &[u8]
-            }
-        }
-
-        impl AsRef<[u8]> for MaybeScalar {
-            /// Returns a reference to the underlying secret bytes of this scalar.
-            ///
-            /// # Warning
-            ///
-            /// Use cautiously. Non-constant time operations on these bytes
-            /// could reveal secret key material.
-            fn as_ref(&self) -> &[u8] {
-                <Self as AsRef<[u8; 32]>>::as_ref(self) as &[u8]
-            }
-        }
-    }
-
     mod std_conversions {
         use super::*;
 
@@ -614,111 +495,34 @@ mod conversions {
         }
     }
 
-    #[cfg(feature = "secp256k1")]
-    mod secp256k1_conversions {
-        use super::*;
-
-        mod secret_key {
-            use super::*;
-
-            impl From<secp256k1::SecretKey> for Scalar {
-                fn from(inner: secp256k1::SecretKey) -> Self {
-                    Scalar { inner }
-                }
-            }
-
-            impl From<secp256k1::SecretKey> for MaybeScalar {
-                fn from(inner: secp256k1::SecretKey) -> Self {
-                    MaybeScalar::Valid(Scalar::from(inner))
-                }
-            }
-
-            impl From<Scalar> for secp256k1::SecretKey {
-                fn from(scalar: Scalar) -> secp256k1::SecretKey {
-                    scalar.inner
-                }
-            }
-
-            impl TryFrom<MaybeScalar> for secp256k1::SecretKey {
-                type Error = ZeroScalarError;
-                fn try_from(maybe_scalar: MaybeScalar) -> Result<Self, Self::Error> {
-                    Ok(maybe_scalar.not_zero()?.inner)
-                }
-            }
-        }
-
-        mod scalar {
-            use super::*;
-
-            impl TryFrom<secp256k1::Scalar> for Scalar {
-                type Error = ZeroScalarError;
-                fn try_from(scalar: secp256k1::Scalar) -> Result<Self, Self::Error> {
-                    Scalar::try_from(scalar.to_be_bytes()).map_err(|_| ZeroScalarError)
-                }
-            }
-
-            impl From<secp256k1::Scalar> for MaybeScalar {
-                fn from(scalar: secp256k1::Scalar) -> Self {
-                    Scalar::try_from(scalar)
-                        .map(MaybeScalar::Valid)
-                        .unwrap_or(MaybeScalar::Zero)
-                }
-            }
-
-            impl From<Scalar> for secp256k1::Scalar {
-                fn from(scalar: Scalar) -> Self {
-                    secp256k1::Scalar::from(scalar.inner)
-                }
-            }
-
-            impl From<MaybeScalar> for secp256k1::Scalar {
-                fn from(maybe_scalar: MaybeScalar) -> Self {
-                    match maybe_scalar {
-                        MaybeScalar::Valid(Scalar { inner }) => secp256k1::Scalar::from(inner),
-                        MaybeScalar::Zero => secp256k1::Scalar::ZERO,
-                    }
-                }
-            }
-        }
-    }
-
-    #[cfg(any(feature = "k256", feature = "p384", feature = "p521"))]
-    mod k256_conversions {
+    mod p521_conversions {
         use super::*;
 
         mod non_zero_scalar {
             use super::*;
 
-            impl From<k256::NonZeroScalar> for Scalar {
-                fn from(nz_scalar: k256::NonZeroScalar) -> Self {
-                    #[cfg(feature = "secp256k1")]
-                    return Scalar::try_from(<[u8; 32]>::from(nz_scalar.to_bytes())).unwrap();
-
-                    #[cfg(not(feature = "secp256k1"))]
+            impl From<p521::NonZeroScalar> for Scalar {
+                fn from(nz_scalar: p521::NonZeroScalar) -> Self {
                     return Scalar { inner: nz_scalar };
                 }
             }
 
-            impl From<k256::NonZeroScalar> for MaybeScalar {
-                fn from(nz_scalar: k256::NonZeroScalar) -> Self {
+            impl From<p521::NonZeroScalar> for MaybeScalar {
+                fn from(nz_scalar: p521::NonZeroScalar) -> Self {
                     MaybeScalar::Valid(Scalar::from(nz_scalar))
                 }
             }
 
-            impl From<Scalar> for k256::NonZeroScalar {
+            impl From<Scalar> for p521::NonZeroScalar {
                 fn from(scalar: Scalar) -> Self {
-                    #[cfg(feature = "secp256k1")]
-                    return k256::NonZeroScalar::from_repr(scalar.serialize().into()).unwrap();
-
-                    #[cfg(not(feature = "secp256k1"))]
                     return scalar.inner;
                 }
             }
 
-            impl TryFrom<MaybeScalar> for k256::NonZeroScalar {
+            impl TryFrom<MaybeScalar> for p521::NonZeroScalar {
                 type Error = ZeroScalarError;
                 fn try_from(maybe_scalar: MaybeScalar) -> Result<Self, Self::Error> {
-                    Ok(k256::NonZeroScalar::from(maybe_scalar.not_zero()?))
+                    Ok(p521::NonZeroScalar::from(maybe_scalar.not_zero()?))
                 }
             }
         }
@@ -726,22 +530,18 @@ mod conversions {
         mod scalar {
             use super::*;
 
-            impl TryFrom<k256::Scalar> for Scalar {
+            impl TryFrom<p521::Scalar> for Scalar {
                 type Error = ZeroScalarError;
-                fn try_from(scalar: k256::Scalar) -> Result<Self, Self::Error> {
+                fn try_from(scalar: p521::Scalar) -> Result<Self, Self::Error> {
                     MaybeScalar::from(scalar).not_zero()
                 }
             }
 
-            impl From<k256::Scalar> for MaybeScalar {
-                fn from(scalar: k256::Scalar) -> Self {
-                    #[cfg(feature = "secp256k1")]
-                    return MaybeScalar::try_from(scalar.to_bytes()).unwrap();
-
-                    #[cfg(not(feature = "secp256k1"))]
+            impl From<p521::Scalar> for MaybeScalar {
+                fn from(scalar: p521::Scalar) -> Self {
                     return {
-                        let ct_opt = k256::NonZeroScalar::from_uint(scalar.into());
-                        match Option::<k256::NonZeroScalar>::from(ct_opt) {
+                        let ct_opt = p521::NonZeroScalar::from_uint(scalar.into());
+                        match Option::<p521::NonZeroScalar>::from(ct_opt) {
                             Some(inner) => MaybeScalar::from(inner),
                             None => MaybeScalar::Zero,
                         }
@@ -749,17 +549,17 @@ mod conversions {
                 }
             }
 
-            impl From<Scalar> for k256::Scalar {
+            impl From<Scalar> for p521::Scalar {
                 fn from(scalar: Scalar) -> Self {
-                    k256::NonZeroScalar::from(scalar).as_ref().clone()
+                    p521::NonZeroScalar::from(scalar).as_ref().clone()
                 }
             }
 
-            impl From<MaybeScalar> for k256::Scalar {
+            impl From<MaybeScalar> for p521::Scalar {
                 fn from(maybe_scalar: MaybeScalar) -> Self {
                     match maybe_scalar {
-                        MaybeScalar::Zero => k256::Scalar::ZERO,
-                        MaybeScalar::Valid(scalar) => k256::Scalar::from(scalar),
+                        MaybeScalar::Zero => p521::Scalar::ZERO,
+                        MaybeScalar::Valid(scalar) => p521::Scalar::from(scalar),
                     }
                 }
             }
@@ -768,28 +568,28 @@ mod conversions {
         mod secret_key {
             use super::*;
 
-            impl From<k256::SecretKey> for Scalar {
-                fn from(seckey: k256::SecretKey) -> Self {
-                    Scalar::from(k256::NonZeroScalar::from(seckey))
+            impl From<p521::SecretKey> for Scalar {
+                fn from(seckey: p521::SecretKey) -> Self {
+                    Scalar::from(p521::NonZeroScalar::from(seckey))
                 }
             }
 
-            impl From<k256::SecretKey> for MaybeScalar {
-                fn from(seckey: k256::SecretKey) -> Self {
+            impl From<p521::SecretKey> for MaybeScalar {
+                fn from(seckey: p521::SecretKey) -> Self {
                     MaybeScalar::Valid(Scalar::from(seckey))
                 }
             }
 
-            impl From<Scalar> for k256::SecretKey {
+            impl From<Scalar> for p521::SecretKey {
                 fn from(scalar: Scalar) -> Self {
-                    k256::SecretKey::from(k256::NonZeroScalar::from(scalar))
+                    p521::SecretKey::from(p521::NonZeroScalar::from(scalar))
                 }
             }
 
-            impl TryFrom<MaybeScalar> for k256::SecretKey {
+            impl TryFrom<MaybeScalar> for p521::SecretKey {
                 type Error = ZeroScalarError;
                 fn try_from(maybe_scalar: MaybeScalar) -> Result<Self, Self::Error> {
-                    Ok(k256::SecretKey::from(maybe_scalar.not_zero()?))
+                    Ok(p521::SecretKey::from(maybe_scalar.not_zero()?))
                 }
             }
         }
@@ -984,8 +784,7 @@ mod encodings {
         }
     }
 
-    #[cfg(any(feature = "k256", feature = "p384", feature = "p521"))]
-    impl TryFrom<k256::FieldBytes> for Scalar {
+    impl TryFrom<p521::FieldBytes> for Scalar {
         type Error = InvalidScalarBytes;
 
         /// Attempts to parse a 32-byte array as a scalar in the range `[1, n)`
@@ -993,13 +792,12 @@ mod encodings {
         ///
         /// Returns [`InvalidScalarBytes`] if the integer represented by the bytes
         /// is greater than or equal to the curve order.
-        fn try_from(bytes: k256::FieldBytes) -> Result<Self, Self::Error> {
+        fn try_from(bytes: p521::FieldBytes) -> Result<Self, Self::Error> {
             Self::from_slice(&bytes)
         }
     }
 
-    #[cfg(any(feature = "k256", feature = "p384", feature = "p521"))]
-    impl TryFrom<k256::FieldBytes> for MaybeScalar {
+    impl TryFrom<p521::FieldBytes> for MaybeScalar {
         type Error = InvalidScalarBytes;
 
         /// Attempts to parse a 32-byte array as a scalar in the range `[0, n)`
@@ -1007,7 +805,7 @@ mod encodings {
         ///
         /// Returns [`InvalidScalarBytes`] if the integer represented by the bytes
         /// is greater than or equal to the curve order.
-        fn try_from(bytes: k256::FieldBytes) -> Result<Self, Self::Error> {
+        fn try_from(bytes: p521::FieldBytes) -> Result<Self, Self::Error> {
             Self::from_slice(&bytes)
         }
     }
@@ -1021,14 +819,6 @@ mod subtle_traits {
         /// information about the value of either scalar will be leaked.
         #[inline]
         fn conditional_select(&a: &Self, &b: &Self, choice: subtle::Choice) -> Self {
-            #[cfg(feature = "secp256k1")]
-            return {
-                let mut output_bytes: [u8; 32] = a.serialize();
-                output_bytes.conditional_assign(&b.serialize(), choice);
-                Scalar::try_from(&output_bytes).unwrap()
-            };
-
-            #[cfg(all(any(feature = "k256", feature = "p384", feature = "p521"), not(feature = "secp256k1")))]
             return {
                 let mut inner = a.inner;
                 inner.conditional_assign(&b.inner, choice);
@@ -1043,27 +833,19 @@ mod subtle_traits {
         /// about this fact may be leaked. No timing information about the value
         /// of a non-zero scalar will be leaked.
         fn conditional_select(&a: &Self, &b: &Self, choice: subtle::Choice) -> Self {
-            #[cfg(feature = "secp256k1")]
-            return {
-                let mut output_bytes: [u8; 32] = a.serialize();
-                output_bytes.conditional_assign(&b.serialize(), choice);
-                MaybeScalar::try_from(&output_bytes).unwrap()
-            };
-
-            #[cfg(all(any(feature = "k256", feature = "p384", feature = "p521"), not(feature = "secp256k1")))]
             return {
                 let a_inner = a
                     .into_option()
                     .map(|scalar| scalar.inner.as_ref().clone())
-                    .unwrap_or(k256::Scalar::ZERO);
+                    .unwrap_or(p521::Scalar::ZERO);
                 let b_inner = b
                     .into_option()
                     .map(|scalar| scalar.inner.as_ref().clone())
-                    .unwrap_or(k256::Scalar::ZERO);
+                    .unwrap_or(p521::Scalar::ZERO);
 
-                let inner_scalar = k256::Scalar::conditional_select(&a_inner, &b_inner, choice);
+                let inner_scalar = p521::Scalar::conditional_select(&a_inner, &b_inner, choice);
 
-                Option::<k256::NonZeroScalar>::from(k256::NonZeroScalar::new(inner_scalar))
+                Option::<p521::NonZeroScalar>::from(p521::NonZeroScalar::new(inner_scalar))
                     .map(MaybeScalar::from)
                     .unwrap_or(MaybeScalar::Zero)
             };
@@ -1130,7 +912,7 @@ mod subtle_traits {
 ///   Scalar::one(),
 ///   Scalar::one(),
 /// ];
-/// let expected = "0000000000000000000000000000000000000000000000000000000000000003"
+/// let expected = "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003"
 ///     .parse::<MaybeScalar>()
 ///     .unwrap();
 ///
@@ -1171,7 +953,7 @@ where
 ///   Scalar::two(),
 ///   Scalar::two(),
 /// ];
-/// let expected = "0000000000000000000000000000000000000000000000000000000000000008"
+/// let expected = "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000008"
 ///     .parse::<Scalar>()
 ///     .unwrap();
 ///
@@ -1203,7 +985,7 @@ impl std::iter::Product<Scalar> for Scalar {
 ///   Scalar::two(),
 ///   Scalar::two(),
 /// ];
-/// let expected = "0000000000000000000000000000000000000000000000000000000000000008"
+/// let expected = "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000008"
 ///     .parse::<MaybeScalar>()
 ///     .unwrap();
 ///
@@ -1228,607 +1010,5 @@ where
             product = product * scalar;
         }
         product
-    }
-}
-
-// Fork note: gated out under p384. This suite is written against
-// secp256k1 -- 32-byte scalars, CURVE_ORDER_BYTES, MAX_U256 -- and is
-// not meaningful for a wider curve. The P-384 checks live in
-// p384_tests.rs instead.
-#[cfg(all(test, not(feature = "p384"), not(feature = "p521")))]
-mod tests {
-    use super::*;
-    use crate::backend::{xor_arrays, CURVE_ORDER_BYTES, MAX_U256};
-
-    #[test]
-    fn test_curve_order() {
-        #[cfg(feature = "secp256k1")]
-        assert_eq!(CURVE_ORDER_BYTES, secp256k1::constants::CURVE_ORDER);
-    }
-
-    #[test]
-    fn test_scalar_parsing() {
-        let valid_scalar_hex = [
-            "0000000000000000000000000000000000000000000000000000000000000001",
-            "0000000000000000000000000000000000000000000000000000000000000002",
-            "0000000000000000000000000000000000000000000000000000000000000003",
-            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            "fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364140",
-        ];
-
-        for scalar_hex in valid_scalar_hex {
-            let parsed = scalar_hex
-                .parse::<Scalar>()
-                .expect(&format!("failed to parse valid Scalar: {}", scalar_hex));
-            let maybe_parsed = scalar_hex.parse::<MaybeScalar>().expect(&format!(
-                "failed to parse valid MaybeScalar: {}",
-                scalar_hex
-            ));
-
-            let bytes = <[u8; 32]>::try_from(hex::decode(scalar_hex).unwrap())
-                .expect("failed to parse hex as 32-byte array");
-
-            assert_eq!(
-                Scalar::try_from(&bytes).expect("failed to parse 32-byte array as Scalar"),
-                parsed
-            );
-            assert_eq!(
-                MaybeScalar::try_from(&bytes)
-                    .expect("failed to parse 32-byte array as MaybeScalar"),
-                maybe_parsed
-            );
-        }
-
-        // Invalid scalars
-        let invalid_scalar_hex = [
-            "nonsense",                                                           // not hex
-            "fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141",   // curve order
-            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaax",   // non-hex char
-            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab",  // too long
-            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabb", // too long
-            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",     // too short
-            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",    // too short
-            "",                                                                   // too short
-            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ",  // spaces
-        ];
-
-        for scalar_hex in invalid_scalar_hex {
-            scalar_hex.parse::<Scalar>().expect_err(&format!(
-                "should not have parsed invalid hex as Scalar: {}",
-                scalar_hex
-            ));
-            scalar_hex.parse::<MaybeScalar>().expect_err(&format!(
-                "should not have parsed invalid hex as MaybeScalar: {}",
-                scalar_hex
-            ));
-
-            match hex::decode(scalar_hex) {
-                Err(_) => {} // Ignore
-                Ok(decoded) => match <[u8; 32]>::try_from(decoded) {
-                    Err(_) => {} // Ignore
-                    Ok(bytes) => {
-                        Scalar::try_from(bytes).expect_err(&format!(
-                            "should have failed to decode invalid byte array {}",
-                            scalar_hex,
-                        ));
-                    }
-                },
-            };
-        }
-
-        "0000000000000000000000000000000000000000000000000000000000000000"
-            .parse::<Scalar>()
-            .expect_err("cannot parse zero as Scalar");
-
-        assert_eq!(
-            "0000000000000000000000000000000000000000000000000000000000000000"
-                .parse::<MaybeScalar>()
-                .expect("parses zero as MaybeScalar::Zero"),
-            MaybeScalar::Zero,
-        );
-    }
-
-    fn curve_order_plus(b: i8) -> [u8; 32] {
-        let mut bytes = CURVE_ORDER_BYTES;
-
-        let carry: bool;
-        (bytes[31], carry) = bytes[31].overflowing_add_signed(b);
-
-        if carry {
-            if b >= 0 {
-                bytes[30] += 1;
-            } else {
-                bytes[30] -= 1;
-            }
-        }
-        bytes
-    }
-
-    #[test]
-    fn test_scalar_from_bytes() {
-        assert_eq!(
-            Scalar::try_from([
-                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                0, 0, 0, 29,
-            ])
-            .unwrap(),
-            scalar(29),
-        );
-        assert_eq!(
-            Scalar::try_from([
-                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                0, 0, 0, 1,
-            ])
-            .unwrap(),
-            Scalar::one(),
-        );
-        assert_eq!(
-            MaybeScalar::try_from([
-                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                0, 0, 0, 29,
-            ])
-            .unwrap(),
-            MaybeScalar::from(29),
-        );
-        assert_eq!(
-            MaybeScalar::try_from([
-                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                0, 0, 0, 1,
-            ])
-            .unwrap(),
-            MaybeScalar::from(1),
-        );
-
-        assert_eq!(
-            Scalar::try_from(curve_order_plus(-1)).unwrap(),
-            Scalar::max()
-        );
-        assert_eq!(
-            Scalar::try_from(curve_order_plus(-2)).unwrap(),
-            (Scalar::max() - Scalar::one()).unwrap()
-        );
-
-        assert_eq!(
-            MaybeScalar::try_from(curve_order_plus(-1)).unwrap(),
-            MaybeScalar::max()
-        );
-        assert_eq!(
-            MaybeScalar::try_from(curve_order_plus(-2)).unwrap(),
-            MaybeScalar::max() - MaybeScalar::one()
-        );
-
-        assert_eq!(MaybeScalar::try_from(&[0; 32]).unwrap(), MaybeScalar::Zero);
-        assert_eq!(Scalar::try_from(&[0; 32]).unwrap_err(), InvalidScalarBytes);
-
-        assert_eq!(
-            Scalar::try_from(curve_order_plus(1)).unwrap_err(),
-            InvalidScalarBytes
-        );
-        assert_eq!(
-            Scalar::try_from(curve_order_plus(2)).unwrap_err(),
-            InvalidScalarBytes
-        );
-        assert_eq!(
-            Scalar::try_from(CURVE_ORDER_BYTES).unwrap_err(),
-            InvalidScalarBytes
-        );
-
-        assert_eq!(
-            MaybeScalar::try_from(curve_order_plus(1)).unwrap_err(),
-            InvalidScalarBytes
-        );
-        assert_eq!(
-            MaybeScalar::try_from(curve_order_plus(2)).unwrap_err(),
-            InvalidScalarBytes
-        );
-        assert_eq!(
-            MaybeScalar::try_from(CURVE_ORDER_BYTES).unwrap_err(),
-            InvalidScalarBytes
-        );
-    }
-
-    fn scalar(n: u128) -> Scalar {
-        Scalar::try_from(n).unwrap()
-    }
-
-    #[test]
-    fn test_scalar_addition() {
-        // test scalar addition
-
-        // Scalar + Scalar
-        assert_eq!(scalar(28) + scalar(2), MaybeScalar::from(30));
-
-        // MaybeScalar + Scalar
-        assert_eq!(MaybeScalar::from(1) + scalar(2), MaybeScalar::from(3));
-
-        // Scalar + MaybeScalar
-        assert_eq!(scalar(88) + MaybeScalar::from(12), MaybeScalar::from(100));
-
-        // Scalar + MaybeScalar
-        assert_eq!(
-            MaybeScalar::from(88) + MaybeScalar::from(12),
-            MaybeScalar::from(100)
-        );
-
-        // Zero + Scalar
-        assert_eq!(MaybeScalar::Zero + scalar(20), MaybeScalar::from(20));
-
-        // Zero + MaybeScalar
-        assert_eq!(
-            MaybeScalar::Zero + MaybeScalar::from(20),
-            MaybeScalar::from(20)
-        );
-
-        // Scalar + Zero
-        assert_eq!(scalar(20) + MaybeScalar::Zero, MaybeScalar::from(20));
-
-        // MaybeScalar + Zero
-        assert_eq!(
-            MaybeScalar::from(20) + MaybeScalar::Zero,
-            MaybeScalar::from(20)
-        );
-
-        // MaybeScalar + MaybeScalar
-        assert_eq!(
-            MaybeScalar::from(4) + MaybeScalar::from(20),
-            MaybeScalar::from(24)
-        );
-
-        // Test overflow
-        assert_eq!(
-            Scalar::try_from(curve_order_plus(-1)).unwrap() + MaybeScalar::Zero,
-            MaybeScalar::max()
-        );
-        assert_eq!(
-            Scalar::try_from(curve_order_plus(-1)).unwrap() + scalar(1),
-            MaybeScalar::Zero
-        );
-        assert_eq!(
-            Scalar::try_from(curve_order_plus(-1)).unwrap() + scalar(2),
-            MaybeScalar::one()
-        );
-        assert_eq!(
-            Scalar::try_from(curve_order_plus(-1)).unwrap() + scalar(3),
-            MaybeScalar::two()
-        );
-    }
-
-    #[test]
-    fn test_scalar_negation() {
-        assert_eq!(-scalar(1), Scalar::try_from(curve_order_plus(-1)).unwrap(),);
-        assert_eq!(-scalar(2), Scalar::try_from(curve_order_plus(-2)).unwrap(),);
-        assert_eq!(-Scalar::try_from(curve_order_plus(-1)).unwrap(), scalar(1),);
-        assert_eq!(-Scalar::try_from(curve_order_plus(-2)).unwrap(), scalar(2),);
-
-        assert_eq!(
-            -MaybeScalar::try_from(curve_order_plus(-1)).unwrap(),
-            MaybeScalar::from(1),
-        );
-        assert_eq!(
-            -MaybeScalar::try_from(curve_order_plus(-2)).unwrap(),
-            MaybeScalar::from(2),
-        );
-
-        assert_eq!(-MaybeScalar::Zero, MaybeScalar::Zero);
-    }
-
-    #[test]
-    fn test_scalar_subtraction() {
-        // Scalar - Scalar
-        assert_eq!(scalar(5) - scalar(3), MaybeScalar::from(2));
-        assert_eq!(
-            scalar(1) - scalar(5),
-            MaybeScalar::try_from(curve_order_plus(-4)).unwrap(),
-        );
-        assert_eq!(scalar(4) - scalar(4), MaybeScalar::Zero);
-
-        // Scalar - MaybeScalar
-        assert_eq!(scalar(10) - MaybeScalar::from(3), MaybeScalar::from(7),);
-        assert_eq!(
-            scalar(3) - MaybeScalar::from(8),
-            MaybeScalar::try_from(curve_order_plus(-5)).unwrap(),
-        );
-        assert_eq!(scalar(9) - MaybeScalar::from(9), MaybeScalar::Zero);
-
-        // MaybeScalar - Scalar
-        assert_eq!(MaybeScalar::from(13) - scalar(2), MaybeScalar::from(11),);
-        assert_eq!(
-            MaybeScalar::from(4) - scalar(9),
-            MaybeScalar::try_from(curve_order_plus(-5)).unwrap(),
-        );
-        assert_eq!(
-            MaybeScalar::Zero - scalar(5),
-            MaybeScalar::try_from(curve_order_plus(-5)).unwrap(),
-        );
-
-        // MaybeScalar - MaybeScalar
-        assert_eq!(
-            MaybeScalar::from(13) - MaybeScalar::from(2),
-            MaybeScalar::from(11),
-        );
-        assert_eq!(
-            MaybeScalar::from(4) - MaybeScalar::from(9),
-            MaybeScalar::try_from(curve_order_plus(-5)).unwrap(),
-        );
-        assert_eq!(
-            MaybeScalar::Zero - MaybeScalar::from(5),
-            MaybeScalar::try_from(curve_order_plus(-5)).unwrap(),
-        );
-    }
-
-    #[test]
-    fn test_scalar_multiplication() {
-        // Scalar * Scalar
-        assert_eq!(scalar(28) * scalar(3), scalar(84));
-
-        // Scalar * ONE
-        assert_eq!(scalar(45) * Scalar::one(), scalar(45));
-
-        // Scalar * MaybeScalar
-        assert_eq!(scalar(45) * MaybeScalar::Zero, MaybeScalar::Zero);
-
-        // MaybeScalar * Scalar
-        assert_eq!(MaybeScalar::from(3) * scalar(25), MaybeScalar::from(75));
-
-        // Zero * Scalar
-        assert_eq!(MaybeScalar::Zero * scalar(45), MaybeScalar::Zero);
-
-        // Zero * MaybeScalar
-        assert_eq!(MaybeScalar::Zero * MaybeScalar::from(45), MaybeScalar::Zero);
-
-        // Scalar * Zero
-        assert_eq!(scalar(30) * MaybeScalar::Zero, MaybeScalar::Zero);
-
-        // MaybeScalar * Zero
-        assert_eq!(MaybeScalar::from(30) * MaybeScalar::Zero, MaybeScalar::Zero);
-
-        // MaybeScalar * MaybeScalar
-        assert_eq!(
-            MaybeScalar::from(3) * MaybeScalar::from(3),
-            MaybeScalar::from(9)
-        );
-    }
-
-    #[test]
-    #[cfg(any(feature = "k256", feature = "p384", feature = "secp256k1-invert"))]
-    fn test_scalar_division() {
-        // Scalar / Scalar
-        assert_eq!(scalar(9) / scalar(3), scalar(3));
-        assert_eq!(Scalar::one() / Scalar::one(), Scalar::one());
-        assert_eq!(scalar(2) / Scalar::one(), scalar(2));
-        assert_eq!(Scalar::one() / Scalar::max(), Scalar::max());
-
-        // t * t^-1 = 1
-        assert_eq!(scalar(3514) * (Scalar::one() / scalar(3514)), Scalar::one());
-
-        // MaybeScalar / Scalar
-        assert_eq!(MaybeScalar::from(10) / scalar(2), MaybeScalar::from(5));
-        assert_eq!(MaybeScalar::Zero / scalar(3), MaybeScalar::Zero);
-    }
-
-    #[test]
-    fn test_scalar_assign_ops() {
-        // (20 + 2 + 1) * 3 - 5 = 64
-        let mut n = MaybeScalar::from(20);
-        n += Scalar::two();
-        n += Scalar::one();
-        n *= scalar(3);
-        n -= scalar(5);
-        assert_eq!(n, MaybeScalar::from(64));
-
-        // (20 + 2 + 1) * 3 - 5 = 64
-        let mut n = MaybeScalar::from(20);
-        n += MaybeScalar::two();
-        n += MaybeScalar::one();
-        n *= MaybeScalar::Valid(scalar(3));
-        n -= MaybeScalar::Valid(scalar(5));
-        assert_eq!(n, MaybeScalar::from(64));
-
-        // 20 * 5 = 100
-        let mut n = scalar(20);
-        n *= scalar(5);
-        assert_eq!(n, scalar(100));
-
-        #[cfg(any(feature = "k256", feature = "p384", feature = "secp256k1-invert"))]
-        {
-            // 100 / 5 = 20
-            n /= scalar(5);
-            assert_eq!(n, scalar(20));
-        }
-    }
-
-    #[test]
-    fn test_scalar_reduction() {
-        let reduction_tests = vec![
-            (
-                CURVE_ORDER_BYTES,
-                [
-                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                ],
-            ),
-            (
-                curve_order_plus(0),
-                [
-                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                ],
-            ),
-            (
-                curve_order_plus(1),
-                [
-                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                    0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
-                ],
-            ),
-            (
-                curve_order_plus(-1),
-                [
-                    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-                    0xff, 0xff, 0xfe, 0xba, 0xae, 0xdc, 0xe6, 0xaf, 0x48, 0xa0, 0x3b, 0xbf, 0xd2,
-                    0x5e, 0x8c, 0xd0, 0x36, 0x41, 0x40,
-                ],
-            ),
-            (
-                curve_order_plus(5),
-                [
-                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                    0x00, 0x00, 0x00, 0x00, 0x00, 0x05,
-                ],
-            ),
-            (
-                curve_order_plus(-5),
-                [
-                    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-                    0xff, 0xff, 0xfe, 0xba, 0xae, 0xdc, 0xe6, 0xaf, 0x48, 0xa0, 0x3b, 0xbf, 0xd2,
-                    0x5e, 0x8c, 0xd0, 0x36, 0x41, 0x3c,
-                ],
-            ),
-            (
-                [
-                    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
-                    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
-                    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
-                ],
-                xor_arrays(&CURVE_ORDER_BYTES, &MAX_U256),
-            ),
-            (
-                [
-                    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
-                    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
-                    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFE,
-                ],
-                [
-                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                    0x00, 0x00, 0x01, 0x45, 0x51, 0x23, 0x19, 0x50, 0xb7, 0x5f, 0xc4, 0x40, 0x2d,
-                    0xa1, 0x73, 0x2f, 0xc9, 0xbe, 0xbd,
-                ],
-            ),
-            (
-                [
-                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                    0, 0, 0, 0, 0, 54,
-                ],
-                [
-                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                    0, 0, 0, 0, 0, 54,
-                ],
-            ),
-        ];
-
-        for (input, expected) in reduction_tests {
-            assert_eq!(
-                &MaybeScalar::reduce_from(&input).serialize(),
-                &expected,
-                "{} mod n != {}",
-                hex::encode(input),
-                hex::encode(expected),
-            );
-
-            #[cfg(any(feature = "k256", feature = "p384", feature = "p521"))]
-            {
-                use k256::elliptic_curve::ops::{Reduce, ReduceNonZero};
-
-                let input_field_bytes = k256::FieldBytes::from(input);
-                let expected =
-                    <[u8; 32]>::from(k256::FieldBytes::from(
-                        <k256::Scalar as Reduce<k256::FieldBytes>>::reduce(&input_field_bytes),
-                    ));
-                let nonzero_expected = <[u8; 32]>::from(k256::FieldBytes::from(
-                    <k256::NonZeroScalar as ReduceNonZero<k256::FieldBytes>>::reduce_nonzero(
-                        &input_field_bytes,
-                    ),
-                ));
-
-                assert_eq!(MaybeScalar::reduce_from(&input).serialize(), expected);
-
-                assert_eq!(Scalar::reduce_from(&input).serialize(), nonzero_expected);
-            }
-        }
-    }
-
-    #[test]
-    fn test_scalar_ordering() {
-        let mut scalars: [Scalar; 20] = [
-            "44477400e59c41025e4e18c4de244b90b14554dcdcbfa396ead4659aa6343249"
-                .parse()
-                .unwrap(),
-            "bee6529c72b7655e47cc1ffaf6f9ceeecce7fee2e99d093aa658ce6ec5d03a6a"
-                .parse()
-                .unwrap(),
-            "33c17c36c25f156828d4f15f8a4131570625342e76b3e5f60a69baac6f4ca7d3"
-                .parse()
-                .unwrap(),
-            "6ae373f53d30121ccce571aa2ff8413d5643938005e1b36f4cb8dd94e93db3cd"
-                .parse()
-                .unwrap(),
-            "d2647f5821eeaad342e4008edd7fa5086ebcb73bde386dac06fec437050cf771"
-                .parse()
-                .unwrap(),
-            "6f2781b0e3f11d4911486d1e8ce405c84eeb05f4cf62b14d6d258cc265ffec0a"
-                .parse()
-                .unwrap(),
-            "1aeeb3548154f5ee09116c8a61af0b8543157e7a75949c71d1dab788852e0b22"
-                .parse()
-                .unwrap(),
-            "0a557df2fee78ed14cc78870511cf35e6a73459bb1a2273edeb14e4c1290932d"
-                .parse()
-                .unwrap(),
-            "ea55f89ba4debf7a6815fb977919f417782928b7ec4f69d645a1ef57bafbe732"
-                .parse()
-                .unwrap(),
-            "e23265f6a6e97e9c4d2af4ecea844eb83eeb81cb4c6f86d34c3a5074396009bd"
-                .parse()
-                .unwrap(),
-            "88a23adeff10f0a90cc8a598cfe4c6339c9afc03042ea9d7dfac6f031ef4e497"
-                .parse()
-                .unwrap(),
-            "01238f0b0f9b11e5edaed8c1fcc47d4c879bc27aa735572fdd92db8f3119676b"
-                .parse()
-                .unwrap(),
-            "f505ef52fbf0ecb0c4103728241f711ad27dad8cdb1ce29de769cfd3da5fecd9"
-                .parse()
-                .unwrap(),
-            "8dbea02c7e0ae34fe9040ac3bb97678c4e77e5f8820520a5beaa8fe0d36922a7"
-                .parse()
-                .unwrap(),
-            "ae94a02018ea6b54ec0c773c9f188cd6eb411bb3379331002239954f56443386"
-                .parse()
-                .unwrap(),
-            "8e96840200c19bcc3d4342ca7bdbab9f96a0fb5dcc88eb0278d073ed7f4891d5"
-                .parse()
-                .unwrap(),
-            "dad344a73abfe216af680186ca908e89b9ad54d7115a449c5c393e45632f2d76"
-                .parse()
-                .unwrap(),
-            "851faf8fbe7d6054d051ac88d94048428d35c9f2918f09e4db452e926a6420be"
-                .parse()
-                .unwrap(),
-            "c20bfccc406545448ec501cd909b655062fe8ac087c21817a8dd2d4574cab657"
-                .parse()
-                .unwrap(),
-            "416c0e50cab9251e5a0f63f9be7b93ab4f8162a4d0598c7f9f79b9ab4b0ece02"
-                .parse()
-                .unwrap(),
-        ];
-
-        let mut expected_sorting = scalars.clone();
-        expected_sorting.sort_by(|a, b| a.serialize().cmp(&b.serialize()));
-
-        scalars.sort_by(|a, b| {
-            if bool::from(a.ct_gt(b)) {
-                std::cmp::Ordering::Greater
-            } else if bool::from(a.ct_eq(b)) {
-                std::cmp::Ordering::Equal
-            } else {
-                std::cmp::Ordering::Less
-            }
-        });
-
-        assert_eq!(scalars, expected_sorting);
     }
 }

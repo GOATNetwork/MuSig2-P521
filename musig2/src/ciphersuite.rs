@@ -8,8 +8,8 @@
 
 use crate::widths;
 use secp::{MaybePoint, MaybeScalar, Point};
-use subtle::Choice;
 use sha3::digest::{ExtendableOutput as _, Update as _, XofReader as _};
+use subtle::Choice;
 
 /// The active suite's ID, libp521's profile.
 #[cfg(not(feature = "p521-short-challenge"))]
@@ -50,7 +50,7 @@ fn frame(xof: &mut sha3::Shake256, data: &[u8]) {
 }
 
 /// libp521's `D(len, tag, fields...)`.
-pub(super) fn hash_to_bytes(tag: &'static [u8], fields: &[Vec<u8>], len: usize) -> Vec<u8> {
+fn hash_to_bytes(tag: &'static [u8], fields: &[Vec<u8>], len: usize) -> Vec<u8> {
     let mut xof = sha3::Shake256::default();
     frame(&mut xof, ID.as_bytes());
     frame(&mut xof, b"SHAKE256");
@@ -67,15 +67,21 @@ pub(super) fn hash_to_bytes(tag: &'static [u8], fields: &[Vec<u8>], len: usize) 
 /// libp521's `H`: `D(66, ...)` as a big-endian integer, reduced mod n.
 ///
 /// In Draft 5 the challenge is instead `D(32, ...)` as a 256-bit integer.
-pub(super) fn hash_to_scalar(tag: &'static [u8], fields: &[Vec<u8>]) -> MaybeScalar {
+fn hash_to_scalar(tag: &'static [u8], fields: &[Vec<u8>]) -> MaybeScalar {
     if CHALLENGE_BYTES != widths::HASH && tag == crate::hash::tags::BIP0340_CHALLENGE {
         let mut out = [0u8; widths::HASH];
-        out[widths::HASH - CHALLENGE_BYTES..].copy_from_slice(&hash_to_bytes(tag, fields, CHALLENGE_BYTES));
+        out[widths::HASH - CHALLENGE_BYTES..].copy_from_slice(&hash_to_bytes(
+            tag,
+            fields,
+            CHALLENGE_BYTES,
+        ));
         // Below 2^256 < n, so the encoding is already canonical.
         use p521::elliptic_curve::PrimeField as _;
         let mut repr = p521::FieldBytes::default();
         repr.copy_from_slice(&out);
-        return MaybeScalar::from(p521::Scalar::from_repr(repr).expect("a 256-bit integer is below n"));
+        return MaybeScalar::from(
+            p521::Scalar::from_repr(repr).expect("a 256-bit integer is below n"),
+        );
     }
     let mut out = [0u8; widths::HASH];
     out.copy_from_slice(&hash_to_bytes(tag, fields, widths::HASH));
@@ -118,3 +124,50 @@ pub(crate) fn decode(
 ) -> Result<Point, secp::errors::InvalidPointBytes> {
     Point::try_from(&bytes[..])
 }
+
+/// A protocol hash under the active suite, fed one field at a time.
+///
+/// Each [`update`](Self::update) appends one length-prefixed field.
+#[derive(Clone, Debug)]
+pub struct TaggedHash {
+    tag: &'static [u8],
+    fields: Vec<Vec<u8>>,
+}
+
+impl TaggedHash {
+    /// Starts a hash under `tag`, one of [`crate::hash::tags`] or, on P-521,
+    /// a libp521 tag.
+    pub fn new(tag: &'static [u8]) -> Self {
+        TaggedHash {
+            tag,
+            fields: Vec::new(),
+        }
+    }
+
+    /// Appends one field.
+    pub fn update(&mut self, bytes: &[u8]) -> &mut Self {
+        self.fields.push(bytes.to_vec());
+        self
+    }
+
+    /// The byte output, one scalar wide.
+    pub fn to_bytes(&self) -> [u8; widths::HASH] {
+        let mut out = [0u8; widths::HASH];
+        out.copy_from_slice(&self.to_vec(widths::HASH));
+        out
+    }
+
+    /// The byte output at `len` bytes; libp521's key-list hash is 64 bytes.
+    pub fn to_vec(&self, len: usize) -> Vec<u8> {
+        hash_to_bytes(self.tag, &self.fields, len)
+    }
+
+    /// The scalar output.
+    pub fn to_scalar(&self) -> MaybeScalar {
+        hash_to_scalar(self.tag, &self.fields)
+    }
+}
+
+#[cfg(all(test, feature = "rand"))]
+#[path = "ct_tests.rs"]
+mod ct_tests;

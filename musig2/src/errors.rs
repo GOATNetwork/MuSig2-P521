@@ -250,7 +250,10 @@ impl fmt::Display for CrossSessionVerifyError {
             Self::DifferentGroup(j) => write!(f, "session {j} has a different group of signers"),
             Self::Invalid(pairs) => write!(f, "invalid partial signatures at {pairs:?}"),
             Self::NotCommittee(j) => write!(f, "session {j}: batch keys are not the committee"),
-            Self::NonceMismatch(j) => write!(f, "session {j}: batch nonces do not sum to the aggregated nonce"),
+            Self::NonceMismatch(j) => write!(
+                f,
+                "session {j}: batch nonces do not sum to the aggregated nonce"
+            ),
         }
     }
 }
@@ -409,7 +412,7 @@ pub enum DecodeFailureReason {
     BadLength(usize),
 
     /// The bytes contained coordinates to a point that is not on
-    /// the secp256k1 curve.
+    /// the P-521 curve.
     InvalidPoint,
 
     /// The bytes slice contained a representation of a scalar which

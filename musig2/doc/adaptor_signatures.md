@@ -1,6 +1,6 @@
-This module exports [adaptor signature](https://bitcoinops.org/en/topics/adaptor-signatures/) implementations of BIP340 signing and MuSig signing.
+This module exports [adaptor signature](https://bitcoinops.org/en/topics/adaptor-signatures/) implementations of P-521 Schnorr signing and MuSig signing.
 
-Adaptor signatures allow signers to create Schnorr signatures which can be verified, but do not pass BIP340 verification logic unless a specific secret scalar is added to the signature.
+Adaptor signatures allow signers to create Schnorr signatures which can be verified, but do not pass Schnorr verification unless a specific secret scalar is added to the signature.
 
 [Further reading](https://conduition.io/scriptless/adaptorsigs/).
 
@@ -226,15 +226,8 @@ The above examples create signatures by committing to an adaptor point as part o
 However, you can also encrypt existing signatures (including existing adaptor signatures) by tweaking them with an adaptor secret. This requires knowing the adaptor secret though, so you can't do this if you only know the public adaptor point.
 
 ```rust
-# #[cfg(any(feature = "p384", feature = "p521"))]
-# let signature: musig2::LiftedSignature =
-#     musig2::sign_solo(secp::Scalar::two(), b"hello", [0u8; musig2::widths::NONCE_SEED]);
-# #[cfg(not(any(feature = "p384", feature = "p521")))]
-let signature = musig2::LiftedSignature::from_hex(
-    "e565f19755422162cf7dc69ed8a4f4a27d81363d024a3de355644003da33ed2f\
-     0cdd95945c6d28841192867842c104391b9cc31f25706ee302a96204a1d43eb7"
-)
-.unwrap();
+let signature: musig2::LiftedSignature =
+    musig2::sign_solo(secp::Scalar::two(), b"hello", [0u8; musig2::widths::NONCE_SEED]);
 
 let adaptor_secret_1 = secp::Scalar::random(&mut rand::thread_rng());
 let mut adaptor_signature: musig2::AdaptorSignature = signature.encrypt(adaptor_secret_1);

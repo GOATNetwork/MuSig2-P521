@@ -1,63 +1,25 @@
 name: CI
-
 on:
   push:
     branches: [main]
   pull_request:
-
 env:
   CARGO_TERM_COLOR: always
-
 jobs:
   test:
-    name: test (${{ matrix.backend }})
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        backend: [secp256k1, k256, p384, p521]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
         with:
-          key: ${{ matrix.backend }}
-      - name: musig2 tests
-        run: cargo test -p musig2 --no-default-features --features ${{ matrix.backend }},rand,serde
-      - name: secp tests
-        run: cargo test -p secp --no-default-features --features ${{ matrix.backend }},rand,serde --lib --bins --tests
-      # The secp crate's README and API.md examples are written for 256-bit curves.
-      - name: secp doc tests
-        if: matrix.backend == 'secp256k1' || matrix.backend == 'k256'
-        run: cargo test -p secp --no-default-features --features ${{ matrix.backend }},rand,serde --doc
-      - name: benches build
-        run: cargo bench -p musig2 --no-run --no-default-features --features ${{ matrix.backend }},rand
-
-  # libp521 Draft 5 (256-bit challenge), musig2 only: secp has no draft
-  # features, the curve is plain P-521.
-  p521-short-challenge:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+          components: rustfmt
       - uses: Swatinem/rust-cache@v2
-        with:
-          key: p521-short-challenge
-      - run: cargo test -p musig2 --no-default-features --features p521-short-challenge,rand,serde
-      - run: cargo bench -p musig2 --no-run --no-default-features --features p521-short-challenge,rand
-
-  secp256k1-invert:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo test -p secp --features secp256k1-invert,rand,serde
-
-  workspace:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo build --workspace --all-targets --features musig2/rand,musig2/serde
+      - run: cargo fmt --all -- --check
+      - run: cargo check --workspace --no-default-features
+      - run: cargo check --workspace --features rand
+      - run: cargo check --workspace --features serde
+      - run: cargo test --workspace --no-default-features
+      - run: cargo test --workspace --features rand,serde
+      - run: cargo test --workspace --all-features
+      - run: cargo check --workspace --all-targets --all-features
+      - run: cargo bench --workspace --no-run --all-features

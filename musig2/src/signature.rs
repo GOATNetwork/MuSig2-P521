@@ -5,14 +5,10 @@ use crate::BinaryEncoding;
 
 /// The number of bytes in a binary-serialized Schnorr signature.
 ///
-/// Fork addition: derived from the active backend rather than stated as 64.
-/// secp256k1 gives 2 * 32 = 64, unchanged; P-384 gives 2 * 48 = 96.
 pub const SCHNORR_SIGNATURE_SIZE: usize = crate::widths::SIGNATURE;
 
 /// Byte width of an adaptor signature: one compressed point plus one scalar.
 ///
-/// Fork addition. Was the literal 65, which is secp256k1's 33 + 32.
-/// 49 + 48 = 97 on P-384 and 67 + 66 = 133 on P-521.
 pub const ADAPTOR_SIGNATURE_SIZE: usize = crate::widths::POINT + crate::widths::SCALAR;
 
 /// Represents a compacted Schnorr signature, either
@@ -37,10 +33,8 @@ pub const ADAPTOR_SIGNATURE_SIZE: usize = crate::widths::POINT + crate::widths::
 ///   so you might as well keep the signatures in lifted form.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CompactSignature {
-    /// The X-only byte representation of the public nonce point `R`.
+    /// The packed byte representation of the public nonce point `R`.
     ///
-    /// Fork addition: width derived from the active backend. secp256k1 gives
-    /// 32, unchanged; P-384 gives 48.
     pub rx: [u8; crate::widths::XONLY_PUBKEY],
 
     /// The signature scalar which proves knowledge of the secret key and nonce.
@@ -56,37 +50,18 @@ impl CompactSignature {
         }
     }
 
-    /// Lifts the nonce point X coordinate to a proper point with even parity,
-    /// returning an error if the coordinate was not on the curve.
+    /// Decodes the packed nonce point, retaining its Y parity.
     pub fn lift_nonce(&self) -> Result<LiftedSignature, secp::errors::InvalidPointBytes> {
         let R = crate::curve::decode(&self.rx)?;
         Ok(LiftedSignature { R, s: self.s })
     }
 }
 
-/// A representation of a Schnorr signature point+scalar pair `(R, s)`.
+/// A Schnorr signature with the nonce point in its packed byte encoding.
 ///
-/// Differs from [`CompactSignature`] in that a `LiftedSignature`
-/// contains the full nonce point `R`, which is parsed as a valid
-/// curve point.
-///
-/// Rules for when to use each signature type during verification:
-///
-/// - Prefer using [`CompactSignature`] when parsing and verifying single
-///   signatures. That will produce faster results as you won't need to
-///   lift the X-only coordinate of the nonce-point to verify the signature.
-/// - Prefer using [`LiftedSignature`] when using batch verification,
-///   because lifted signatures are required for batch verification
-///   so you might as well keep the signatures in lifted form.
-///
-/// A `LiftedSignature` has the exact sime binary serialization
-/// format as a [`CompactSignature`], because the Y-coordinate
-/// of the nonce point is implicit - It is always assumed to be
-/// the even-parity point.
-///
-/// To construct a `LiftedSignature`, use [`LiftedSignature::new`]
-/// to ensure the Y-coordinate of the nonce point is always converted
-/// to even-parity.
+/// [`LiftedSignature`] stores the decoded nonce point instead. Both encode
+/// the same 132-byte libp521 signature; use the lifted form when reusing the
+/// decoded point, including batch verification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LiftedSignature {
     pub(crate) R: Point,
@@ -107,7 +82,7 @@ impl LiftedSignature {
     }
 
     /// Compact the finalized signature by serializing the
-    /// nonce point as an X-coordinate-only byte array.
+    /// nonce point as a packed byte array.
     pub fn compact(&self) -> CompactSignature {
         CompactSignature::new(self.R, self.s)
     }
@@ -124,25 +99,11 @@ impl LiftedSignature {
     /// // This allows us to use `R` as a variable name.
     /// #![allow(non_snake_case)]
     ///
-    /// # #[cfg(any(feature = "p384", feature = "p521"))]
-    /// # let signature: musig2::LiftedSignature =
-    /// #     musig2::sign_solo(secp::Scalar::two(), b"hello", [0u8; musig2::widths::NONCE_SEED]);
-    /// # #[cfg(not(any(feature = "p384", feature = "p521")))]
-    /// let signature = "c1de0db357c5d780c69624d0ab266a3b6866301adc85b66cc9fce26d2a60b72c\
-    ///                  659c15ed9bc81df681e1e0607cf44cc08e77396f74359de1e6e6ff365ca94dae"
-    ///     .parse::<musig2::LiftedSignature>()
-    ///     .unwrap();
+    /// let signature: musig2::LiftedSignature =
+    ///     musig2::sign_solo(secp::Scalar::two(), b"hello", [0u8; musig2::widths::NONCE_SEED]);
     ///
     /// let (R, s): ([u8; musig2::widths::POINT], [u8; musig2::widths::SCALAR]) = signature.unzip();
     /// let (R, s): (secp::Point, secp::MaybeScalar) = signature.unzip();
-    /// # #[cfg(feature = "k256")]
-    /// # {
-    /// let (R, s): (k256::PublicKey, k256::Scalar) = signature.unzip();
-    /// # }
-    /// # #[cfg(feature = "secp256k1")]
-    /// # {
-    /// let (R, s): (secp256k1::PublicKey, secp::MaybeScalar) = signature.unzip();
-    /// # }
     /// ```
     pub fn unzip<P, S>(&self) -> (P, S)
     where
@@ -162,7 +123,7 @@ impl LiftedSignature {
 ///
 /// Since `AdaptorSignature` is not meant for on-chain consensus, the nonce
 /// point `R` can have either even or odd parity, and so `AdaptorSignature`
-/// is encoded as a 65 byte array which includes the compressed `R` point.
+/// is encoded as a 132 byte array which includes the compressed `R` point.
 ///
 /// To learn more about adaptor signatures and how to use them, see the docs
 /// in [the adaptor module][crate::adaptor].
@@ -244,22 +205,12 @@ impl AdaptorSignature {
     /// // This allows us to use `R` as a variable name.
     /// #![allow(non_snake_case)]
     ///
-    /// # #[cfg(any(feature = "p384", feature = "p521"))]
-    /// # let signature = musig2::adaptor::sign_solo(
-    /// #     secp::Scalar::two(), b"hello", [0u8; musig2::widths::NONCE_SEED], secp::Point::generator(),
-    /// # );
-    /// # #[cfg(not(any(feature = "p384", feature = "p521")))]
-    /// let signature = "02c1de0db357c5d780c69624d0ab266a3b6866301adc85b66cc9fce26d2a60b72c\
-    ///                  659c15ed9bc81df681e1e0607cf44cc08e77396f74359de1e6e6ff365ca94dae"
-    ///     .parse::<musig2::AdaptorSignature>()
-    ///     .unwrap();
+    /// let signature = musig2::adaptor::sign_solo(
+    ///     secp::Scalar::two(), b"hello", [0u8; musig2::widths::NONCE_SEED], secp::Point::generator(),
+    /// );
     ///
     /// let (R, s): ([u8; musig2::widths::POINT], [u8; musig2::widths::SCALAR]) = signature.unzip();
     /// let (R, s): (secp::MaybePoint, secp::MaybeScalar) = signature.unzip();
-    /// # #[cfg(feature = "k256")]
-    /// # {
-    /// let (R, s): (k256::AffinePoint, k256::Scalar) = signature.unzip();
-    /// # }
     /// ```
     pub fn unzip<P, S>(&self) -> (P, S)
     where
@@ -276,8 +227,8 @@ mod encodings {
     impl BinaryEncoding for CompactSignature {
         type Serialized = [u8; SCHNORR_SIGNATURE_SIZE];
 
-        /// Serializes the signature to a compact 64-byte encoding,
-        /// including the X coordinate of the `R` point and the
+        /// Serializes the signature to a compact 132-byte encoding,
+        /// including the packed `R` point and the
         /// serialized `s` scalar.
         fn to_bytes(&self) -> Self::Serialized {
             let mut serialized = [0u8; SCHNORR_SIGNATURE_SIZE];
@@ -297,9 +248,11 @@ mod encodings {
             let rx = <[u8; crate::widths::XONLY_PUBKEY]>::try_from(&signature_bytes[..w])
                 .expect("signature length checked above");
             // libp521: a packed point's first byte has bits 6 through 1 clear.
-            #[cfg(feature = "p521")]
+
             if rx[0] & 0x7E != 0 {
-                return Err(DecodeError::new(crate::errors::DecodeFailureReason::InvalidPoint));
+                return Err(DecodeError::new(
+                    crate::errors::DecodeFailureReason::InvalidPoint,
+                ));
             }
             let s = MaybeScalar::try_from(&signature_bytes[w..])?;
             Ok(CompactSignature { rx, s })
@@ -309,8 +262,8 @@ mod encodings {
     impl BinaryEncoding for LiftedSignature {
         type Serialized = [u8; SCHNORR_SIGNATURE_SIZE];
 
-        /// Serializes the signature to a compact 64-byte encoding,
-        /// including the X coordinate of the `R` point and the
+        /// Serializes the signature to a compact 132-byte encoding,
+        /// including the packed `R` point and the
         /// serialized `s` scalar.
         fn to_bytes(&self) -> Self::Serialized {
             CompactSignature::from(*self).to_bytes()
@@ -325,9 +278,6 @@ mod encodings {
     }
 
     impl BinaryEncoding for AdaptorSignature {
-        /// Fork fix. The 65 and 33 constants are secp256k1's: a 33-byte
-        /// compressed point plus a 32-byte scalar. Both now derive from the
-        /// backend, so the encoding follows the curve.
         type Serialized = [u8; ADAPTOR_SIGNATURE_SIZE];
 
         /// Serializes the signature to a compressed encoding, including the
@@ -355,7 +305,6 @@ mod encodings {
 
     impl_encoding_traits!(CompactSignature, SCHNORR_SIGNATURE_SIZE);
     impl_encoding_traits!(LiftedSignature, SCHNORR_SIGNATURE_SIZE);
-    // Fork fix: was the literal 65, secp256k1's 33 + 32.
     impl_encoding_traits!(AdaptorSignature, ADAPTOR_SIGNATURE_SIZE);
 
     impl_hex_display!(CompactSignature);
@@ -385,87 +334,6 @@ mod internal_conversions {
     }
 }
 
-#[cfg(feature = "secp256k1")]
-mod secp256k1_conversions {
-    use super::*;
-
-    impl TryFrom<secp256k1::schnorr::Signature> for CompactSignature {
-        type Error = DecodeError<Self>;
-        fn try_from(signature: secp256k1::schnorr::Signature) -> Result<Self, Self::Error> {
-            Self::try_from(signature.serialize())
-        }
-    }
-
-    impl TryFrom<secp256k1::schnorr::Signature> for LiftedSignature {
-        type Error = DecodeError<Self>;
-        fn try_from(signature: secp256k1::schnorr::Signature) -> Result<Self, Self::Error> {
-            Self::try_from(signature.serialize())
-        }
-    }
-
-    impl From<CompactSignature> for secp256k1::schnorr::Signature {
-        fn from(signature: CompactSignature) -> Self {
-            Self::from_slice(&signature.to_bytes()).unwrap() // Never fails
-        }
-    }
-
-    impl From<LiftedSignature> for secp256k1::schnorr::Signature {
-        fn from(signature: LiftedSignature) -> Self {
-            Self::from_slice(&signature.to_bytes()).unwrap() // Never fails
-        }
-    }
-}
-
-#[cfg(feature = "k256")]
-mod k256_conversions {
-    use super::*;
-
-    impl From<(k256::PublicKey, k256::Scalar)> for CompactSignature {
-        fn from((R, s): (k256::PublicKey, k256::Scalar)) -> Self {
-            CompactSignature::new(R, s)
-        }
-    }
-
-    impl From<(k256::PublicKey, k256::Scalar)> for LiftedSignature {
-        fn from((R, s): (k256::PublicKey, k256::Scalar)) -> Self {
-            LiftedSignature::new(R, s)
-        }
-    }
-
-    impl TryFrom<CompactSignature> for (k256::PublicKey, k256::Scalar) {
-        type Error = secp::errors::InvalidPointBytes;
-        fn try_from(signature: CompactSignature) -> Result<Self, Self::Error> {
-            Ok(signature.lift_nonce()?.unzip())
-        }
-    }
-
-    impl From<LiftedSignature> for (k256::PublicKey, k256::Scalar) {
-        fn from(signature: LiftedSignature) -> Self {
-            signature.unzip()
-        }
-    }
-
-    impl From<LiftedSignature> for (k256::AffinePoint, k256::Scalar) {
-        fn from(signature: LiftedSignature) -> Self {
-            signature.unzip()
-        }
-    }
-
-    #[cfg(feature = "k256")]
-    impl From<CompactSignature> for k256::WideBytes {
-        fn from(signature: CompactSignature) -> Self {
-            <[u8; SCHNORR_SIGNATURE_SIZE]>::from(signature).into()
-        }
-    }
-
-    #[cfg(feature = "k256")]
-    impl From<LiftedSignature> for k256::WideBytes {
-        fn from(signature: LiftedSignature) -> Self {
-            <[u8; SCHNORR_SIGNATURE_SIZE]>::from(signature).into()
-        }
-    }
-}
-
 #[cfg(test)]
 mod width_tests {
     use super::*;
@@ -491,13 +359,9 @@ mod width_tests {
 
         // libp521 gives infinity no encoding, so on P-521 an adaptor signature
         // with an infinite R does not round-trip; signing never produces one.
-        #[cfg(feature = "p521")]
+
         let adaptors = [AdaptorSignature::new(R, s)];
-        #[cfg(not(feature = "p521"))]
-        let adaptors = [
-            AdaptorSignature::new(R, s),
-            AdaptorSignature::new(MaybePoint::Infinity, s),
-        ];
+
         for adaptor in adaptors {
             assert!(format!("{:?}", adaptor).contains(&format!("{:?}", adaptor.R)));
             assert_eq!(adaptor.to_string().len(), 2 * ADAPTOR_SIGNATURE_SIZE);
@@ -515,7 +379,7 @@ mod width_tests {
 
 /// Size of the experimental packed P-521 signature, one byte under draft 4's
 /// [`SCHNORR_SIGNATURE_SIZE`].
-#[cfg(feature = "p521")]
+
 pub const PACKED_SIGNATURE_SIZE: usize = 131;
 
 /// Experimental 131-byte P-521 signature encoding.
@@ -535,7 +399,7 @@ pub const PACKED_SIGNATURE_SIZE: usize = 131;
 /// X. Bits 2 to 6 must be zero when parsing, so every signature has exactly one
 /// encoding. Only the encoding changes: the signature and its verification
 /// are the same.
-#[cfg(feature = "p521")]
+
 mod packed131 {
     use super::*;
 

@@ -1,3 +1,5 @@
+> Historical release assessment from the multi-curve implementation. Current builds support only P-521 and both crates remain `publish = false`.
+
 # Publishing this fork
 
 What it would take to publish, and why the current answer is *not yet*.

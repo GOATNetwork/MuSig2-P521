@@ -23,7 +23,10 @@ pub(super) fn combination_holds<R: rand::RngCore + rand::CryptoRng>(
 ) -> bool {
     if let [(j, i)] = *items {
         let s = &sessions[j];
-        return s.context.verify(s.partial_signatures[i], s.pubkeys[i], &s.pubnonces[i]).is_ok();
+        return s
+            .context
+            .verify(s.partial_signatures[i], s.pubkeys[i], &s.pubnonces[i])
+            .is_ok();
     }
 
     if let Some(&(first, _)) = items.first() {
@@ -47,7 +50,11 @@ fn merged_combination_holds<R: rand::RngCore + rand::CryptoRng>(
     let mut key_coefficients = vec![MaybeScalar::Zero; group.effective_pubkeys.len()];
     // find_invalid keeps 2 * items + keys within MAX_BATCH_TERMS; checked
     // anyway, so a caller that bypasses it cannot overflow the capacity.
-    let Some(capacity) = items.len().checked_mul(2).and_then(|t| t.checked_add(key_coefficients.len())) else {
+    let Some(capacity) = items
+        .len()
+        .checked_mul(2)
+        .and_then(|t| t.checked_add(key_coefficients.len()))
+    else {
         return false;
     };
     let mut terms: Vec<(MaybePoint, MaybeScalar)> = Vec::with_capacity(capacity);
@@ -57,11 +64,21 @@ fn merged_combination_holds<R: rand::RngCore + rand::CryptoRng>(
         let Some(index) = group.pubkey_index(session.pubkeys[i]) else {
             return false;
         };
-        let weight = if k == 0 { MaybeScalar::one() } else { batch_weight(rng) };
+        let weight = if k == 0 {
+            MaybeScalar::one()
+        } else {
+            batch_weight(rng)
+        };
         lhs += weight * MaybeScalar::from(session.partial_signatures[i]);
         let nonce = &session.pubnonces[i];
-        terms.push((MaybePoint::from(nonce.R1).negate_if(ctx.values.nonce_parity), weight));
-        terms.push((MaybePoint::from(nonce.R2).negate_if(ctx.values.nonce_parity), weight * ctx.values.b));
+        terms.push((
+            MaybePoint::from(nonce.R1).negate_if(ctx.values.nonce_parity),
+            weight,
+        ));
+        terms.push((
+            MaybePoint::from(nonce.R2).negate_if(ctx.values.nonce_parity),
+            weight * ctx.values.b,
+        ));
         key_coefficients[index] += weight * ctx.values.e.negate_if(ctx.values.challenge_parity);
     }
     terms.extend(
@@ -106,11 +123,21 @@ fn session_combination_holds<R: rand::RngCore + rand::CryptoRng>(
         let Some(index) = group.pubkey_index(session.pubkeys[i]) else {
             return false;
         };
-        let weight = if k == 0 { MaybeScalar::one() } else { batch_weight(rng) };
+        let weight = if k == 0 {
+            MaybeScalar::one()
+        } else {
+            batch_weight(rng)
+        };
         lhs += weight * MaybeScalar::from(session.partial_signatures[i]);
         let nonce = &session.pubnonces[i];
-        r1.push((MaybePoint::from(nonce.R1).negate_if(ctx.values.nonce_parity), weight));
-        r2.push((MaybePoint::from(nonce.R2).negate_if(ctx.values.nonce_parity), weight));
+        r1.push((
+            MaybePoint::from(nonce.R1).negate_if(ctx.values.nonce_parity),
+            weight,
+        ));
+        r2.push((
+            MaybePoint::from(nonce.R2).negate_if(ctx.values.nonce_parity),
+            weight,
+        ));
         key_weights[index] += weight;
     }
     let keys: Vec<(MaybePoint, MaybeScalar)> = group
@@ -124,7 +151,11 @@ fn session_combination_holds<R: rand::RngCore + rand::CryptoRng>(
     let x = MaybePoint::lincomb_vartime_slice(&r1);
     let y = MaybePoint::lincomb_vartime_slice(&r2);
     let z = MaybePoint::lincomb_vartime_slice(&keys);
-    let rhs = MaybePoint::lincomb_vartime([(x, MaybeScalar::one()), (y, ctx.values.b), (z.negate_if(ctx.values.challenge_parity), ctx.values.e)]);
+    let rhs = MaybePoint::lincomb_vartime([
+        (x, MaybeScalar::one()),
+        (y, ctx.values.b),
+        (z.negate_if(ctx.values.challenge_parity), ctx.values.e),
+    ]);
     lhs.base_point_mul_vartime() == rhs
 }
 
@@ -156,12 +187,16 @@ mod tests {
     #[test]
     fn factored_and_merged_forms_agree() {
         let mut rng = rand::thread_rng();
-        let keypairs: Vec<Keypair> = (0..6).map(|_| Keypair::new(Scalar::random(&mut rng))).collect();
+        let keypairs: Vec<Keypair> = (0..6)
+            .map(|_| Keypair::new(Scalar::random(&mut rng)))
+            .collect();
         let pubkeys: Vec<Point> = keypairs.iter().map(|kp| kp.pubkey()).collect();
         let group = KeyAggContext::new(pubkeys.clone()).unwrap();
         let message = b"factored";
-        let secnonces: Vec<SecNonce> =
-            keypairs.iter().map(|kp| SecNonce::build_with_seckey(&mut rng, *kp).build()).collect();
+        let secnonces: Vec<SecNonce> = keypairs
+            .iter()
+            .map(|kp| SecNonce::build_with_seckey(&mut rng, *kp).build())
+            .collect();
         let pubnonces: Vec<PubNonce> = secnonces.iter().map(|n| n.public_nonce()).collect();
         let aggnonce = AggNonce::sum(pubnonces.iter());
         let psigs: Vec<MaybeScalar> = keypairs
@@ -169,7 +204,9 @@ mod tests {
             .zip(secnonces)
             .map(|(kp, n)| sign_partial(&group, *kp, n, &aggnonce, message).unwrap())
             .collect();
-        let context = SessionVerificationContext::new(&group, &aggnonce, MaybePoint::Infinity, message).unwrap();
+        let context =
+            SessionVerificationContext::new(&group, &aggnonce, MaybePoint::Infinity, message)
+                .unwrap();
         let items: Vec<(usize, usize)> = (0..6).map(|i| (0, i)).collect();
 
         let mut tampered = psigs.clone();
@@ -184,11 +221,25 @@ mod tests {
             (&swapped, &pubkeys, false),
             (&psigs, &wrong_key, false),
         ] {
-            let batch =
-                [SessionBatch { context: &context, partial_signatures: psigs, pubkeys: keys, pubnonces: &pubnonces }];
+            let batch = [SessionBatch {
+                context: &context,
+                partial_signatures: psigs,
+                pubkeys: keys,
+                pubnonces: &pubnonces,
+            }];
             for seed in 0..4u64 {
-                let factored = session_combination_holds(&mut rand::rngs::StdRng::seed_from_u64(seed), &batch[0], &group, &items);
-                let merged = merged_combination_holds(&mut rand::rngs::StdRng::seed_from_u64(seed), &batch, &group, &items);
+                let factored = session_combination_holds(
+                    &mut rand::rngs::StdRng::seed_from_u64(seed),
+                    &batch[0],
+                    &group,
+                    &items,
+                );
+                let merged = merged_combination_holds(
+                    &mut rand::rngs::StdRng::seed_from_u64(seed),
+                    &batch,
+                    &group,
+                    &items,
+                );
                 assert_eq!(factored, merged, "seed {seed}");
                 assert_eq!(factored, valid, "seed {seed}");
             }
@@ -208,14 +259,23 @@ mod tests {
     fn factored_vs_merged_timing() {
         use std::time::Instant;
         let mut rng = rand::thread_rng();
-        println!("{:>8} {:>12} {:>12} {:>8}", "signers", "factored ms", "merged ms", "ratio");
-        for n in [2usize, 5, 10, 20, 32, 50, 100, 128, 170, 171, 200, 256, 511, 512, 1024] {
-            let keypairs: Vec<Keypair> = (0..n).map(|_| Keypair::new(Scalar::random(&mut rng))).collect();
+        println!(
+            "{:>8} {:>12} {:>12} {:>8}",
+            "signers", "factored ms", "merged ms", "ratio"
+        );
+        for n in [
+            2usize, 5, 10, 20, 32, 50, 100, 128, 170, 171, 200, 256, 511, 512, 1024,
+        ] {
+            let keypairs: Vec<Keypair> = (0..n)
+                .map(|_| Keypair::new(Scalar::random(&mut rng)))
+                .collect();
             let pubkeys: Vec<Point> = keypairs.iter().map(|kp| kp.pubkey()).collect();
             let group = KeyAggContext::new(pubkeys.clone()).unwrap();
             let message = b"factored vs merged";
-            let secnonces: Vec<SecNonce> =
-                keypairs.iter().map(|kp| SecNonce::build_with_seckey(&mut rng, *kp).build()).collect();
+            let secnonces: Vec<SecNonce> = keypairs
+                .iter()
+                .map(|kp| SecNonce::build_with_seckey(&mut rng, *kp).build())
+                .collect();
             let pubnonces: Vec<PubNonce> = secnonces.iter().map(|n| n.public_nonce()).collect();
             let aggnonce = AggNonce::sum(pubnonces.iter());
             let psigs: Vec<MaybeScalar> = keypairs
@@ -223,12 +283,19 @@ mod tests {
                 .zip(secnonces)
                 .map(|(kp, sn)| sign_partial(&group, *kp, sn, &aggnonce, message).unwrap())
                 .collect();
-            let context = SessionVerificationContext::new(&group, &aggnonce, MaybePoint::Infinity, message).unwrap();
-            let batch = [SessionBatch { context: &context, partial_signatures: &psigs, pubkeys: &pubkeys, pubnonces: &pubnonces }];
+            let context =
+                SessionVerificationContext::new(&group, &aggnonce, MaybePoint::Infinity, message)
+                    .unwrap();
+            let batch = [SessionBatch {
+                context: &context,
+                partial_signatures: &psigs,
+                pubkeys: &pubkeys,
+                pubnonces: &pubnonces,
+            }];
             let items: Vec<(usize, usize)> = (0..n).map(|i| (0, i)).collect();
 
             let reps = (2000 / n).clamp(3, 200);
-            let mut time = |f: &mut dyn FnMut() -> bool| {
+            let time = |f: &mut dyn FnMut() -> bool| {
                 assert!(f());
                 let start = Instant::now();
                 for _ in 0..reps {
@@ -236,9 +303,16 @@ mod tests {
                 }
                 start.elapsed().as_secs_f64() * 1e3 / reps as f64
             };
-            let factored = time(&mut || session_combination_holds(&mut rand::thread_rng(), &batch[0], &group, &items));
-            let merged = time(&mut || merged_combination_holds(&mut rand::thread_rng(), &batch, &group, &items));
-            println!("{n:>8} {factored:>12.2} {merged:>12.2} {:>8.2}", factored / merged);
+            let factored = time(&mut || {
+                session_combination_holds(&mut rand::thread_rng(), &batch[0], &group, &items)
+            });
+            let merged = time(&mut || {
+                merged_combination_holds(&mut rand::thread_rng(), &batch, &group, &items)
+            });
+            println!(
+                "{n:>8} {factored:>12.2} {merged:>12.2} {:>8.2}",
+                factored / merged
+            );
         }
     }
 }

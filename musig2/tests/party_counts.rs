@@ -12,18 +12,10 @@
 //!   cargo test --no-default-features --features p384,rand --test party_counts
 //!   cargo test --no-default-features --features p521,rand --test party_counts
 
-#![cfg(any(
-    feature = "secp256k1",
-    feature = "k256",
-    feature = "p384",
-    feature = "p521"
-))]
-
 use musig2::secp::{Point, Scalar};
 use musig2::{
-    aggregate_partial_signatures, sign_partial, verify_partial, AggNonce,
-    CompactSignature, KeyAggContext, LiftedSignature, PartialSignature, PubNonce,
-    SecNonce,
+    aggregate_partial_signatures, sign_partial, verify_partial, AggNonce, CompactSignature,
+    KeyAggContext, LiftedSignature, PartialSignature, PubNonce, SecNonce,
 };
 
 const PARTY_COUNTS: &[usize] = &[3, 5, 7, 11, 13, 17, 21];
@@ -45,8 +37,7 @@ fn run_session(signers: usize, message: &[u8]) -> Result<(), String> {
         .iter()
         .map(|sk| SecNonce::build_with_seckey(&mut rand::rngs::OsRng, *sk).build())
         .collect();
-    let pubnonces: Vec<PubNonce> =
-        secnonces.iter().map(|sn| sn.public_nonce()).collect();
+    let pubnonces: Vec<PubNonce> = secnonces.iter().map(|sn| sn.public_nonce()).collect();
     let aggnonce = AggNonce::sum(pubnonces.iter());
 
     // Round 2: partial signatures, each verified by its producer.
@@ -73,13 +64,8 @@ fn run_session(signers: usize, message: &[u8]) -> Result<(), String> {
     }
 
     // Aggregation and final verification under the aggregate key.
-    let agg: LiftedSignature = aggregate_partial_signatures(
-        &keyagg,
-        &aggnonce,
-        psigs,
-        message,
-    )
-    .map_err(|e| format!("aggregate: {e}"))?;
+    let agg: LiftedSignature = aggregate_partial_signatures(&keyagg, &aggnonce, psigs, message)
+        .map_err(|e| format!("aggregate: {e}"))?;
 
     let agg_pk: Point = keyagg.aggregated_pubkey();
     musig2::verify_single(agg_pk, CompactSignature::from(agg), message)
@@ -119,7 +105,6 @@ party_count_test!(session_of_21_parties, 21);
 
 /// One test per party count, so a failure names the size that broke and the
 /// harness reports each count separately.
-
 
 /// The aggregate public key must be distinct for distinct party sets. A
 /// collision would mean the key-aggregation coefficient is not binding the
@@ -186,8 +171,7 @@ fn every_signer_verifies_their_own_partial() {
             .iter()
             .map(|sk| SecNonce::build_with_seckey(&mut rand::rngs::OsRng, *sk).build())
             .collect();
-        let pubnonces: Vec<PubNonce> =
-            secnonces.iter().map(|sn| sn.public_nonce()).collect();
+        let pubnonces: Vec<PubNonce> = secnonces.iter().map(|sn| sn.public_nonce()).collect();
         let aggnonce = AggNonce::sum(pubnonces.iter());
         let message = b"per-signer verification";
 
@@ -195,15 +179,8 @@ fn every_signer_verifies_their_own_partial() {
             let psig: PartialSignature =
                 sign_partial(&keyagg, seckeys[i], secnonce, &aggnonce, message)
                     .unwrap_or_else(|e| panic!("{n}-party signer {i}: {e}"));
-            verify_partial(
-                &keyagg,
-                psig,
-                &aggnonce,
-                pubkeys[i],
-                &pubnonces[i],
-                message,
-            )
-            .unwrap_or_else(|e| panic!("{n}-party verify_partial signer {i}: {e}"));
+            verify_partial(&keyagg, psig, &aggnonce, pubkeys[i], &pubnonces[i], message)
+                .unwrap_or_else(|e| panic!("{n}-party verify_partial signer {i}: {e}"));
         }
     }
 }

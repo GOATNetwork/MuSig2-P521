@@ -1,8 +1,4 @@
-//! Encoding tests that run on every backend.
-//!
-//! Every width here comes from the backend constants, so the same assertions
-//! check secp256k1, P-384 and P-521. The fixed-vector suites elsewhere in the
-//! crate cover secp256k1 only.
+//! P-521 arithmetic and serialization roundtrips.
 
 use crate::{
     MaybePoint, MaybeScalar, Point, Scalar, COMPRESSED_POINT_BYTES, SCALAR_BYTES,
@@ -28,10 +24,9 @@ fn point_widths_match_the_backend_encodings() {
         UNCOMPRESSED_POINT_BYTES
     );
     // P-521 packs Y's parity into X's spare bits; the others add a tag byte.
-    #[cfg(feature = "p521")]
+
     assert_eq!(COMPRESSED_POINT_BYTES, SCALAR_BYTES);
-    #[cfg(not(feature = "p521"))]
-    assert_eq!(COMPRESSED_POINT_BYTES, 1 + SCALAR_BYTES);
+
     assert_eq!(UNCOMPRESSED_POINT_BYTES, 1 + 2 * SCALAR_BYTES);
 }
 
@@ -138,7 +133,7 @@ fn infinity_round_trips() {
     ] {
         // On P-521 the packed zeros are the finite point with x = 0, and
         // infinity has no packed encoding (libp521).
-        #[cfg(feature = "p521")]
+
         if hex.len() == 2 * COMPRESSED_POINT_BYTES {
             let p = hex.parse::<Point>().unwrap();
             assert_eq!(hex.parse::<MaybePoint>().unwrap(), MaybePoint::Valid(p));
@@ -150,22 +145,23 @@ fn infinity_round_trips() {
 
     let compressed = inf.serialize();
     let uncompressed = inf.serialize_uncompressed();
-    #[cfg(feature = "p521")]
+
     {
-        assert!(matches!(MaybePoint::from_slice(&compressed).unwrap(), MaybePoint::Valid(_)));
-        assert!(matches!(MaybePoint::try_from(compressed).unwrap(), MaybePoint::Valid(_)));
+        assert!(matches!(
+            MaybePoint::from_slice(&compressed).unwrap(),
+            MaybePoint::Valid(_)
+        ));
+        assert!(matches!(
+            MaybePoint::try_from(compressed).unwrap(),
+            MaybePoint::Valid(_)
+        ));
     }
-    #[cfg(not(feature = "p521"))]
-    {
-        assert_eq!(MaybePoint::from_slice(&compressed).unwrap(), inf);
-        assert_eq!(MaybePoint::try_from(compressed).unwrap(), inf);
-    }
+
     assert_eq!(MaybePoint::from_slice(&uncompressed).unwrap(), inf);
     assert_eq!(MaybePoint::try_from(uncompressed).unwrap(), inf);
-    #[cfg(feature = "p521")]
+
     assert!(Point::from_slice(&compressed).is_ok());
-    #[cfg(not(feature = "p521"))]
-    assert!(Point::from_slice(&compressed).is_err());
+
     assert!(Point::from_slice(&uncompressed).is_err());
 }
 
@@ -200,22 +196,18 @@ fn point_arrays_have_the_backend_width() {
     );
 }
 
-#[cfg(any(feature = "k256", feature = "p384", feature = "p521"))]
 #[test]
 fn encoded_point_round_trips() {
-    #[cfg(any(feature = "p384", feature = "p521"))]
-    use crate::k256;
-
     let point = sample_point();
-    let encoded = k256::Sec1Point::from(point);
+    let encoded = p521::Sec1Point::from(point);
     assert_eq!(encoded.as_bytes(), &point.serialize_uncompressed()[..]);
     assert_eq!(Point::try_from(encoded).unwrap(), point);
     assert_eq!(
-        MaybePoint::try_from(k256::Sec1Point::from(MaybePoint::Valid(point))).unwrap(),
+        MaybePoint::try_from(p521::Sec1Point::from(MaybePoint::Valid(point))).unwrap(),
         MaybePoint::Valid(point)
     );
 
-    let inf = k256::Sec1Point::from(MaybePoint::Infinity);
+    let inf = p521::Sec1Point::from(MaybePoint::Infinity);
     assert!(inf.is_identity());
     assert_eq!(MaybePoint::try_from(inf).unwrap(), MaybePoint::Infinity);
 }
@@ -254,14 +246,7 @@ fn serde_round_trips() {
     let inf = serde_json::to_string(&MaybePoint::Infinity).unwrap();
     assert_eq!(
         inf,
-        format!(
-            "\"{}\"",
-            "0".repeat(2 * if cfg!(feature = "p521") {
-                UNCOMPRESSED_POINT_BYTES
-            } else {
-                COMPRESSED_POINT_BYTES
-            })
-        )
+        format!("\"{}\"", "0".repeat(2 * UNCOMPRESSED_POINT_BYTES))
     );
     assert_eq!(
         serde_json::from_str::<MaybePoint>(&inf).unwrap(),

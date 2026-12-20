@@ -4,8 +4,6 @@ use crate::{AggNonce, KeyAggContext, Keypair, PubNonce, SecNonce};
 use secp::{MaybePoint, MaybeScalar, Point, Scalar, G};
 
 /// The size of a serialized partial signature in bytes.
-/// Fork addition: derived from the active backend. secp256k1 gives 32,
-/// unchanged; P-384 gives 48.
 pub const PARTIAL_SIGNATURE_SIZE: usize = crate::widths::PARTIAL_SIG;
 
 /// Partial signatures are just scalars in the range `[0, n)`.
@@ -93,7 +91,8 @@ pub fn sign_partial_adaptor<T: From<PartialSignature>>(
     // else:
     //   k = (n-k1) + b(n-k2)
     //     = n - (k1 + b*k2)
-    let secnonce_sum = (secnonce.k1 + b * secnonce.k2).negate_if(crate::curve::parity_maybe(adapted_nonce));
+    let secnonce_sum =
+        (secnonce.k1 + b * secnonce.k2).negate_if(crate::curve::parity_maybe(adapted_nonce));
 
     // s = k + e*a*d
     let partial_signature = secnonce_sum + (e * key_coeff * d);
@@ -104,7 +103,15 @@ pub fn sign_partial_adaptor<T: From<PartialSignature>>(
     // leaked its timing.
     //
     // s * G == ±(R1 + b * R2) + ±(e * a * P)
-    if !self_check_ct(key_agg_ctx, partial_signature, pubkey, &pubnonce, b, e, adapted_nonce) {
+    if !self_check_ct(
+        key_agg_ctx,
+        partial_signature,
+        pubkey,
+        &pubnonce,
+        b,
+        e,
+        adapted_nonce,
+    ) {
         return Err(SigningError::SelfVerifyFail);
     }
 
@@ -162,576 +169,93 @@ fn self_check_ct(
         return false;
     };
     let challenge_parity = crate::curve::parity(&key_agg_ctx.pubkey) ^ key_agg_ctx.parity_acc;
-    let expected = (pubnonce.R1 + b * pubnonce.R2).negate_if(crate::curve::parity_maybe(adapted_nonce))
+    let expected = (pubnonce.R1 + b * pubnonce.R2)
+        .negate_if(crate::curve::parity_maybe(adapted_nonce))
         + (e * effective_pubkey).negate_if(challenge_parity);
     partial_signature * G == expected
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "rand"))]
 mod self_check_tests {
     use super::*;
 
-    #[cfg(feature = "rand")]
     #[test]
     fn self_check_rejects_a_faulty_share() {
         let mut rng = rand::thread_rng();
-        let keypairs: Vec<Keypair> = (0..3).map(|_| Keypair::new(Scalar::random(&mut rng))).collect();
+        let keypairs: Vec<Keypair> = (0..3)
+            .map(|_| Keypair::new(Scalar::random(&mut rng)))
+            .collect();
         let pubkeys: Vec<Point> = keypairs.iter().map(|kp| kp.pubkey()).collect();
         let ctx = KeyAggContext::new(pubkeys.clone()).unwrap();
         let message = b"self check";
-        let secnonces: Vec<SecNonce> =
-            keypairs.iter().map(|kp| SecNonce::build_with_seckey(&mut rng, *kp).build()).collect();
+        let secnonces: Vec<SecNonce> = keypairs
+            .iter()
+            .map(|kp| SecNonce::build_with_seckey(&mut rng, *kp).build())
+            .collect();
         let pubnonces: Vec<PubNonce> = secnonces.iter().map(|n| n.public_nonce()).collect();
         let aggnonce = AggNonce::sum(pubnonces.iter());
 
         let b: MaybeScalar = aggnonce.nonce_coefficient(ctx.pubkey, message);
         let adapted_nonce = MaybePoint::from(aggnonce.checked_final_nonce(b).unwrap());
-        let e: MaybeScalar = compute_challenge_hash_tweak(&crate::curve::encode(adapted_nonce), &ctx.pubkey, message);
+        let e: MaybeScalar = compute_challenge_hash_tweak(
+            &crate::curve::encode(adapted_nonce),
+            &ctx.pubkey,
+            message,
+        );
 
-        let s: PartialSignature =
-            sign_partial(&ctx, keypairs[0], secnonces.into_iter().next().unwrap(), &aggnonce, message).unwrap();
-        assert!(self_check_ct(&ctx, s, pubkeys[0], &pubnonces[0], b, e, adapted_nonce));
-        assert!(!self_check_ct(&ctx, s + MaybeScalar::one(), pubkeys[0], &pubnonces[0], b, e, adapted_nonce));
-        assert!(!self_check_ct(&ctx, s, pubkeys[1], &pubnonces[0], b, e, adapted_nonce));
-        assert!(!self_check_ct(&ctx, s, pubkeys[0], &pubnonces[1], b, e, adapted_nonce));
-        let stranger = Scalar::random(&mut rng) * G;
-        assert!(!self_check_ct(&ctx, s, stranger, &pubnonces[0], b, e, adapted_nonce));
-    }
-}
-
-// Fork note: gated out under p384. These tests embed secp256k1 test
-// vectors -- BIP-340 CSV rows, fixed 32- and 64-byte arrays -- and are
-// not meaningful for a wider curve. P-384 coverage lives in
-// tests/p384_e2e.rs and tests/p384_musig2.rs.
-#[cfg(all(test, not(feature = "p384"), not(feature = "p521")))]
-mod tests {
-    use super::*;
-    use crate::errors::VerifyError;
-    use crate::verification::{verify_partial, verify_partial_adaptor};
-    use crate::errors::DecodeError;
-    use crate::testhex;
-
-    #[test]
-    fn sign_partial_rejects_secnonce_bound_to_different_pubkey() {
-        let seckey = Scalar::try_from([0x11; 32]).unwrap();
-        let other_seckey = Scalar::try_from([0x22; 32]).unwrap();
-
-        let pubkey = seckey.base_point_mul();
-        let other_pubkey = other_seckey.base_point_mul();
-        let key_agg_ctx = KeyAggContext::new([pubkey]).unwrap();
-        let aggregated_pubkey: Point = key_agg_ctx.aggregated_pubkey();
-        let message = b"key-bound nonce regression";
-
-        let secnonce = SecNonce::generate([0xAA; 32], seckey, aggregated_pubkey, message, b"");
-        let mut secnonce_bytes: Vec<u8> = secnonce.into();
-        secnonce_bytes.truncate(64);
-        secnonce_bytes.extend_from_slice(&other_pubkey.serialize());
-
-        let mismatched_secnonce = SecNonce::from_bytes(&secnonce_bytes).unwrap();
-        let aggregated_nonce = AggNonce::sum([mismatched_secnonce.public_nonce()]);
-
-        let err = sign_partial::<PartialSignature>(
-            &key_agg_ctx,
-            seckey,
-            mismatched_secnonce,
-            &aggregated_nonce,
+        let s: PartialSignature = sign_partial(
+            &ctx,
+            keypairs[0],
+            secnonces.into_iter().next().unwrap(),
+            &aggnonce,
             message,
         )
-        .expect_err("sign_partial accepted a secnonce bound to another public key");
-
-        assert_eq!(err, SigningError::SecNoncePubkeyMismatch);
-    }
-
-    #[test]
-    fn sign_partial_reports_unknown_key_before_secnonce_mismatch() {
-        fn scalar(value: u128) -> Scalar {
-            Scalar::try_from(value).unwrap()
-        }
-
-        let member_seckey = scalar(1);
-        let signing_seckey = scalar(2);
-        let nonce_pubkey = scalar(3).base_point_mul();
-
-        let key_agg_ctx = KeyAggContext::new([member_seckey.base_point_mul()]).unwrap();
-        let secnonce = SecNonce::new(scalar(4), scalar(5), nonce_pubkey);
-        let aggregated_nonce = AggNonce::sum([secnonce.public_nonce()]);
-
-        let err = sign_partial::<PartialSignature>(
-            &key_agg_ctx,
-            signing_seckey,
-            secnonce,
-            &aggregated_nonce,
-            b"unknown key takes precedence",
-        )
-        .expect_err("sign_partial accepted a signer outside the key aggregation context");
-
-        assert_eq!(err, SigningError::UnknownKey);
-    }
-
-    #[test]
-    fn test_partial_sign_and_verify() {
-        const SIGN_VERIFY_VECTORS: &[u8] = include_bytes!("test_vectors/sign_verify_vectors.json");
-
-        #[derive(serde::Deserialize)]
-        struct ValidSignVerifyTestCase {
-            key_indices: Vec<usize>,
-            nonce_indices: Vec<usize>,
-            aggnonce_index: usize,
-            msg_index: usize,
-            signer_index: usize,
-            expected: MaybeScalar,
-        }
-
-        #[derive(serde::Deserialize, Clone)]
-        struct SignError {
-            signer: Option<usize>,
-            contrib: Option<String>,
-        }
-
-        #[derive(serde::Deserialize, Clone)]
-        struct SignErrorTestCase {
-            key_indices: Vec<usize>,
-            aggnonce_index: usize,
-            msg_index: usize,
-            secnonce_index: usize,
-            error: SignError,
-            comment: String,
-        }
-
-        #[derive(serde::Deserialize)]
-        struct VerifyFailTestCase {
-            #[serde(rename = "sig", deserialize_with = "testhex::deserialize")]
-            partial_signature: Vec<u8>,
-            key_indices: Vec<usize>,
-            nonce_indices: Vec<usize>,
-            msg_index: usize,
-            signer_index: usize,
-            comment: String,
-        }
-
-        #[derive(serde::Deserialize)]
-        struct VerifyErrorTestCase {
-            #[serde(rename = "sig", deserialize_with = "testhex::deserialize")]
-            partial_signature: Vec<u8>,
-            key_indices: Vec<usize>,
-            nonce_indices: Vec<usize>,
-            error: SignError,
-            comment: String,
-        }
-
-        #[derive(serde::Deserialize)]
-        struct SignVerifyVectors {
-            #[serde(rename = "sk")]
-            seckey: Scalar,
-
-            #[serde(deserialize_with = "testhex::deserialize_vec")]
-            pubkeys: Vec<[u8; 33]>,
-
-            #[serde(rename = "secnonces", deserialize_with = "testhex::deserialize_vec")]
-            secret_nonces: Vec<[u8; 97]>,
-
-            #[serde(rename = "pnonces", deserialize_with = "testhex::deserialize_vec")]
-            public_nonces: Vec<[u8; 66]>,
-
-            #[serde(rename = "aggnonces", deserialize_with = "testhex::deserialize_vec")]
-            aggregated_nonces: Vec<[u8; 66]>,
-
-            #[serde(rename = "msgs", deserialize_with = "testhex::deserialize_vec")]
-            messages: Vec<Vec<u8>>,
-
-            valid_test_cases: Vec<ValidSignVerifyTestCase>,
-            sign_error_test_cases: Vec<SignErrorTestCase>,
-            verify_fail_test_cases: Vec<VerifyFailTestCase>,
-            verify_error_test_cases: Vec<VerifyErrorTestCase>,
-        }
-
-        let vectors: SignVerifyVectors = serde_json::from_slice(SIGN_VERIFY_VECTORS)
-            .expect("error parsing test vectors from sign_verify.json");
-
-        let secnonce = SecNonce::try_from(vectors.secret_nonces[0].as_ref())
-            .expect("error parsing secret nonce");
-
-        for (test_index, test_case) in vectors.valid_test_cases.into_iter().enumerate() {
-            let pubkeys: Vec<Point> = test_case
-                .key_indices
-                .into_iter()
-                .map(|i| {
-                    Point::try_from(&vectors.pubkeys[i]).unwrap_or_else(|_| {
-                        panic!(
-                            "invalid pubkey used in valid test: {}",
-                            base16ct::lower::encode_string(&vectors.pubkeys[i])
-                        )
-                    })
-                })
-                .collect();
-
-            let signer_pubkey = pubkeys[test_case.signer_index];
-            assert_eq!(signer_pubkey, vectors.seckey.base_point_mul());
-
-            let aggnonce_bytes = &vectors.aggregated_nonces[test_case.aggnonce_index];
-            let aggregated_nonce = AggNonce::from_bytes(aggnonce_bytes).unwrap_or_else(|_| {
-                panic!(
-                    "invalid aggregated nonce used in valid test case: {}",
-                    base16ct::lower::encode_string(aggnonce_bytes)
-                )
-            });
-
-            let key_agg_ctx =
-                KeyAggContext::new(pubkeys).expect("error constructing key aggregation context");
-
-            let message = &vectors.messages[test_case.msg_index];
-
-            let partial_signature: PartialSignature = sign_partial(
-                &key_agg_ctx,
-                vectors.seckey,
-                secnonce.duplicate(),
-                &aggregated_nonce,
-                message,
-            )
-            .expect("error during partial signing");
-
-            assert_eq!(
-                partial_signature, test_case.expected,
-                "partial signature does not match expected for test case {}",
-                test_index,
-            );
-
-            let adaptor_secret = MaybeScalar::Valid(vectors.seckey);
-            let adaptor_point = adaptor_secret * G;
-            let partial_adaptor_signature: PartialSignature = sign_partial_adaptor(
-                &key_agg_ctx,
-                vectors.seckey,
-                secnonce.duplicate(),
-                &aggregated_nonce,
-                adaptor_point,
-                message,
-            )
-            .expect("error during partial adaptor signing");
-
-            let public_nonces: Vec<PubNonce> = test_case
-                .nonce_indices
-                .into_iter()
-                .map(|i| {
-                    PubNonce::from_bytes(&vectors.public_nonces[i]).unwrap_or_else(|_| {
-                        panic!(
-                            "invalid pubnonce in valid test: {}",
-                            base16ct::lower::encode_string(&vectors.public_nonces[i])
-                        )
-                    })
-                })
-                .collect();
-
-            // Ensure the aggregated nonce in the test vector is correct
-            assert_eq!(&AggNonce::sum(&public_nonces), &aggregated_nonce);
-
-            verify_partial(
-                &key_agg_ctx,
-                partial_signature,
-                &aggregated_nonce,
-                signer_pubkey,
-                &public_nonces[test_case.signer_index],
-                message,
-            )
-            .expect("failed to verify valid partial signature");
-
-            verify_partial_adaptor(
-                &key_agg_ctx,
-                partial_adaptor_signature,
-                &aggregated_nonce,
-                adaptor_point,
-                signer_pubkey,
-                &public_nonces[test_case.signer_index],
-                message,
-            )
-            .expect("failed to verify valid partial signature");
-        }
-
-        // invalid input test case 0: signer's pubkey is not in the key_agg_ctx
-        {
-            let test_case = vectors.sign_error_test_cases[0].clone();
-
-            let pubkeys: Vec<Point> = test_case
-                .key_indices
-                .into_iter()
-                .map(|i| Point::try_from(&vectors.pubkeys[i]).unwrap())
-                .collect();
-
-            let aggnonce_bytes = &vectors.aggregated_nonces[test_case.aggnonce_index];
-            let aggregated_nonce = AggNonce::from_bytes(aggnonce_bytes).unwrap();
-
-            let key_agg_ctx =
-                KeyAggContext::new(pubkeys).expect("error constructing key aggregation context");
-
-            let message = &vectors.messages[test_case.msg_index];
-
-            assert_eq!(
-                sign_partial::<PartialSignature>(
-                    &key_agg_ctx,
-                    vectors.seckey,
-                    secnonce.duplicate(),
-                    &aggregated_nonce,
-                    message,
-                ),
-                Err(SigningError::UnknownKey),
-                "partial signing should fail for pubkey not in key_agg_ctx",
-            );
-        }
-
-        // invalid input test case 1: invalid pubkey
-        {
-            let test_case = &vectors.sign_error_test_cases[1];
-            for (signer_index, &key_index) in test_case.key_indices.iter().enumerate() {
-                let result = Point::try_from(&vectors.pubkeys[key_index]);
-                if signer_index == test_case.error.signer.unwrap() {
-                    assert_eq!(
-                        result,
-                        Err(secp::errors::InvalidPointBytes),
-                        "expected invalid signer pubkey"
-                    );
-                } else {
-                    result.expect("expected valid signer pubkey");
-                }
-            }
-        }
-
-        // invalid input test case 2, 3, and 4: invalid aggnonce
-        {
-            for test_case in vectors.sign_error_test_cases[2..5].iter() {
-                let result =
-                    AggNonce::from_bytes(&vectors.aggregated_nonces[test_case.aggnonce_index]);
-
-                assert_eq!(
-                    result,
-                    Err(DecodeError::from(secp::errors::InvalidPointBytes)),
-                    "{} - invalid AggNonce should fail to decode",
-                    &test_case.comment
-                );
-            }
-        }
-
-        // invalid input test case 5: invalid secnonce
-        {
-            let test_case = &vectors.sign_error_test_cases[5];
-            let result = SecNonce::from_bytes(&vectors.secret_nonces[test_case.secnonce_index]);
-            assert_eq!(
-                result,
-                Err(DecodeError::from(secp::errors::InvalidScalarBytes)),
-                "invalid SecNonce should fail to decode"
-            );
-        }
-
-        // Verification failure test cases 0 and 1: fake signatures
-        {
-            for test_case in vectors.verify_fail_test_cases[..2].iter() {
-                let pubkeys: Vec<Point> = test_case
-                    .key_indices
-                    .iter()
-                    .map(|&i| Point::try_from(&vectors.pubkeys[i]).unwrap())
-                    .collect();
-
-                let signer_pubkey = pubkeys[test_case.signer_index];
-
-                let key_agg_ctx = KeyAggContext::new(pubkeys)
-                    .expect("error constructing key aggregation context");
-
-                let public_nonces: Vec<PubNonce> = test_case
-                    .nonce_indices
-                    .iter()
-                    .map(|&i| PubNonce::from_bytes(&vectors.public_nonces[i]).unwrap())
-                    .collect();
-
-                let aggregated_nonce = AggNonce::sum(&public_nonces);
-
-                let message = &vectors.messages[test_case.msg_index];
-
-                let partial_signature =
-                    MaybeScalar::try_from(test_case.partial_signature.as_slice())
-                        .expect("unexpected invalid partial signature");
-
-                assert_eq!(
-                    verify_partial(
-                        &key_agg_ctx,
-                        partial_signature,
-                        &aggregated_nonce,
-                        signer_pubkey,
-                        &public_nonces[test_case.signer_index],
-                        message,
-                    ),
-                    Err(VerifyError::BadSignature),
-                    "{} - unexpected success while verifying invalid partial signature",
-                    test_case.comment,
-                );
-            }
-        }
-
-        // Verification failure test case 2: invalid signature
-        {
-            let test_case = &vectors.verify_fail_test_cases[2];
-            let result = PartialSignature::try_from(test_case.partial_signature.as_slice());
-            assert_eq!(
-                result,
-                Err(secp::errors::InvalidScalarBytes),
-                "unexpected valid partial signature"
-            );
-        }
-
-        for test_case in vectors.verify_error_test_cases.iter() {
-            PartialSignature::try_from(test_case.partial_signature.as_slice())
-                .expect("verify error test should use a valid partial signature scalar");
-
-            let invalid_signer = test_case
-                .error
-                .signer
-                .expect("verify error test should identify a signer");
-
-            match test_case.error.contrib.as_deref() {
-                Some("pubnonce") => {
-                    for (signer_index, &nonce_index) in test_case.nonce_indices.iter().enumerate() {
-                        let result = PubNonce::from_bytes(&vectors.public_nonces[nonce_index]);
-                        if signer_index == invalid_signer {
-                            assert_eq!(
-                                result,
-                                Err(DecodeError::from(secp::errors::InvalidPointBytes)),
-                                "{} - expected invalid pubnonce for signer {}",
-                                test_case.comment,
-                                signer_index,
-                            );
-                        } else {
-                            result.unwrap_or_else(|_| {
-                                panic!(
-                                    "{} - unexpected pubnonce parsing error for signer {}",
-                                    test_case.comment, signer_index
-                                )
-                            });
-                        }
-                    }
-                }
-                Some("pubkey") => {
-                    for (signer_index, &key_index) in test_case.key_indices.iter().enumerate() {
-                        let result = Point::try_from(&vectors.pubkeys[key_index]);
-                        if signer_index == invalid_signer {
-                            assert_eq!(
-                                result,
-                                Err(secp::errors::InvalidPointBytes),
-                                "{} - expected invalid pubkey for signer {}",
-                                test_case.comment,
-                                signer_index,
-                            );
-                        } else {
-                            result.unwrap_or_else(|_| {
-                                panic!(
-                                    "{} - unexpected pubkey parsing error for signer {}",
-                                    test_case.comment, signer_index
-                                )
-                            });
-                        }
-                    }
-                }
-                other => panic!(
-                    "{} - unsupported verify error contribution: {:?}",
-                    test_case.comment, other
-                ),
-            }
-        }
-    }
-
-    #[test]
-    fn test_sign_with_tweaks() {
-        const TWEAK_VECTORS: &[u8] = include_bytes!("test_vectors/tweak_vectors.json");
-
-        #[derive(serde::Deserialize)]
-        struct ValidTweakTestCase {
-            key_indices: Vec<usize>,
-            nonce_indices: Vec<usize>,
-            tweak_indices: Vec<usize>,
-            is_xonly: Vec<bool>,
-            signer_index: usize,
-            #[serde(rename = "expected")]
-            partial_signature: MaybeScalar,
-        }
-
-        #[derive(serde::Deserialize)]
-        struct TweakVectors {
-            #[serde(rename = "sk")]
-            seckey: Scalar,
-            pubkeys: Vec<Point>,
-
-            #[serde(rename = "secnonce")]
-            secret_nonces: SecNonce,
-
-            #[serde(rename = "pnonces")]
-            public_nonces: Vec<PubNonce>,
-
-            #[serde(rename = "aggnonce")]
-            aggregated_nonce: AggNonce,
-
-            #[serde(deserialize_with = "testhex::deserialize_vec")]
-            tweaks: Vec<Vec<u8>>,
-
-            #[serde(rename = "msg", deserialize_with = "testhex::deserialize")]
-            message: Vec<u8>,
-
-            valid_test_cases: Vec<ValidTweakTestCase>,
-        }
-
-        let vectors: TweakVectors =
-            serde_json::from_slice(TWEAK_VECTORS).expect("failed to parse test_vectors/tweak.json");
-
-        for test_case in vectors.valid_test_cases {
-            let pubkeys: Vec<Point> = test_case
-                .key_indices
-                .into_iter()
-                .map(|i| vectors.pubkeys[i])
-                .collect();
-
-            let signer_pubkey = pubkeys[test_case.signer_index];
-
-            let mut key_agg_ctx =
-                KeyAggContext::new(pubkeys).expect("error creating key aggregation context");
-
-            key_agg_ctx = test_case
-                .tweak_indices
-                .into_iter()
-                .map(|i| {
-                    MaybeScalar::try_from(vectors.tweaks[i].as_slice())
-                        .expect("failed to parse valid tweak value")
-                })
-                .zip(test_case.is_xonly)
-                .fold(key_agg_ctx, |ctx, (tweak, is_xonly)| {
-                    ctx.with_tweak(tweak, is_xonly).unwrap_or_else(|_| {
-                        panic!("failed to tweak key agg context with {:x}", tweak)
-                    })
-                });
-
-            let partial_signature: PartialSignature = sign_partial(
-                &key_agg_ctx,
-                vectors.seckey,
-                vectors.secret_nonces.duplicate(),
-                &vectors.aggregated_nonce,
-                &vectors.message,
-            )
-            .expect("error during partial signing");
-
-            assert_eq!(
-                partial_signature, test_case.partial_signature,
-                "incorrect tweaked partial signature",
-            );
-
-            let public_nonces: Vec<&PubNonce> = test_case
-                .nonce_indices
-                .into_iter()
-                .map(|i| &vectors.public_nonces[i])
-                .collect();
-
-            verify_partial(
-                &key_agg_ctx,
-                partial_signature,
-                &vectors.aggregated_nonce,
-                signer_pubkey,
-                public_nonces[test_case.signer_index],
-                &vectors.message,
-            )
-            .expect("failed to verify valid partial signature");
-        }
+        .unwrap();
+        assert!(self_check_ct(
+            &ctx,
+            s,
+            pubkeys[0],
+            &pubnonces[0],
+            b,
+            e,
+            adapted_nonce
+        ));
+        assert!(!self_check_ct(
+            &ctx,
+            s + MaybeScalar::one(),
+            pubkeys[0],
+            &pubnonces[0],
+            b,
+            e,
+            adapted_nonce
+        ));
+        assert!(!self_check_ct(
+            &ctx,
+            s,
+            pubkeys[1],
+            &pubnonces[0],
+            b,
+            e,
+            adapted_nonce
+        ));
+        assert!(!self_check_ct(
+            &ctx,
+            s,
+            pubkeys[0],
+            &pubnonces[1],
+            b,
+            e,
+            adapted_nonce
+        ));
+        let stranger = Scalar::random(&mut rng) * G;
+        assert!(!self_check_ct(
+            &ctx,
+            s,
+            stranger,
+            &pubnonces[0],
+            b,
+            e,
+            adapted_nonce
+        ));
     }
 }

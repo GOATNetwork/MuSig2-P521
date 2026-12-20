@@ -3,105 +3,29 @@
 #![allow(non_snake_case)]
 #![warn(missing_docs)]
 
-#[cfg(all(
-    not(feature = "secp256k1"),
-    not(feature = "k256"),
-    not(feature = "p384"),
-    not(feature = "p521")
-))]
-compile_error!(
-    "At least one of the `secp256k1`, `k256`, `p384` or `p521` features must be enabled."
-);
-
-/// Wire widths for the active curve backend.
-///
-/// Fork addition. The original states these as literals -- `SEC_NONCE_SIZE =
-/// 64`, `PUB_NONCE_SIZE = 66`, `PARTIAL_SIGNATURE_SIZE = 32`,
-/// `SCHNORR_SIGNATURE_SIZE = 64` -- which are correct for secp256k1 and wrong
-/// for any wider curve. Deriving them from the backend is what lets the
-/// protocol layer stop assuming 32 bytes.
-///
-/// The scalar width is the ceiling of the order's bit length over 8. For
-/// secp256k1 and P-384 the order is byte-aligned and the width is exact; for
-/// P-521 it is not, and the width overshoots the order by 7 bits, which is a
-/// separate problem (see ADVERSARIAL.md).
+/// Wire widths for the libp521 protocol.
 pub mod widths {
     /// Byte width of a serialized scalar.
-    #[cfg(feature = "p384")]
-    pub const SCALAR: usize = 48;
-
-    /// P-521: 521 bits rounds up to 66 bytes, overshooting the order by 7 bits.
-    /// That overshoot is why key generation must reduce rather than
-    /// range-check; see ADVERSARIAL.md.
-    #[cfg(feature = "p521")]
-    pub const SCALAR: usize = 66;
-
-    #[cfg(all(
-        not(feature = "p384"),
-        not(feature = "p521"),
-        any(feature = "k256", feature = "secp256k1")
-    ))]
-    pub const SCALAR: usize = 32;
-
-    /// Byte width of a serialized point. A compressed SEC1 point is one tag
-    /// byte plus the scalar width; on P-521 it is libp521's packed form,
-    /// with Y's parity in a spare bit of X, and so one scalar wide.
-    #[cfg(feature = "p521")]
-    pub const POINT: usize = SCALAR;
-
-    #[cfg(not(feature = "p521"))]
-    pub const POINT: usize = 1 + SCALAR;
-
-    /// Byte width of a MuSig2 secret nonce: two scalars and the signer's
-    /// public key, as BIP-327 encodes it.
+    pub const SCALAR: usize = secp::SCALAR_BYTES;
+    /// Byte width of a packed point, including Y parity.
+    pub const POINT: usize = secp::COMPRESSED_POINT_BYTES;
+    /// Two secret nonce scalars and the signer's public key.
     pub const SEC_NONCE: usize = 2 * SCALAR + POINT;
-
-    /// Byte width of a MuSig2 public nonce: two points.
+    /// Two public nonce points.
     pub const PUB_NONCE: usize = 2 * POINT;
-
-    /// Byte width of a nonce seed, the fresh randomness for NonceGen and the
-    /// auxiliary input to single-signer signing. libp521 takes 32 bytes, as
-    /// BIP-327 does; the P-384 suite takes one scalar.
-    #[cfg(feature = "p384")]
-    pub const NONCE_SEED: usize = SCALAR;
-
-    #[cfg(not(feature = "p384"))]
+    /// Fresh nonce seed or solo-signing auxiliary randomness.
     pub const NONCE_SEED: usize = 32;
-
-    /// Byte width of a partial signature: one scalar.
+    /// One partial-signature scalar.
     pub const PARTIAL_SIG: usize = SCALAR;
-
-    /// Byte width of an aggregate signature: R.x and s.
-    pub const SIGNATURE: usize = 2 * SCALAR;
-
-    /// Byte width of an X-only public key: one scalar.
-    pub const XONLY_PUBKEY: usize = SCALAR;
-
-    /// Byte width of a protocol hash's byte output: the key-list hash and
-    /// the aux hashes that are XORed with a secret key.
-    ///
-    /// One scalar wide. Scalar outputs are wider on P-384 and P-521; see
-    /// [`crate::ciphersuite`].
+    /// Packed nonce point and signature scalar.
+    pub const SIGNATURE: usize = POINT + SCALAR;
+    /// Packed public key width; the name is retained for API compatibility.
+    pub const XONLY_PUBKEY: usize = POINT;
+    /// Default protocol hash output width (individual draws may differ).
     pub const HASH: usize = SCALAR;
-
-    /// The active backend's order bit length.
-    #[cfg(feature = "p384")]
-    pub const fn order_bits() -> usize {
-        384
-    }
-
-    #[cfg(feature = "p521")]
+    /// Bit length of the P-521 group order.
     pub const fn order_bits() -> usize {
         521
-    }
-
-    #[cfg(all(
-        not(feature = "p384"),
-        not(feature = "p521"),
-        any(feature = "k256", feature = "secp256k1")
-    ))]
-    pub const fn order_bits() -> usize {
-        256
     }
 }
 
@@ -112,7 +36,6 @@ mod bip340;
 mod curve;
 mod key_agg;
 mod keypair;
-mod key_sort;
 mod nonces;
 mod rounds;
 mod sig_agg;
@@ -131,10 +54,9 @@ pub mod adaptor {
 }
 
 pub mod ciphersuite;
-#[cfg(not(any(feature = "p384", feature = "p521")))]
-pub mod deterministic;
-pub mod hash;
+
 pub mod errors;
+pub mod hash;
 pub mod tagged_hashes;
 
 pub use binary_encoding::*;
@@ -145,22 +67,17 @@ pub use nonces::*;
 pub use rounds::*;
 pub use sig_agg::aggregate_partial_signatures;
 pub use signature::*;
-pub use signing::{compute_challenge_hash_tweak, sign_partial, PartialSignature, PARTIAL_SIGNATURE_SIZE};
+pub use signing::{
+    compute_challenge_hash_tweak, sign_partial, PartialSignature, PARTIAL_SIGNATURE_SIZE,
+};
 #[cfg(feature = "rand")]
-pub use verification::{verify_batch_across_sessions, verify_complete_committees_across_sessions, SessionBatch};
+pub use verification::{
+    verify_batch_across_sessions, verify_complete_committees_across_sessions, SessionBatch,
+};
 pub use verification::{verify_partial, SessionVerificationContext, MAX_BATCH_TERMS};
-
-#[cfg(test)]
-pub(crate) mod testhex;
 
 /// Re-export of the inner types used to represent curve points and scalars.
 pub use secp;
-
-#[cfg(feature = "secp256k1")]
-pub use secp256k1;
-
-#[cfg(feature = "k256")]
-pub use k256;
 
 #[cfg(any(test, feature = "rand"))]
 pub use bip340::{verify_batch, BatchVerificationRow};

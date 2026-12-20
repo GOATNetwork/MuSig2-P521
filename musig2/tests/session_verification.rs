@@ -4,8 +4,8 @@
 use musig2::errors::VerifyError;
 use musig2::secp::{MaybePoint, MaybeScalar, Point, Scalar, G};
 use musig2::{
-    adaptor, verify_partial, AggNonce, KeyAggContext, Keypair, PartialSignature,
-    PubNonce, SecNonce, SessionVerificationContext,
+    adaptor, verify_partial, AggNonce, KeyAggContext, Keypair, PartialSignature, PubNonce,
+    SecNonce, SessionVerificationContext,
 };
 
 struct Session {
@@ -20,12 +20,18 @@ const MESSAGE: &[u8] = b"shared session verification";
 
 fn session(signers: usize, adaptor_point: MaybePoint) -> Session {
     let mut rng = rand::thread_rng();
-    let keypairs: Vec<Keypair> = (0..signers).map(|_| Keypair::new(Scalar::random(&mut rng))).collect();
+    let keypairs: Vec<Keypair> = (0..signers)
+        .map(|_| Keypair::new(Scalar::random(&mut rng)))
+        .collect();
     let pubkeys: Vec<Point> = keypairs.iter().map(|kp| kp.pubkey()).collect();
     let keyagg = KeyAggContext::new(pubkeys.clone()).unwrap();
     let secnonces: Vec<SecNonce> = keypairs
         .iter()
-        .map(|kp| SecNonce::build_with_seckey(&mut rng, *kp).with_message(&MESSAGE).build())
+        .map(|kp| {
+            SecNonce::build_with_seckey(&mut rng, *kp)
+                .with_message(&MESSAGE)
+                .build()
+        })
         .collect();
     let pubnonces: Vec<PubNonce> = secnonces.iter().map(|sn| sn.public_nonce()).collect();
     let aggnonce = AggNonce::sum(pubnonces.iter());
@@ -36,45 +42,91 @@ fn session(signers: usize, adaptor_point: MaybePoint) -> Session {
             adaptor::sign_partial(&keyagg, *kp, sn, &aggnonce, adaptor_point, MESSAGE).unwrap()
         })
         .collect();
-    Session { keyagg, pubkeys, pubnonces, aggnonce, psigs }
+    Session {
+        keyagg,
+        pubkeys,
+        pubnonces,
+        aggnonce,
+        psigs,
+    }
 }
 
 #[test]
 fn shared_context_accepts_every_valid_partial() {
     let s = session(7, MaybePoint::Infinity);
-    let ctx = SessionVerificationContext::new(&s.keyagg, &s.aggnonce, MaybePoint::Infinity, MESSAGE).unwrap();
+    let ctx =
+        SessionVerificationContext::new(&s.keyagg, &s.aggnonce, MaybePoint::Infinity, MESSAGE)
+            .unwrap();
     for i in 0..s.pubkeys.len() {
-        verify_partial(&s.keyagg, s.psigs[i], &s.aggnonce, s.pubkeys[i], &s.pubnonces[i], MESSAGE).unwrap();
-        ctx.verify(s.psigs[i], s.pubkeys[i], &s.pubnonces[i]).unwrap();
+        verify_partial(
+            &s.keyagg,
+            s.psigs[i],
+            &s.aggnonce,
+            s.pubkeys[i],
+            &s.pubnonces[i],
+            MESSAGE,
+        )
+        .unwrap();
+        ctx.verify(s.psigs[i], s.pubkeys[i], &s.pubnonces[i])
+            .unwrap();
     }
 }
 
 #[test]
 fn shared_context_rejects_what_verify_partial_rejects() {
     let s = session(5, MaybePoint::Infinity);
-    let ctx = SessionVerificationContext::new(&s.keyagg, &s.aggnonce, MaybePoint::Infinity, MESSAGE).unwrap();
+    let ctx =
+        SessionVerificationContext::new(&s.keyagg, &s.aggnonce, MaybePoint::Infinity, MESSAGE)
+            .unwrap();
 
     // A tampered share.
     let bad = MaybeScalar::from(s.psigs[0]) + MaybeScalar::one();
-    assert_eq!(ctx.verify(bad, s.pubkeys[0], &s.pubnonces[0]), Err(VerifyError::BadSignature));
     assert_eq!(
-        verify_partial(&s.keyagg, bad, &s.aggnonce, s.pubkeys[0], &s.pubnonces[0], MESSAGE),
+        ctx.verify(bad, s.pubkeys[0], &s.pubnonces[0]),
+        Err(VerifyError::BadSignature)
+    );
+    assert_eq!(
+        verify_partial(
+            &s.keyagg,
+            bad,
+            &s.aggnonce,
+            s.pubkeys[0],
+            &s.pubnonces[0],
+            MESSAGE
+        ),
         Err(VerifyError::BadSignature)
     );
 
     // Someone else's share, key or nonce.
-    assert_eq!(ctx.verify(s.psigs[1], s.pubkeys[0], &s.pubnonces[0]), Err(VerifyError::BadSignature));
-    assert_eq!(ctx.verify(s.psigs[0], s.pubkeys[1], &s.pubnonces[0]), Err(VerifyError::BadSignature));
-    assert_eq!(ctx.verify(s.psigs[0], s.pubkeys[0], &s.pubnonces[1]), Err(VerifyError::BadSignature));
+    assert_eq!(
+        ctx.verify(s.psigs[1], s.pubkeys[0], &s.pubnonces[0]),
+        Err(VerifyError::BadSignature)
+    );
+    assert_eq!(
+        ctx.verify(s.psigs[0], s.pubkeys[1], &s.pubnonces[0]),
+        Err(VerifyError::BadSignature)
+    );
+    assert_eq!(
+        ctx.verify(s.psigs[0], s.pubkeys[0], &s.pubnonces[1]),
+        Err(VerifyError::BadSignature)
+    );
 
     // A key outside the group.
     let stranger = Scalar::random(&mut rand::thread_rng()) * G;
-    assert_eq!(ctx.verify(s.psigs[0], stranger, &s.pubnonces[0]), Err(VerifyError::UnknownKey));
+    assert_eq!(
+        ctx.verify(s.psigs[0], stranger, &s.pubnonces[0]),
+        Err(VerifyError::UnknownKey)
+    );
 
     // A context for another message rejects every share.
-    let other = SessionVerificationContext::new(&s.keyagg, &s.aggnonce, MaybePoint::Infinity, b"other").unwrap();
+    let other =
+        SessionVerificationContext::new(&s.keyagg, &s.aggnonce, MaybePoint::Infinity, b"other")
+            .unwrap();
     for i in 0..s.pubkeys.len() {
-        assert_eq!(other.verify(s.psigs[i], s.pubkeys[i], &s.pubnonces[i]), Err(VerifyError::BadSignature));
+        assert_eq!(
+            other.verify(s.psigs[i], s.pubkeys[i], &s.pubnonces[i]),
+            Err(VerifyError::BadSignature)
+        );
     }
 }
 
@@ -82,35 +134,53 @@ fn shared_context_rejects_what_verify_partial_rejects() {
 fn shared_context_with_an_adaptor_point() {
     let adaptor_point = MaybePoint::from(Scalar::random(&mut rand::thread_rng()) * G);
     let s = session(4, adaptor_point);
-    let ctx = SessionVerificationContext::new(&s.keyagg, &s.aggnonce, adaptor_point, MESSAGE).unwrap();
-    let plain = SessionVerificationContext::new(&s.keyagg, &s.aggnonce, MaybePoint::Infinity, MESSAGE).unwrap();
-    for i in 0..s.pubkeys.len() {
-        ctx.verify(s.psigs[i], s.pubkeys[i], &s.pubnonces[i]).unwrap();
-        adaptor::verify_partial(&s.keyagg, s.psigs[i], &s.aggnonce, adaptor_point, s.pubkeys[i], &s.pubnonces[i], MESSAGE)
+    let ctx =
+        SessionVerificationContext::new(&s.keyagg, &s.aggnonce, adaptor_point, MESSAGE).unwrap();
+    let plain =
+        SessionVerificationContext::new(&s.keyagg, &s.aggnonce, MaybePoint::Infinity, MESSAGE)
             .unwrap();
-        assert!(plain.verify(s.psigs[i], s.pubkeys[i], &s.pubnonces[i]).is_err());
+    for i in 0..s.pubkeys.len() {
+        ctx.verify(s.psigs[i], s.pubkeys[i], &s.pubnonces[i])
+            .unwrap();
+        adaptor::verify_partial(
+            &s.keyagg,
+            s.psigs[i],
+            &s.aggnonce,
+            adaptor_point,
+            s.pubkeys[i],
+            &s.pubnonces[i],
+            MESSAGE,
+        )
+        .unwrap();
+        assert!(plain
+            .verify(s.psigs[i], s.pubkeys[i], &s.pubnonces[i])
+            .is_err());
     }
 }
-
 
 mod batch {
     use super::*;
     use musig2::errors::BatchVerifyError;
 
     fn ctx(s: &Session) -> SessionVerificationContext<'_> {
-        SessionVerificationContext::new(&s.keyagg, &s.aggnonce, MaybePoint::Infinity, MESSAGE).unwrap()
+        SessionVerificationContext::new(&s.keyagg, &s.aggnonce, MaybePoint::Infinity, MESSAGE)
+            .unwrap()
     }
 
     #[test]
     fn complete_committee_accepts_the_whole_session_in_any_order() {
         let s = session(6, MaybePoint::Infinity);
         let mut rng = rand::thread_rng();
-        ctx(&s).verify_complete_committee(&mut rng, &s.psigs, &s.pubkeys, &s.pubnonces).unwrap();
+        ctx(&s)
+            .verify_complete_committee(&mut rng, &s.psigs, &s.pubkeys, &s.pubnonces)
+            .unwrap();
         let order = [3, 0, 5, 1, 4, 2];
         let psigs: Vec<_> = order.iter().map(|&i| s.psigs[i]).collect();
         let pubkeys: Vec<_> = order.iter().map(|&i| s.pubkeys[i]).collect();
         let pubnonces: Vec<_> = order.iter().map(|&i| s.pubnonces[i].clone()).collect();
-        ctx(&s).verify_complete_committee(&mut rng, &psigs, &pubkeys, &pubnonces).unwrap();
+        ctx(&s)
+            .verify_complete_committee(&mut rng, &psigs, &pubkeys, &pubnonces)
+            .unwrap();
     }
 
     #[test]
@@ -120,9 +190,15 @@ mod batch {
         let c = ctx(&s);
 
         // Every share given is valid, so verify_batch accepts the subset.
-        c.verify_batch(&mut rng, &s.psigs[..4], &s.pubkeys[..4], &s.pubnonces[..4]).unwrap();
+        c.verify_batch(&mut rng, &s.psigs[..4], &s.pubkeys[..4], &s.pubnonces[..4])
+            .unwrap();
         assert_eq!(
-            c.verify_complete_committee(&mut rng, &s.psigs[..4], &s.pubkeys[..4], &s.pubnonces[..4]),
+            c.verify_complete_committee(
+                &mut rng,
+                &s.psigs[..4],
+                &s.pubkeys[..4],
+                &s.pubnonces[..4]
+            ),
             Err(BatchVerifyError::NotCommittee)
         );
 
@@ -171,39 +247,26 @@ mod batch {
         let mut psigs = s.psigs.clone();
         psigs[3] = MaybeScalar::from(psigs[3]) + MaybeScalar::one();
         assert_eq!(
-            ctx(&s).verify_complete_committee(&mut rand::thread_rng(), &psigs, &s.pubkeys, &s.pubnonces),
+            ctx(&s).verify_complete_committee(
+                &mut rand::thread_rng(),
+                &psigs,
+                &s.pubkeys,
+                &s.pubnonces
+            ),
             Err(BatchVerifyError::Invalid(vec![3]))
         );
     }
 
     // libp521 rejects a repeated key at key aggregation.
-    #[cfg(not(feature = "p521"))]
-    #[test]
-    fn complete_committee_counts_a_repeated_group_key() {
-        let mut rng = rand::thread_rng();
-        let keypairs: Vec<Keypair> = (0..3).map(|_| Keypair::new(Scalar::random(&mut rng))).collect();
-        let pubkeys: Vec<Point> = vec![keypairs[0].pubkey(), keypairs[1].pubkey(), keypairs[0].pubkey(), keypairs[2].pubkey()];
-        let keyagg = KeyAggContext::new(pubkeys.clone()).unwrap();
-        let aggnonce = AggNonce::sum(
-            (0..4).map(|_| SecNonce::build_with_seckey(&mut rng, keypairs[0]).build().public_nonce()),
-        );
-        let c = SessionVerificationContext::new(&keyagg, &aggnonce, MaybePoint::Infinity, MESSAGE).unwrap();
-        let psigs = vec![MaybeScalar::Zero; 3];
-        let three: Vec<PubNonce> =
-            (0..3).map(|_| SecNonce::build_with_seckey(&mut rng, keypairs[0]).build().public_nonce()).collect();
-        // The repeated key listed once is not the committee.
-        assert_eq!(
-            c.verify_complete_committee(&mut rng, &psigs, &[pubkeys[0], pubkeys[1], pubkeys[3]], &three),
-            Err(BatchVerifyError::NotCommittee)
-        );
-    }
 
     #[test]
     fn accepts_a_valid_session() {
         let s = session(9, MaybePoint::Infinity);
         let mut rng = rand::thread_rng();
         for _ in 0..4 {
-            ctx(&s).verify_batch(&mut rng, &s.psigs, &s.pubkeys, &s.pubnonces).unwrap();
+            ctx(&s)
+                .verify_batch(&mut rng, &s.psigs, &s.pubkeys, &s.pubnonces)
+                .unwrap();
         }
     }
 
@@ -258,10 +321,24 @@ mod batch {
             c.verify_batch(&mut rng, &s.psigs[..2], &s.pubkeys, &s.pubnonces),
             Err(BatchVerifyError::LengthMismatch)
         );
-        assert_eq!(c.verify_batch(&mut rng, &[], &[], &[]), Err(BatchVerifyError::Empty));
-        c.verify_batch(&mut rng, &s.psigs[1..2], &s.pubkeys[1..2], &s.pubnonces[1..2]).unwrap();
         assert_eq!(
-            c.verify_batch(&mut rng, &s.psigs[1..2], &s.pubkeys[2..3], &s.pubnonces[1..2]),
+            c.verify_batch(&mut rng, &[], &[], &[]),
+            Err(BatchVerifyError::Empty)
+        );
+        c.verify_batch(
+            &mut rng,
+            &s.psigs[1..2],
+            &s.pubkeys[1..2],
+            &s.pubnonces[1..2],
+        )
+        .unwrap();
+        assert_eq!(
+            c.verify_batch(
+                &mut rng,
+                &s.psigs[1..2],
+                &s.pubkeys[2..3],
+                &s.pubnonces[1..2]
+            ),
             Err(BatchVerifyError::Invalid(vec![0]))
         );
     }
@@ -274,14 +351,18 @@ mod batch {
             .unwrap()
             .verify_batch(&mut rand::thread_rng(), &s.psigs, &s.pubkeys, &s.pubnonces)
             .unwrap();
-        assert!(ctx(&s).verify_batch(&mut rand::thread_rng(), &s.psigs, &s.pubkeys, &s.pubnonces).is_err());
+        assert!(ctx(&s)
+            .verify_batch(&mut rand::thread_rng(), &s.psigs, &s.pubkeys, &s.pubnonces)
+            .is_err());
     }
 }
 
 mod cross_session {
     use super::*;
     use musig2::errors::CrossSessionVerifyError;
-    use musig2::{verify_batch_across_sessions, verify_complete_committees_across_sessions, SessionBatch};
+    use musig2::{
+        verify_batch_across_sessions, verify_complete_committees_across_sessions, SessionBatch,
+    };
 
     struct Group {
         keypairs: Vec<Keypair>,
@@ -297,8 +378,9 @@ mod cross_session {
     }
 
     fn group(n: usize) -> Group {
-        let keypairs: Vec<Keypair> =
-            (0..n).map(|_| Keypair::new(Scalar::random(&mut rand::thread_rng()))).collect();
+        let keypairs: Vec<Keypair> = (0..n)
+            .map(|_| Keypair::new(Scalar::random(&mut rand::thread_rng())))
+            .collect();
         let pubkeys = keypairs.iter().map(|kp| kp.pubkey()).collect();
         Group { keypairs, pubkeys }
     }
@@ -308,7 +390,11 @@ mod cross_session {
         let secnonces: Vec<SecNonce> = g
             .keypairs
             .iter()
-            .map(|kp| SecNonce::build_with_seckey(&mut rng, *kp).with_message(&message).build())
+            .map(|kp| {
+                SecNonce::build_with_seckey(&mut rng, *kp)
+                    .with_message(&message)
+                    .build()
+            })
             .collect();
         let pubnonces: Vec<PubNonce> = secnonces.iter().map(|sn| sn.public_nonce()).collect();
         let aggnonce = AggNonce::sum(pubnonces.iter());
@@ -318,15 +404,25 @@ mod cross_session {
             .zip(secnonces)
             .map(|(kp, sn)| musig2::sign_partial(&keyagg, *kp, sn, &aggnonce, &message).unwrap())
             .collect();
-        Signed { keyagg, pubnonces, aggnonce, psigs, message }
+        Signed {
+            keyagg,
+            pubnonces,
+            aggnonce,
+            psigs,
+            message,
+        }
     }
 
     fn sessions(g: &Group, m: usize) -> Vec<Signed> {
         let keyagg = KeyAggContext::new(g.pubkeys.clone()).unwrap();
-        let mut out: Vec<Signed> =
-            (0..m).map(|j| sign(g, keyagg.clone(), format!("session {j}").into_bytes())).collect();
+        let mut out: Vec<Signed> = (0..m)
+            .map(|j| sign(g, keyagg.clone(), format!("session {j}").into_bytes()))
+            .collect();
         // A tweaked session: same effective keys, another aggregated key.
-        let tweaked = keyagg.clone().with_plain_tweak(Scalar::random(&mut rand::thread_rng())).unwrap();
+        let tweaked = keyagg
+            .clone()
+            .with_plain_tweak(Scalar::random(&mut rand::thread_rng()))
+            .unwrap();
         out.push(sign(g, tweaked, b"tweaked session".to_vec()));
         out
     }
@@ -339,8 +435,13 @@ mod cross_session {
         let contexts: Vec<SessionVerificationContext> = signed
             .iter()
             .map(|s| {
-                SessionVerificationContext::new(&s.keyagg, &s.aggnonce, MaybePoint::Infinity, &s.message)
-                    .unwrap()
+                SessionVerificationContext::new(
+                    &s.keyagg,
+                    &s.aggnonce,
+                    MaybePoint::Infinity,
+                    &s.message,
+                )
+                .unwrap()
             })
             .collect();
         let batches: Vec<SessionBatch> = contexts
@@ -409,7 +510,15 @@ mod cross_session {
     ) -> Result<(), CrossSessionVerifyError> {
         let contexts: Vec<SessionVerificationContext> = signed
             .iter()
-            .map(|s| SessionVerificationContext::new(&s.keyagg, &s.aggnonce, MaybePoint::Infinity, &s.message).unwrap())
+            .map(|s| {
+                SessionVerificationContext::new(
+                    &s.keyagg,
+                    &s.aggnonce,
+                    MaybePoint::Infinity,
+                    &s.message,
+                )
+                .unwrap()
+            })
             .collect();
         let batches: Vec<SessionBatch> = (0..signed.len())
             .map(|j| SessionBatch {
@@ -485,14 +594,27 @@ mod cross_session {
         let g = group(3);
         let mut signed = sessions(&g, 2);
         let other = group(3);
-        signed.push(sign(&other, KeyAggContext::new(other.pubkeys.clone()).unwrap(), b"x".to_vec()));
-        assert_eq!(check(&g, &signed, &honest(&signed)), Err(CrossSessionVerifyError::DifferentGroup(3)));
-        assert_eq!(verify_batch_across_sessions(&mut rand::thread_rng(), &[]), Err(CrossSessionVerifyError::Empty));
+        signed.push(sign(
+            &other,
+            KeyAggContext::new(other.pubkeys.clone()).unwrap(),
+            b"x".to_vec(),
+        ));
+        assert_eq!(
+            check(&g, &signed, &honest(&signed)),
+            Err(CrossSessionVerifyError::DifferentGroup(3))
+        );
+        assert_eq!(
+            verify_batch_across_sessions(&mut rand::thread_rng(), &[]),
+            Err(CrossSessionVerifyError::Empty)
+        );
 
         let signed = sessions(&g, 1);
         let mut psigs = honest(&signed);
         psigs[0].pop();
-        assert_eq!(check(&g, &signed, &psigs), Err(CrossSessionVerifyError::LengthMismatch(0)));
+        assert_eq!(
+            check(&g, &signed, &psigs),
+            Err(CrossSessionVerifyError::LengthMismatch(0))
+        );
     }
 }
 
@@ -504,7 +626,9 @@ mod bisection {
     #[test]
     fn finds_every_fault_pattern() {
         let s = session(33, MaybePoint::Infinity);
-        let ctx = SessionVerificationContext::new(&s.keyagg, &s.aggnonce, MaybePoint::Infinity, MESSAGE).unwrap();
+        let ctx =
+            SessionVerificationContext::new(&s.keyagg, &s.aggnonce, MaybePoint::Infinity, MESSAGE)
+                .unwrap();
         let mut rng = rand::thread_rng();
 
         let mut patterns: Vec<Vec<usize>> = vec![
