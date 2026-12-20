@@ -29,7 +29,7 @@ def Consistent (u : Budget) (live : List Nat) (k : Nat) (z : Result) :=
 theorem casesOK {u} (t s l a r b) (q : Packet u) :
  Consistent u l q.k (dispatch t s l a r b q) := by
  have h := Nat.le_trans (rosterSize t s q.ps) q.size
- cases b <;> simp only [dispatch]
+ cases b <;> simp only [dispatch,dispatchWith,oracleShare]
  all_goals
    repeat' first | split
  all_goals

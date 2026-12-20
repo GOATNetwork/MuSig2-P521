@@ -107,7 +107,10 @@ structure Result where
  keys : Nat := 0
  nested : Bool := false
 
-def dispatch {u : Budget} (t : Tape) (s : Ledger) (live : List Nat)
+def oracleShare (t : Tape) (i b e : Nat) :=
+ t.log (t.add (t.add (t.Y i) (t.mul b (t.Y (i+1)))) (t.mul e (t.Y 1)))
+
+def dispatchWith (share : Nat → Nat → Nat → Nat) {u : Budget} (t : Tape) (s : Ledger) (live : List Nat)
  (a r : Nat) (port : Port) (q : Packet u) : Result :=
  let ps := q.ps
  let m := q.m
@@ -134,8 +137,7 @@ def dispatch {u : Budget} (t : Tape) (s : Ledger) (live : List Nat)
      if z.R = 0 then ⟨.after,s'',.error,k,fresh⟩ else
      let i := 2*q.k
      let e := (l.alpha*z.c)%t.n
-     let P := t.add (t.add (t.Y i) (t.mul z.b (t.Y (i+1)))) (t.mul e (t.Y 1))
-     let y := t.log P
+     let y := share i z.b e
      let row := fun j => if j = 1 then e else if j = i then 1 else
        if j = i+1 then z.b else if j = u.p then y else 0
      let s3 := {s'' with F := put s''.F (r+1) row, sent := put s''.sent key (put (s''.sent key) m true)}
@@ -152,4 +154,7 @@ def dispatch {u : Budget} (t : Tape) (s : Ledger) (live : List Nat)
        let row := fun j => if j = u.p then (q.sig+t.n-(w 0+c*l.v 0)%t.n)%t.n
                             else (w j+c*l.v j)%t.n
        ⟨.outWin,{s'' with F := put s''.F (r+1) row},.win,k,false⟩
+def dispatch {u : Budget} (t : Tape) (s : Ledger) (live : List Nat)
+ (a r : Nat) (port : Port) (q : Packet u) : Result :=
+ dispatchWith (oracleShare t) t s live a r port q
 end Audit.Concrete

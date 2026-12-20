@@ -81,18 +81,53 @@ is a parameter satisfying n > 0 and 2^528 ≤ 129n.
   and the final affine expansion and contradiction of Lemma 6.
   These abstract facts have yet to be instantiated on the simulator.
 
+### Coupled execution and trace bounds
+
+The more specialized endpoint `Audit.Finite.Source.reduction` constructs
+`Games.Evidence` from a finite source law and `Source.Remaining`.
+
+* Joint.lean forms the Cartesian product of a fallback world drawn
+  uniformly from the nonidentity sublist and an unconditional world.
+  On identity the real side uses the entire fallback world. Otherwise
+  both sides use the unconditional world. Counting proves both marginals
+  for arbitrary events, retaining repeated worlds with their multiplicity.
+* Views.lean drives an adaptive policy on the public key and reverse
+  answer history. The real signer uses secret scalars. The simulator
+  uses the logarithm of a group expression. The opening and homomorphism
+  laws imply equality of shares. Both sides share the typed dispatcher,
+  including private cache operations. The proof covers this instrumented
+  real game only. It does not compare a separately coded lazy oracle.
+* Coupled.lean lifts the base coordinate partitions to the joint support
+  and proves equality of the final driver states on nonidentity worlds.
+  The seed must be good to witness nonempty conditional support.
+* ProductLaw.lean proves that filtering a Cartesian power for nonidentity
+  points gives the Cartesian power of the nonzero alphabet. The separate
+  realProduct theorem requires an input permutation and a factorization
+  through the coins and encoded points. Coordinate uniformity alone
+  does not imply joint independence. Source.reduction does not require
+  or establish that stronger law.
+* Digest.lean replays actual requests. On a fresh eligible roster it
+  records comparisons against earlier eligible digests and earlier
+  external weight digest fields. The monitor ignores requests after
+  output. Its length is bounded by the triangular term plus the
+  cross term using actual counters, including hits in the upper bound.
+* Slots.lean maps replay counts to the four test capacities and proves
+  their monotonicity up to the budget. TraceReduction.lean turns indexed
+  comparisons into a catalogue and applies the finite reduction.
+
 ### Remaining protocol obligations
 
 | Paper | Still required for an end-to-end theorem |
 | --- | --- |
-| Lemma 1 | Construct the joint law with the correct real and simulated marginals and prove equality of answers and win flags off identity. |
-| Lemmas 2–3 | Build the digest, roster and binding tests from actual first assignments, justify the partitions and derive the catalogue size bounds. |
-| Lemma 4 | Derive the time and rejection premises from the completed trace, including nested calls. |
-| Lemma 5 | Derive the frozen history and qualifying records at each adaptive draw and instantiate the challenge tests without conditioning on future delivery. |
-| Lemma 6 | Prove that every clean win yields both scan heights and the correct solution vector over the field. |
+| Lemma 1 | Instantiate the source, product law, independent oracle tables and policy coins for all admissible adversaries. Justify the instrumented real game against the intended protocol. |
+| Lemmas 2–3 | Construct uniform partitions for the digest comparisons. Generate the roster and binding comparisons and prove their local counts and pre-draw targets. |
+| Lemma 4 | Derive the time and rejection premises from completed traces, including nested calls. |
+| Lemma 5 | Generate the challenge comparisons, derive the frozen history and qualifying records, and establish the partitions without conditioning on future delivery. |
+| Lemma 6 | Prove that absence of all recorded failures on a winning path yields both scan heights and the correct solution vector over the field. |
 
-In particular, the finite world list and the real state function are
-inputs. The type of a catalogue alone does not establish that its events
-cover protocol failures. The clean-win scan obligation is where missing
-coverage must be ruled out. Neither arbitrary tape functions nor a Rust
-byte interface are certified as ideal oracles.
+Source.Remaining still accepts three comparison logs with local bounds,
+the four sampling layouts, and a clean-win extraction implication.
+A layout witnesses a uniform block for each index and fixes the target
+within each block when the comparison is active. No claim is made here
+that the ideal random functions induce such layouts for every adaptive
+trace. Neither a Rust byte interface nor physical timing is modeled.
