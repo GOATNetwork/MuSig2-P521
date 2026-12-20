@@ -50,9 +50,49 @@ correctness of a compiled binary. The source tariff, trie accounting and
 rectangular elimination charges are abstract conventions. They do not
 measure execution time of Lean or Rust.
 
-Corollary 1 takes the advantage inequality of Theorem 1 and the adjusted
-AOMDL premise as explicit hypotheses. The intended ordered success scale
-uses one-half and subtraction of the paper's loss. The oracle functions,
-probability functional, and real-game event are parameters. The proof
-does not certify the probability reduction in Lemmas 1–6, concrete nonce
-generation, raw byte queries or randomized batch acceptance.
+## Finite probability reduction
+
+The generic theorem in Main.lean accepts an advantage inequality.
+The specialized endpoint `Audit.Finite.Games.corollary` derives it from
+finite counting and the explicit obligations in `Games.Evidence`.
+It still takes the adjusted AOMDL assumption. This is a conditional
+result. An instance for every typed AGM adversary remains open.
+
+For a nonempty list of M equally weighted worlds, repetitions represent
+multiplicity. With S = n · 2^528, the advantage unit is 1/(2MS).
+An event with h hits has score 2hS, half has score MS, and the loss
+deducted is 2M times the integer SΔ. Natural subtraction saturates at
+zero. This also handles odd M without rounding half. The group order
+is a parameter satisfying n > 0 and 2^528 ≤ 129n.
+
+* Probability.lean checks a partition separately for each test. Every
+  block permutes the full raw draw range. Each hit must give a single
+  target residue in its block. Distinct quotients bound its number of
+  preimages. The proof adds the five terms of Theorem 1 without assuming
+  independence between failure events. Frozen.valid constructs the
+  single-target condition from fixed history and injectivity on residues.
+* Reduction.lean constructs the identity tests from the actual tape
+  coordinates, proves their coverage, removes the identity branch on
+  clean paths and connects the two scan certificates to the returned
+  logarithms. Games.reduction then applies the counting theorem.
+* Coverage.lean is independent of that endpoint. It proves the temporal
+  implication of Lemma 4 under atomicity and clean rejection guards,
+  lookup agreement given a common qualifying record and uniqueness,
+  and the final affine expansion and contradiction of Lemma 6.
+  These abstract facts have yet to be instantiated on the simulator.
+
+### Remaining protocol obligations
+
+| Paper | Still required for an end-to-end theorem |
+| --- | --- |
+| Lemma 1 | Construct the joint law with the correct real and simulated marginals and prove equality of answers and win flags off identity. |
+| Lemmas 2–3 | Build the digest, roster and binding tests from actual first assignments, justify the partitions and derive the catalogue size bounds. |
+| Lemma 4 | Derive the time and rejection premises from the completed trace, including nested calls. |
+| Lemma 5 | Derive the frozen history and qualifying records at each adaptive draw and instantiate the challenge tests without conditioning on future delivery. |
+| Lemma 6 | Prove that every clean win yields both scan heights and the correct solution vector over the field. |
+
+In particular, the finite world list and the real state function are
+inputs. The type of a catalogue alone does not establish that its events
+cover protocol failures. The clean-win scan obligation is where missing
+coverage must be ruled out. Neither arbitrary tape functions nor a Rust
+byte interface are certified as ideal oracles.
