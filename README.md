@@ -22,21 +22,24 @@ See the [API guide](musig2/doc/API.md).
 
 ## Paper
 
-**A 256-Bit Challenge for MuSig2-P521: An AOMDL Reduction for Dynamic Signer
-Sets**, Stephen Duan, GOAT Network — preprint, revision 5.
+**A 256-Bit Challenge for Two-Round Schnorr Multisignatures on P-521**
+
+Stephen Duan, GOAT Network
+
 [PDF](docs/paper/MuSig2-P521.pdf) ·
-[LaTeX source](docs/paper/MuSig2-P521.tex).
+[LaTeX source](docs/paper/MuSig2-P521.tex) ·
+[Lean proofs and reproduction instructions](formal/lean/README.md)
 
-The paper studies the optional Draft 5 profile and presents a reduction in
-the algebraic group and random oracle models for ordinary untweaked
-signatures with ideal nonces and adaptive signer lists. Its theorem does
-not cover concrete nonce derivation, arbitrary byte-level adversaries,
-adaptor signatures, tweaks, or randomized batch acceptance.
+The paper studies ordinary untweaked signatures with adaptive signer lists,
+ideal nonces and a 256-bit challenge. It gives an AOMDL reduction in the
+algebraic group and random oracle models. The Lean development checks the
+typed simulator's state correspondence, the resource bound and the
+conditional work transfer. The probability reduction remains a mathematical
+argument.
 
-The implementation correspondence refers to revision `476b20d`, before the
-P-521-only cleanup. The paper also reports the existing Draft 4/5
-[verification measurements](docs/BENCHMARK-MATRIX.md), without rerunning
-them. Draft 4 remains the default implementation profile.
+The paper quotes the published [verification measurements](docs/BENCHMARK-MATRIX.md).
+The theorem excludes concrete nonce derivation, arbitrary byte-level
+adversaries, tweaks, adaptor signatures and randomized batch acceptance.
 
 ## Performance compared with secp256k1 MuSig2
 
