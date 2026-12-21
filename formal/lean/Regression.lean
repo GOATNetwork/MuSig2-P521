@@ -1,4 +1,4 @@
-import FinalCheck
+import ReplayCoverage
 import Main
 namespace Audit.Concrete.Tests
 set_option maxRecDepth 20000
@@ -172,4 +172,213 @@ private theorem fitsTwo : accepted reordered := by
 example : (replay reordered).count.x.delivered = 2 ∧
     (Rows.replayPorts reordered fitsTwo).key 1 = 4 ∧
     (Rows.replayPorts reordered fitsTwo).key 2 = 2 := by decide +kernel
+
+set_option exponentiation.threshold 600
+-- Derive all original equations from typed inputs on a real replay.
+private def secret7 : Secrets t := ⟨id,fun _ => rfl,fun _ _ => rfl,fun _ _ => rfl⟩
+private theorem group7 : Rows.GroupLaws t u := ⟨smallField,rfl,rfl⟩
+private theorem typedWin : Rows.Typed deliveredWin := by
+  intro xs ys i part _
+  have mem : i ∈ selected deliveredWin := by rw [part]; simp
+  have actual : selected deliveredWin = [q .start,q .finish,q .finish,finalRequest] := rfl
+  rw [actual] at mem
+  simp only [List.mem_cons,List.not_mem_nil,or_false] at mem
+  rcases mem with rfl|rfl|rfl|rfl <;>
+    simp [Rows.RepresentsInput,q,finalRequest,a,List.mem_cons,Rows.Represents] <;> decide +kernel
+
+example : Rows.System t u.d 2 (replay deliveredWin).db.F :=
+  Rows.original deliveredWin withinWin secret7 group7 typedWin (by decide +kernel)
+
+private theorem misses (n : Nat) (xs : List Comparison)
+    (all : xs.all (fun a => a.raw % n != a.target)) : ¬ ∃ j, matchesAt n xs j := by
+  rintro ⟨j,z,h,e⟩
+  have miss := List.all_eq_true.mp all z (List.mem_of_getElem? h)
+  simp [e] at miss
+
+private theorem freshLookup :
+    let p := (Challenge.before deliveredWin history finalRequest).1
+    ∃ l, Challenge.known p p.key.2.1 = some l ∧ Rows.RosterProof.Timely deliveredWin p l := by
+  intro p
+  let l : Challenge.Registered := ⟨(roster t {} a.ps).2.1, [unit 1,fun j => if j=0 then 2 else 0]⟩
+  refine ⟨l,rfl,?_⟩
+  intro j hj
+  change j < 1 at hj
+  obtain rfl : j = 0 := by omega
+  intro _ needed
+  have impossible : ¬ (Challenge.inK l 2 = true ∨ p.nonce 2 ≠ 0) := by decide +kernel
+  exact False.elim (impossible needed)
+
+example :
+    let p := (Challenge.before deliveredWin history finalRequest).1
+    ∃ l, Challenge.known p p.key.2.1 = some l ∧
+      Rows.Sessions.KeyGuard deliveredWin l ∧
+      ∀ j < u.s, Rows.Sessions.MatchAt deliveredWin p l j := by
+  obtain ⟨l,known,timely⟩ := freshLookup
+  have ar : Rows.Arithmetic t := ⟨smallField.one,smallField.inv⟩
+  obtain ⟨each,snap⟩ := Rows.RosterProof.materialize deliveredWin ar
+    (misses _ _ (by decide +kernel)) history [] finalRequest rfl rfl _ rfl l known timely
+  exact ⟨l,known,Rows.RosterProof.guard _ ar (misses _ _ (by decide +kernel))
+    (misses _ _ (by decide +kernel)) l snap,each⟩
+
+-- A nonempty lookup. The output nonce has both coefficients of
+-- session 1, so the final comparison needs the earlier binding.
+private def activeRequest := q .output {a with m := [1,1],sig := 2, U := ⟨6,fun j => if j = 1 ∨ j = 2 ∨ j = 3 then 1 else 0⟩}
+private def activeWin := trial (history ++ [activeRequest])
+private def activeCut := (Challenge.before activeWin history activeRequest).1
+private def registered : Challenge.Registered :=
+  ⟨(roster t {} a.ps).2.1, [unit 1,fun j => if j=0 then 2 else 0]⟩
+
+private theorem activeTimely : Rows.RosterProof.Timely activeWin activeCut registered := by
+  intro j hj
+  change j < 1 at hj
+  obtain rfl : j = 0 := by omega
+  intro _ _
+  let w : Challenge.Prior := ⟨(3,3,[1]),1,1⟩
+  refine ⟨?_,w,?_,?_,registered,?_,?_,?_⟩
+  · unfold Rows.Anchor
+    rw [if_neg (by decide +kernel)]
+    decide +kernel
+  · exact List.mem_cons_self
+  · decide +kernel
+  · rfl
+  · decide +kernel
+  · intro h
+    exact False.elim ((by decide +kernel : ¬ Challenge.inK registered 2) h)
+
+example : (replay activeWin).win = true ∧
+    Challenge.coefficients activeCut registered u.s = some (0,1) := by decide +kernel
+
+example : Rows.Sessions.KeyGuard activeWin registered ∧
+    ∀ j < u.s, Rows.Sessions.MatchAt activeWin activeCut registered j := by
+  have ar : Rows.Arithmetic t := ⟨smallField.one,smallField.inv⟩
+  obtain ⟨each,snap⟩ := Rows.RosterProof.materialize activeWin ar
+    (misses _ _ (by decide +kernel)) history [] activeRequest rfl rfl activeCut rfl
+    registered rfl activeTimely
+  exact ⟨Rows.RosterProof.guard _ ar (misses _ _ (by decide +kernel))
+    (misses _ _ (by decide +kernel)) registered snap,each⟩
+
+private theorem activeFits : accepted activeWin := by
+  unfold accepted Budget.Fits; decide +kernel
+
+private theorem activeOut (key : CKey) (r : Roster)
+    (out : Rows.Sessions.Output activeWin key r) :
+    key = (6,3,[1,1]) ∧ r = registered.l := by
+  obtain ⟨xs,ys,i,part,live,tag,hr,hk⟩ := out
+  change [q .start,q .finish,q .finish,activeRequest] = xs ++ i::ys at part
+  cases xs with
+  | nil => cases part; contradiction
+  | cons a xs =>
+    cases xs with
+    | nil => cases part; contradiction
+    | cons b xs =>
+      cases xs with
+      | nil => cases part; contradiction
+      | cons c xs =>
+        cases xs with
+        | nil =>
+          cases part
+          subst r key
+          exact ⟨rfl,rfl⟩
+        | cons d xs => simp at part
+
+-- Membership and distinct names alone do not guarantee first-key validity.
+private def zeroFirst := q .list {a with
+  ps := [⟨0,fun _ => 0⟩,⟨1,unit 1⟩], size := by decide}
+
+example : eligible t zeroFirst.arg.ps = true ∧ (names zeroFirst.arg.ps).Nodup ∧
+    ¬ Rows.RosterProof.FirstKey (trial [zeroFirst]) := by
+  refine ⟨by decide +kernel,by decide +kernel,?_⟩
+  intro keys
+  obtain ⟨p,ps,eq,h⟩ := keys [] [] zeroFirst rfl rfl (by decide +kernel)
+  change [⟨0,fun _ => 0⟩,⟨1,unit 1⟩] = p::ps at eq
+  cases eq
+  exact h rfl
+
+private theorem activeKeys : Rows.RosterProof.FirstKey activeWin := by
+  intro xs ys i _ part _ _
+  have mem : i ∈ selected activeWin := by rw [part]; simp
+  change i ∈ [q .start,q .finish,q .finish,activeRequest] at mem
+  simp only [List.mem_cons,List.not_mem_nil,or_false] at mem
+  rcases mem with rfl|rfl|rfl|rfl <;>
+    exact ⟨⟨1,unit 1⟩,[⟨2,fun j => if j=0 then 2 else 0⟩],rfl,by decide +kernel⟩
+
+private theorem activeOrder : Rows.Sessions.Order activeWin activeCut registered := by
+  intro j hj
+  change j < 1 at hj
+  obtain rfl : j = 0 := by omega
+  intro _ _
+  constructor
+  · unfold Rows.Anchor
+    rw [if_neg (by decide +kernel)]
+    decide +kernel
+  intro w r del
+  obtain ⟨xs,ys,i,part,_,tag,_,rfl,rfl⟩ := del
+  change [q .start,q .finish,q .finish,activeRequest] = xs ++ i::ys at part
+  cases xs with
+  | nil => cases part; contradiction
+  | cons a xs =>
+    cases xs with
+    | nil =>
+      cases part
+      refine ⟨List.mem_cons_self,by decide +kernel,by decide +kernel,?_⟩
+      intro h
+      exact False.elim ((by decide +kernel : ¬ Challenge.inK registered 2) h)
+    | cons b xs =>
+      cases xs with
+      | nil => cases part; contradiction
+      | cons c xs =>
+        cases xs with
+        | nil => cases part; contradiction
+        | cons d xs => simp at part
+
+private theorem activeTiming : Rows.Sessions.Timing activeWin activeFits smallField.one := by
+  intro _ xs ys i r _ _ part live fresh out _ l known _
+  obtain ⟨key,rfl⟩ := activeOut _ _ out
+  change [q .start,q .finish,q .finish,activeRequest] = xs ++ i::ys at part
+  cases xs with
+  | nil => cases part; contradiction
+  | cons a xs =>
+    cases xs with
+    | nil => cases part; have h := congrArg Prod.fst key; exact False.elim ((by decide : (3 : Nat) ≠ 6) h)
+    | cons b xs =>
+      cases xs with
+      | nil => cases part; contradiction
+      | cons c xs =>
+        cases xs with
+        | nil =>
+          cases part
+          obtain rfl := Option.some.inj (show some registered = some l from known)
+          exact activeOrder
+        | cons d xs => simp at part
+
+private theorem activeTyped : Rows.Typed activeWin := by
+  intro xs ys i part _
+  have mem : i ∈ selected activeWin := by rw [part]; simp
+  change i ∈ [q .start,q .finish,q .finish,activeRequest] at mem
+  simp only [List.mem_cons,List.not_mem_nil,or_false] at mem
+  rcases mem with rfl|rfl|rfl|rfl <;>
+    simp [Rows.RepresentsInput,q,activeRequest,a,List.mem_cons,Rows.Represents] <;> decide +kernel
+
+example : Extracts activeWin := by
+  have win : (replay activeWin).win = true := by decide +kernel
+  have ar : Rows.Arithmetic t := ⟨smallField.one,smallField.inv⟩
+  apply Rows.checkedCertificate activeWin (ok := activeFits)
+    (by intro key; change 1 % 2^256 < 7; decide) (misses _ _ (by decide +kernel))
+  refine ⟨smallField,Rows.original _ activeFits secret7 group7 activeTyped win,?_⟩
+  exact Rows.Sessions.coverage activeWin activeFits ar
+    (by intro key; change 1 < 2^256; decide)
+    (misses _ _ (by decide +kernel)) (misses _ _ (by decide +kernel))
+    (misses _ _ (by decide +kernel)) win
+    (Rows.Sessions.atReadOfTiming _ activeFits secret7 group7 activeKeys
+      (by intro key; change 1 < 2^256; decide) (by intro key; change 1 % 2^256 < 7; decide)
+      (misses _ _ (by decide +kernel)) (misses _ _ (by decide +kernel))
+      (misses _ _ (by decide +kernel)) activeTiming)
+
+-- With zero first nonce coordinate the same delivered term cancels
+-- the key coefficient at this challenge. The monitor must report it.
+private def hitRequest := q .output {a with m := [1,1],sig := 1, U := ⟨5,fun j => if j = 2 ∨ j = 3 then 1 else 0⟩}
+private def hitWin := trial (history ++ [hitRequest])
+example : (replay hitWin).win = true ∧ matchesAt (2^256) (Challenge.log hitWin) 1 := by
+  refine ⟨by decide +kernel,?_⟩
+  exact ⟨⟨1,1,.challenge (5,3,[1,1])⟩,rfl,rfl⟩
 end Audit.Concrete.Tests
