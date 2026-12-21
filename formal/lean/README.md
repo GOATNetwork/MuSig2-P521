@@ -170,8 +170,8 @@ fibers through independent coins and constructs the Layout partition.
 
 ### From replay to the four layouts
 
-Source.productReduction takes a product model, an address-level
-chronology obligation and clean-win extraction. It computes the four
+Source.productReduction takes a product model, distinct public keys on
+live fresh roster registrations and scan inputs for clean wins. It computes the four
 selectors from the recorded addresses and targets. The caller no longer
 provides an Index for each ordinal.
 
@@ -196,34 +196,116 @@ provides an Index for each ordinal.
   the relevant dispatcher branches. PolicyPrefix derives the shared
   adaptive request from equality of earlier local transitions.
 * ReplayCuts.lean derives the selector stability needed by Product.layout.
-  Selection.Model.conditional proves the following exact identity for
+  Selection.Model.conditionalOfDistinct proves the following exact identity for
   any of the four actual replay logs, with fixed other coins and a
   specified address q, comparison ordinal i and target r. Let E denote
   the event that row i charges q with target r. For every in-range v,
 
       count(E and table[q] = v) * alphabet(q) = count(E).
 
-  This is conditional on Model.Chronology. The theorem counts active
+  The theorem counts active
   comparisons, including the zero-mass case. It does not condition on
   winning or on the subsequent delivered set.
 
+### Why the adaptive prefix is preserved
+
+LastCharge locates the last request charging a selected address.
+FreshCharge proves that this request uses a fresh draw. FirstRead works
+backwards through the preceding requests. Absence after a live step
+implies absence before it, equality of the two driver states after that
+step and equality of the updated monitor books. Stopped steps are inert.
+
+DigestLocal, BindingLocal, ChallengeLocal and WeightLocal prove these
+implications for the actual dispatcher and monitors. The weight case
+tracks both previous digest fields and external weight queries. The
+challenge case includes nested reads during binding. ChronologyProof
+combines them into Selection.Model.chronology. The adaptive policy can
+change its later requests after seeing the current answer.
+
+### From scan inputs to output words
+
+SharePorts.lean checks the dispatcher writes. ShareTrace.lean follows
+live session numbers through starts, consumption, duplicate finishes
+and stopped requests. For each delivered row i it recovers the session
+number k_i from the actual path. Budget acceptance bounds 2*k_i by d.
+These even columns form an identity block on the delivered rows, even
+when sessions finish out of order.
+
+RowResidual.lean eliminates these columns from the terminal row T. For
+each coefficient column c the remaining value modulo n is
+
+    R(c) = T(c) - sum_i T(2*k_i) * F(i,c).
+
+If R(c) is nonzero, this linear form separates T from all delivered
+rows. For delivered row i, compare its pivot coordinate times R(c) with
+the same residual form times T(2*k_i). Equality holds on every other
+row and fails on row i. ScanFirst.lean transports these separating tests
+through swaps and elimination on the remaining rows. An unpivoted row
+at the end would be zero on all coefficient columns, contradicting its
+test. Rows.firstHeight therefore needs no scan result as input.
+
+FinalCheck.lean uses the actual Challenge.before and Challenge.detected.
+When all nonce residuals vanish, coverage must identify a live fresh
+request with successful roster lookup and coefficient computation.
+Its computed slope must be nonzero and its affine evaluation must equal
+R(1). If R(1) also vanished, the final target would equal the recorded
+challenge and contradict the clean log. Games.span and Games.order give
+the bound on the 256-bit challenge used for this equality.
+
+ScanRows.lean defines the original augmented equations by a modular dot
+product on columns 1 through d. It proves preservation under scaling
+and subtraction, bounds every skipped column and checks the exact rows
+appended by complete. The first height and the sweep length imply that
+these rows fill the square system.
+
+Rows.secondFull in ScanPivot.lean derives the second height from the
+first height, canonical input coefficients and the inverse law for
+nonzero field elements with modulus greater than one. It uses neither
+the augmented right-hand side nor the correctness of any log value.
+
+1. ScanRelation.lean proves that each pivot preserves in both directions
+   every relation expressing column k+1 as a linear combination of the
+   first k columns. An auxiliary tape encodes the coefficients of that
+   relation. Its modulus is the only field shared with the original tape.
+2. ScanGap.lean proves that such a relation on the original rows forces
+   the first scan to skip column k+1. All remaining candidate rows are
+   zero in the first k positions. The relation therefore forces a zero
+   in the next position as well. The actual completion writes a unit row
+   for that skip, contradicting the relation on the completed matrix.
+3. If the second scan first skipped column k+1, its first k columns
+   would already be unit columns. The first k entries of column k+1
+   would give precisely the forbidden relation, since every remaining
+   entry would be zero. This proves the second height by induction.
+
+ScanPivot.lean also proves that a full square scan has an identity coefficient
+block. The induction follows column, including the candidate search, row
+swap, normalization and elimination above and below the pivot. Canonical
+representatives turn the final congruences into exact word equalities.
+Rows.certificate derives Extracts without assuming any output word.
+
+ProductEvidence.scanInputs requires Rows.Checked on clean wins. Its
+three obligations are the field laws, valid canonical original equations
+and Rows.Coverage. The latter is a conditional witness about the actual
+challenge log and the terminal residual, not a consequence proved here
+for arbitrary paths. Rows.checkedCertificate constructs Rows.Inputs and
+both heights before readback. The lower-level Remaining.scans is supplied
+by fromProduct.
+
 ### Remaining protocol obligations
 
-The address-level premise is substantive. For each address charged in
-an original run and every replacement of its word, Chronology asks for
-a request on the original path. It must be live and have the indicated
-draw type. All earlier local transitions and the prior monitor state
-must be unchanged, and the original suffix must not charge that address
-again. The proof derives the repeated request and local target equality.
-It does not yet derive these earlier invariants from first assignments.
+Model.Distinct quantifies over all product tapes and live fresh roster
+registrations. It requires distinct public key names within each such
+registration. The interpreter's eligibility test checks membership of
+the honest key only. An instantiation must therefore justify distinctness
+separately. Repeated keys can share a weight address across columns.
 
 | Paper | Still required for an end-to-end theorem |
 | --- | --- |
 | Lemma 1 | Instantiate the product model, finite support including reserves, independent coins and simulation equation for admissible adversaries. Justify the instrumented real game. |
-| Lemmas 2–3 | Prove the chronology witnesses for digest, roster and binding addresses. Relate the recorded comparisons and all constant cases to field rejection predicates. |
+| Lemmas 2–3 | Relate the recorded comparisons and all constant cases to field rejection predicates. |
 | Lemma 4 | Connect book membership and first assignments to the ledger and derive the time premises for completed transactions. |
-| Lemma 5 | Derive challenge chronology from private and public first reads, connect targets to the field tests and justify lookup uniqueness. |
-| Lemma 6 | Prove that the absence of recorded failures on a winning path yields both scan heights and the correct solution vector. |
+| Lemma 5 | Connect targets to the field tests and justify lookup uniqueness. |
+| Lemma 6 | Instantiate the arithmetic laws, derive original row validity from replay and derive Rows.Coverage on clean wins, including the nonzero slope and exact affine identity. |
 
 Source.Remaining is the lower-level layout interface. The product
 endpoint constructs it without per-index witnesses. Neither endpoint
