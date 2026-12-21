@@ -1,5 +1,5 @@
 import RosterLog
-import ReplayCuts
+import ChronologyProof
 set_option exponentiation.threshold 600
 namespace Audit.Finite.Source
 open Audit.Concrete
@@ -147,7 +147,7 @@ theorem reduction (r : s.Remaining l a) :
 -- per-comparison rule, sampled value or layout is supplied here.
 structure ProductEvidence (a : A) (C : Type) where
   model : Selection.Model (s.game l) a C
-  chronology : model.Chronology
+  distinct : model.Distinct
   scans : ∀ w ∈ (s.game l).xs,
     let x := (s.game l).run a w
     identity x = false →
@@ -158,10 +158,10 @@ structure ProductEvidence (a : A) (C : Type) where
     (replay x).win = true → Extracts x
 
 noncomputable def fromProduct {C : Type} (p : s.ProductEvidence l a C) : s.Remaining l a where
-  digest := p.model.layout (p.model.consistent (p.model.prefixLaw p.chronology)) .digest
-  roster := p.model.layout (p.model.consistent (p.model.prefixLaw p.chronology)) .roster
-  binding := p.model.layout (p.model.consistent (p.model.prefixLaw p.chronology)) .binding
-  challenge := p.model.layout (p.model.consistent (p.model.prefixLaw p.chronology)) .challenge
+  digest := p.model.layout (p.model.consistent (p.model.prefixLaw (p.model.chronology p.distinct))) .digest
+  roster := p.model.layout (p.model.consistent (p.model.prefixLaw (p.model.chronology p.distinct))) .roster
+  binding := p.model.layout (p.model.consistent (p.model.prefixLaw (p.model.chronology p.distinct))) .binding
+  challenge := p.model.layout (p.model.consistent (p.model.prefixLaw (p.model.chronology p.distinct))) .challenge
   scans := p.scans
 
 theorem productReduction {C : Type} (p : s.ProductEvidence l a C) :

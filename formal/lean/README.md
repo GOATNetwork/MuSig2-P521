@@ -170,8 +170,8 @@ fibers through independent coins and constructs the Layout partition.
 
 ### From replay to the four layouts
 
-Source.productReduction takes a product model, an address-level
-chronology obligation and clean-win extraction. It computes the four
+Source.productReduction takes a product model, distinct public keys on
+live fresh roster registrations and clean-win extraction. It computes the four
 selectors from the recorded addresses and targets. The caller no longer
 provides an Index for each ordinal.
 
@@ -196,33 +196,46 @@ provides an Index for each ordinal.
   the relevant dispatcher branches. PolicyPrefix derives the shared
   adaptive request from equality of earlier local transitions.
 * ReplayCuts.lean derives the selector stability needed by Product.layout.
-  Selection.Model.conditional proves the following exact identity for
+  Selection.Model.conditionalOfDistinct proves the following exact identity for
   any of the four actual replay logs, with fixed other coins and a
   specified address q, comparison ordinal i and target r. Let E denote
   the event that row i charges q with target r. For every in-range v,
 
       count(E and table[q] = v) * alphabet(q) = count(E).
 
-  This is conditional on Model.Chronology. The theorem counts active
+  The theorem counts active
   comparisons, including the zero-mass case. It does not condition on
   winning or on the subsequent delivered set.
 
+### Why the adaptive prefix is preserved
+
+LastCharge locates the last request charging a selected address.
+FreshCharge proves that this request uses a fresh draw. FirstRead works
+backwards through the preceding requests. Absence after a live step
+implies absence before it, equality of the two driver states after that
+step and equality of the updated monitor books. Stopped steps are inert.
+
+DigestLocal, BindingLocal, ChallengeLocal and WeightLocal prove these
+implications for the actual dispatcher and monitors. The weight case
+tracks both previous digest fields and external weight queries. The
+challenge case includes nested reads during binding. ChronologyProof
+combines them into Selection.Model.chronology. The adaptive policy can
+change its later requests after seeing the current answer.
+
 ### Remaining protocol obligations
 
-The address-level premise is substantive. For each address charged in
-an original run and every replacement of its word, Chronology asks for
-a request on the original path. It must be live and have the indicated
-draw type. All earlier local transitions and the prior monitor state
-must be unchanged, and the original suffix must not charge that address
-again. The proof derives the repeated request and local target equality.
-It does not yet derive these earlier invariants from first assignments.
+Model.Distinct quantifies over all product tapes and live fresh roster
+registrations. It requires distinct public key names within each such
+registration. The interpreter's eligibility test checks membership of
+the honest key only. An instantiation must therefore justify distinctness
+separately. Repeated keys can share a weight address across columns.
 
 | Paper | Still required for an end-to-end theorem |
 | --- | --- |
 | Lemma 1 | Instantiate the product model, finite support including reserves, independent coins and simulation equation for admissible adversaries. Justify the instrumented real game. |
-| Lemmas 2–3 | Prove the chronology witnesses for digest, roster and binding addresses. Relate the recorded comparisons and all constant cases to field rejection predicates. |
+| Lemmas 2–3 | Relate the recorded comparisons and all constant cases to field rejection predicates. |
 | Lemma 4 | Connect book membership and first assignments to the ledger and derive the time premises for completed transactions. |
-| Lemma 5 | Derive challenge chronology from private and public first reads, connect targets to the field tests and justify lookup uniqueness. |
+| Lemma 5 | Connect targets to the field tests and justify lookup uniqueness. |
 | Lemma 6 | Prove that the absence of recorded failures on a winning path yields both scan heights and the correct solution vector. |
 
 Source.Remaining is the lower-level layout interface. The product
