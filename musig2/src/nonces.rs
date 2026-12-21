@@ -752,6 +752,24 @@ impl AggNonce {
         }
     }
 
+    /// Returns the nonce coefficient `b` and the final nonce `R = R1 + b*R2`,
+    /// or `None` if `R1`, `R2` or `R` is infinity.
+    ///
+    /// `R1` and `R2` are checked before `b` is hashed: infinity serializes as
+    /// 66 zero bytes, which also encode the finite point with `x = 0`, so
+    /// hashing first would give `(∞, V)` and `((0, y), V)` the same `b`.
+    pub(crate) fn checked_session_nonce(
+        &self,
+        aggregated_pubkey: impl Into<Point>,
+        message: impl AsRef<[u8]>,
+    ) -> Option<(MaybeScalar, Point)> {
+        if self.R1.is_infinity() || self.R2.is_infinity() {
+            return None;
+        }
+        let b: MaybeScalar = self.nonce_coefficient(aggregated_pubkey, message);
+        self.checked_final_nonce(b).map(|r| (b, r))
+    }
+
     /// Computes the final nonce point using the session nonce coefficient.
     pub fn final_nonce<P>(&self, nonce_coeff: impl Into<MaybeScalar>) -> P
     where
@@ -952,5 +970,27 @@ mod width_tests {
                 assert!(format!("{:?}", agg).contains("Infinity"));
             }
         }
+    }
+
+    #[test]
+    fn infinite_column_is_rejected_before_the_binding_hash() {
+        let v = MaybePoint::Valid(Point::generator());
+        let x0 = MaybePoint::Valid(Point::from_slice(&[0u8; 66]).unwrap());
+        let infinite = AggNonce::new(MaybePoint::Infinity, v);
+        let finite = AggNonce::new(x0, v);
+        let q = Point::generator();
+        let m = b"x = 0";
+
+        // The two nonces serialize alike, so they share a binding coefficient.
+        assert_eq!(infinite.to_bytes(), finite.to_bytes());
+        let b_inf: MaybeScalar = infinite.nonce_coefficient(q, m);
+        let b_fin: MaybeScalar = finite.nonce_coefficient(q, m);
+        assert_eq!(b_inf, b_fin);
+
+        assert!(infinite.checked_session_nonce(q, m).is_none());
+        assert!(AggNonce::new(v, MaybePoint::Infinity)
+            .checked_session_nonce(q, m)
+            .is_none());
+        assert!(finite.checked_session_nonce(q, m).is_some());
     }
 }

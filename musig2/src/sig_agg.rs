@@ -1,4 +1,4 @@
-use secp::{MaybePoint, MaybeScalar, Point, G};
+use secp::{MaybePoint, MaybeScalar, G};
 
 use crate::errors::VerifyError;
 use crate::{
@@ -24,9 +24,8 @@ pub fn aggregate_partial_adaptor_signatures<S: Into<PartialSignature>>(
     let adaptor_point: MaybePoint = adaptor_point.into();
     let aggregated_pubkey = key_agg_ctx.pubkey;
 
-    let b: MaybeScalar = aggregated_nonce.nonce_coefficient(aggregated_pubkey, &message);
-    let final_nonce: Point = aggregated_nonce
-        .checked_final_nonce(b)
+    let (_, final_nonce) = aggregated_nonce
+        .checked_session_nonce(aggregated_pubkey, &message)
         .ok_or(VerifyError::BadSignature)?;
     let adapted_nonce = final_nonce + adaptor_point;
     let nonce_x_bytes = crate::curve::encode(adapted_nonce);

@@ -36,8 +36,9 @@ nonce range is.
 | 16 | adaptor point not bound into the nonce coefficient | protocol | forgery, if the adaptor point is chosen late | open; mitigated in the round API |
 | 17 | RFC 6979 signing panicked on wide curves | correctness | no | **fixed** |
 | 18 | `secp` formatting and encodings fixed at secp256k1 widths | correctness | no | **fixed** |
+| 19 | binding hash read before rejecting an infinite nonce column | conformance | no | **fixed** |
 
-None of 1–6, 9, 10, 12–15, 17 or 18 is a key-recovery or nonce-leak defect. That is a
+None of 1–6, 9, 10, 12–15, 17, 18 or 19 is a key-recovery or nonce-leak defect. That is a
 claim, not a hope, and each entry below states the reasoning. Defects 11 and 16
 are forgery-class under the conditions their entries state.
 
@@ -692,6 +693,35 @@ widths they never succeeded there. `secp/src/width_tests.rs` and the
 `width_tests` modules in `musig2`'s `nonces` and `signature` run on all four
 backends, without vectors. The `musig2` ones fail on P-384 and P-521 against
 the unfixed `secp`.
+
+---
+
+## 19. Binding hash read before rejecting an infinite nonce column
+
+**Location** `musig2/src/signing.rs`, `musig2/src/sig_agg.rs`,
+`musig2/src/verification/context.rs`
+
+Signing, aggregation and session verification computed the binding
+coefficient `b` from the aggregate nonce `(R1, R2)` and only then rejected an
+infinite `R1` or `R2`. On P-521 infinity serializes as 66 zero bytes, and those
+bytes also encode a finite point: `x = 0` lies on the curve, and the packed
+codec decodes it with even `y`. So `(∞, V)` and `((0, y), V)` hash to the same
+`b`.
+
+**How it was found.** Checking the implementation against the paper's
+security experiment, which rejects either infinite component before reading
+the binding oracle (Section 4.1, *Finish*).
+
+**What it enables.** Nothing found. A session with an infinite column is
+rejected before any partial signature is produced, so the shared `b` never
+meets a secret. It is recorded because the implementation read an oracle the
+proof says is not read, and because the encoding overlap is real.
+
+**Status** fixed. `AggNonce::checked_session_nonce` rejects an infinite `R1`
+or `R2` before hashing, and all three paths use it.
+`infinite_column_is_rejected_before_the_binding_hash` shows the two nonces
+encode alike and share `b`, and that only the finite one is accepted. The
+encoding overlap itself is libp521's and is unchanged here.
 
 ---
 
