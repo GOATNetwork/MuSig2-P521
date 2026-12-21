@@ -281,8 +281,58 @@ private theorem activeOut (key : CKey) (r : Roster)
           exact ⟨rfl,rfl⟩
         | cons d xs => simp at part
 
-private theorem activeRead : Rows.Sessions.AtRead activeWin activeFits smallField.one := by
-  intro _ xs ys i r _ _ part live fresh out _
+-- Membership and distinct names alone do not guarantee first-key validity.
+private def zeroFirst := q .list {a with
+  ps := [⟨0,fun _ => 0⟩,⟨1,unit 1⟩], size := by decide}
+
+example : eligible t zeroFirst.arg.ps = true ∧ (names zeroFirst.arg.ps).Nodup ∧
+    ¬ Rows.RosterProof.FirstKey (trial [zeroFirst]) := by
+  refine ⟨by decide +kernel,by decide +kernel,?_⟩
+  intro keys
+  obtain ⟨p,ps,eq,h⟩ := keys [] [] zeroFirst rfl rfl (by decide +kernel)
+  change [⟨0,fun _ => 0⟩,⟨1,unit 1⟩] = p::ps at eq
+  cases eq
+  exact h rfl
+
+private theorem activeKeys : Rows.RosterProof.FirstKey activeWin := by
+  intro xs ys i _ part _ _
+  have mem : i ∈ selected activeWin := by rw [part]; simp
+  change i ∈ [q .start,q .finish,q .finish,activeRequest] at mem
+  simp only [List.mem_cons,List.not_mem_nil,or_false] at mem
+  rcases mem with rfl|rfl|rfl|rfl <;>
+    exact ⟨⟨1,unit 1⟩,[⟨2,fun j => if j=0 then 2 else 0⟩],rfl,by decide +kernel⟩
+
+private theorem activeOrder : Rows.Sessions.Order activeWin activeCut registered := by
+  intro j hj
+  change j < 1 at hj
+  obtain rfl : j = 0 := by omega
+  intro _ _
+  constructor
+  · unfold Rows.Anchor
+    rw [if_neg (by decide +kernel)]
+    decide +kernel
+  intro w r del
+  obtain ⟨xs,ys,i,part,_,tag,_,rfl,rfl⟩ := del
+  change [q .start,q .finish,q .finish,activeRequest] = xs ++ i::ys at part
+  cases xs with
+  | nil => cases part; contradiction
+  | cons a xs =>
+    cases xs with
+    | nil =>
+      cases part
+      refine ⟨List.mem_cons_self,by decide +kernel,by decide +kernel,?_⟩
+      intro h
+      exact False.elim ((by decide +kernel : ¬ Challenge.inK registered 2) h)
+    | cons b xs =>
+      cases xs with
+      | nil => cases part; contradiction
+      | cons c xs =>
+        cases xs with
+        | nil => cases part; contradiction
+        | cons d xs => simp at part
+
+private theorem activeTiming : Rows.Sessions.Timing activeWin activeFits smallField.one := by
+  intro _ xs ys i r _ _ part live fresh out _ l known _
   obtain ⟨key,rfl⟩ := activeOut _ _ out
   change [q .start,q .finish,q .finish,activeRequest] = xs ++ i::ys at part
   cases xs with
@@ -295,7 +345,10 @@ private theorem activeRead : Rows.Sessions.AtRead activeWin activeFits smallFiel
       | nil => cases part; contradiction
       | cons c xs =>
         cases xs with
-        | nil => cases part; exact ⟨registered,rfl,rfl,activeTimely⟩
+        | nil =>
+          cases part
+          obtain rfl := Option.some.inj (show some registered = some l from known)
+          exact activeOrder
         | cons d xs => simp at part
 
 private theorem activeTyped : Rows.Typed activeWin := by
@@ -315,7 +368,11 @@ example : Extracts activeWin := by
   exact Rows.Sessions.coverage activeWin activeFits ar
     (by intro key; change 1 < 2^256; decide)
     (misses _ _ (by decide +kernel)) (misses _ _ (by decide +kernel))
-    (misses _ _ (by decide +kernel)) win activeRead
+    (misses _ _ (by decide +kernel)) win
+    (Rows.Sessions.atReadOfTiming _ activeFits secret7 group7 activeKeys
+      (by intro key; change 1 < 2^256; decide) (by intro key; change 1 % 2^256 < 7; decide)
+      (misses _ _ (by decide +kernel)) (misses _ _ (by decide +kernel))
+      (misses _ _ (by decide +kernel)) activeTiming)
 
 -- With zero first nonce coordinate the same delivered term cancels
 -- the key coefficient at this challenge. The monitor must report it.

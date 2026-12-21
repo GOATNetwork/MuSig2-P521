@@ -1,3 +1,4 @@
+import ReadTiming
 import EarlyRecords
 import RosterGuard
 import OriginalRows
@@ -25,10 +26,34 @@ def AtRead (x : Path u) (ok : accepted x) (one : 1 < x.tape.n) :=
     ∃ l, Challenge.known p p.key.2.1 = some l ∧ l.l = r ∧
       RosterProof.Timely x p l
 
+theorem atReadOfTiming (x : Path u) (ok : accepted x) (sec : Secrets x.tape)
+    (g : GroupLaws x.tape u) (keys : RosterProof.FirstKey x)
+    (raw : ∀ key, x.tape.challenge key < 2^256) (short : Short x)
+    (digest : ¬ ∃ j, matchesAt (2^512) (digestLog x) j)
+    (roster : ¬ ∃ j, matchesAt x.tape.n (RosterLog.log x) j)
+    (ch : ¬ ∃ j, matchesAt (2^256) (Challenge.log x) j)
+    (times : Timing x ok g.field.one) : AtRead x ok g.field.one := by
+  intro zero xs ys i r cut p part live fresh out row
+  have nr := RosterProof.noReuse x sec g keys digest roster
+  obtain ⟨l,known,same⟩ := RosterProof.knownAt x nr xs ys i part live fresh r out
+  have order := times zero xs ys i r part live fresh out row l known same
+  refine ⟨l,known,same,?_⟩
+  subst r
+  have agree : Agrees x p l := by
+    intro j pj lj
+    unfold terminal mat count
+    rw [row.2.2 j pj lj,Nat.mod_mod,Nat.mod_eq_of_lt (raw p.key)]
+    rw [Nat.mul_comm (x.tape.challenge p.key)]
+  exact chronological x ok ⟨g.field.one,g.field.inv⟩ nr short digest roster ch
+    xs ys i part live fresh p rfl l known agree zero order
+
+#print axioms atReadOfTiming
+
 structure ReplayFacts (x : Path u) (ok : accepted x) : Prop where
   group : GroupLaws x.tape u
   typed : Typed x
-  atRead : AtRead x ok group.field.one
+  firstKey : RosterProof.FirstKey x
+  timing : Timing x ok group.field.one
 
 theorem coverage (x : Path u) (ok : accepted x) (ar : Arithmetic x.tape)
     (raw : ∀ key, x.tape.challenge key < 2^256)
@@ -67,7 +92,9 @@ theorem extractReplay {A W C : Type} {g : Games A W} {a : A}
   apply checkedCertificate _ (ok := g.within a w) (shortGame g a w) challengeClean
   exact ⟨h.group.field,original _ (g.within a w) sec h.group h.typed win,
     coverage _ _ ⟨h.group.field.one,h.group.field.inv⟩ (rawBound m w hw)
-    digestClean rosterClean bindingClean win h.atRead⟩
+    digestClean rosterClean bindingClean win
+      (atReadOfTiming _ (g.within a w) sec h.group h.firstKey (rawBound m w hw)
+        (shortGame g a w) digestClean rosterClean challengeClean h.timing)⟩
 
 #print axioms coverage
 #print axioms extractReplay

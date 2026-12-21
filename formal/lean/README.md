@@ -286,7 +286,7 @@ Rows.certificate derives Extracts without assuming any output word.
 ### Deriving the equations and the final challenge comparison
 
 The product endpoint uses Sessions.extractReplay. It builds the original
-system and Rows.Coverage from three obligations in Sessions.ReplayFacts
+system and Rows.Coverage from four obligations in Sessions.ReplayFacts
 and the clean logs. The proof uses the existing Secrets laws of Source.
 
 * EquationRows and LedgerEquations transport typed point representations
@@ -311,6 +311,15 @@ and the clean logs. The proof uses the existing Secrets laws of Source.
   number and AffineFold proves the two accumulated coefficient equations.
   ReplayCoverage combines them with the final challenge comparison.
 
+* RosterKeys and RosterOwner use the clean aggregate point comparisons
+  to rule out key reuse and recover the winning roster at the first read.
+  PriorOwner proves stability of the owner lookup. ActiveColumn and
+  Delivery derive an actual share row for each relevant session from
+  zero nonce residuals, clean comparisons and the pivot condition.
+  They trace the row to a successful finish and recover its coefficient.
+  ReadTiming combines these facts with the order conditions below.
+  ReplayCoverage now proves AtRead internally.
+
 ### Remaining protocol obligations
 
 ReplayFacts.group requires field arithmetic, canonical logs of the sampled
@@ -319,13 +328,18 @@ correct algebraic representations of the point arguments for live requests
 according to their ports. The current predicate includes inputs to rejected
 requests, including a dead finish. An instantiation must check that scope.
 
-ReplayFacts.atRead is the main unresolved protocol implication. When all
-nonce residuals vanish, the winning roster must already be known at the
-first challenge read. For each relevant session, Timely requires a nonzero
-coordinate, a qualifying prior record with a known owner and a product
-matching the delivered coefficient. For roster-supported coordinates,
-the record and owner must also have been available at registration.
-The uniqueness proof alone cannot supply existence or temporal order.
+ReplayFacts.firstKey requires a nonzero logarithm modulo the order for
+the first point of each live fresh registration. In a prime-order group
+this follows from nonidentity and faithful logarithms. The interpreter's
+membership test alone does not imply it. This point has a random weight
+even when the honest point occupies the fixed second column.
+
+ReplayFacts.timing concerns a winning first read with zero nonce residuals.
+For each relevant session it requires a nonzero pivot modulo the order.
+For every actual delivery in that session it requires prior membership
+at the cut, a distinct challenge key and proportional coordinates. For
+roster-supported slots it also requires membership before registration.
+Deriving these conditions for arbitrary protocol executions remains open.
 
 Model.Distinct quantifies over all product tapes and live fresh roster
 registrations. It requires distinct public key names within each such
@@ -339,7 +353,7 @@ separately. Repeated keys can share a weight address across columns.
 | Lemmas 2–3 | Relate the recorded comparisons and all constant cases to field rejection predicates. |
 | Lemma 4 | Connect book membership and first assignments to the ledger and derive the time premises for completed transactions. |
 | Lemma 5 | Derive support and qualifying-record existence from the earlier checks, including the zero and slope comparisons. |
-| Lemma 6 | Instantiate the arithmetic and typed-input laws and discharge the remaining AtRead conditions on arbitrary clean winning traces. |
+| Lemma 6 | Instantiate the arithmetic and typed-input laws and discharge first-key validity and the remaining timing conditions on arbitrary clean winning traces. |
 
 Source.Remaining is the lower-level layout interface. The product
 endpoint constructs it without per-index witnesses. Neither endpoint
