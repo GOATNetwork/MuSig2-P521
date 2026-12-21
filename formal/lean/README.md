@@ -50,9 +50,182 @@ correctness of a compiled binary. The source tariff, trie accounting and
 rectangular elimination charges are abstract conventions. They do not
 measure execution time of Lean or Rust.
 
-Corollary 1 takes the advantage inequality of Theorem 1 and the adjusted
-AOMDL premise as explicit hypotheses. The intended ordered success scale
-uses one-half and subtraction of the paper's loss. The oracle functions,
-probability functional, and real-game event are parameters. The proof
-does not certify the probability reduction in Lemmas 1–6, concrete nonce
-generation, raw byte queries or randomized batch acceptance.
+## Finite probability reduction
+
+The generic theorem in Main.lean accepts an advantage inequality.
+The specialized endpoint `Audit.Finite.Games.corollary` derives it from
+finite counting and the explicit obligations in `Games.Evidence`.
+It still takes the adjusted AOMDL assumption. This is a conditional
+result. An instance for every typed AGM adversary remains open.
+
+For a nonempty list of M equally weighted worlds, repetitions represent
+multiplicity. With S = n · 2^528, the advantage unit is 1/(2MS).
+An event with h hits has score 2hS, half has score MS, and the loss
+deducted is 2M times the integer SΔ. Natural subtraction saturates at
+zero. This also handles odd M without rounding half. The group order
+is a parameter satisfying n > 0 and 2^528 ≤ 129n.
+
+* Probability.lean checks a partition separately for each test. Every
+  block permutes the full raw draw range. Each hit must give a single
+  target residue in its block. Distinct quotients bound its number of
+  preimages. The proof adds the five terms of Theorem 1 without assuming
+  independence between failure events. Frozen.valid constructs the
+  single-target condition from fixed history and injectivity on residues.
+* Reduction.lean constructs the identity tests from the actual tape
+  coordinates, proves their coverage, removes the identity branch on
+  clean paths and connects the two scan certificates to the returned
+  logarithms. Games.reduction then applies the counting theorem.
+* Coverage.lean is independent of that endpoint. It proves the temporal
+  implication of Lemma 4 under atomicity and clean rejection guards,
+  lookup agreement given a common qualifying record and uniqueness,
+  and the final affine expansion and contradiction of Lemma 6.
+  These abstract facts have yet to be instantiated on the simulator.
+
+### Coupled execution and trace bounds
+
+The more specialized endpoint `Audit.Finite.Source.reduction` constructs
+`Games.Evidence` from a finite source law and `Source.Remaining`.
+
+* Joint.lean forms the Cartesian product of a fallback world drawn
+  uniformly from the nonidentity sublist and an unconditional world.
+  On identity the real side uses the entire fallback world. Otherwise
+  both sides use the unconditional world. Counting proves both marginals
+  for arbitrary events, retaining repeated worlds with their multiplicity.
+* Views.lean drives an adaptive policy on the public key and reverse
+  answer history. The real signer uses secret scalars. The simulator
+  uses the logarithm of a group expression. The opening and homomorphism
+  laws imply equality of shares. Both sides share the typed dispatcher,
+  including private cache operations. The proof covers this instrumented
+  real game only. It does not compare a separately coded lazy oracle.
+* Coupled.lean lifts the base coordinate partitions to the joint support
+  and proves equality of the final driver states on nonidentity worlds.
+  The seed must be good to witness nonempty conditional support.
+* ProductLaw.lean proves that filtering a Cartesian power for nonidentity
+  points gives the Cartesian power of the nonzero alphabet. The separate
+  realProduct theorem requires an input permutation and a factorization
+  through the coins and encoded points. Coordinate uniformity alone
+  does not imply joint independence. Source.reduction does not require
+  or establish that stronger law.
+* Digest.lean replays actual requests. On a fresh eligible roster it
+  records comparisons against earlier eligible digests and earlier
+  external weight digest fields. The monitor ignores requests after
+  output. Its length is bounded by the triangular term plus the
+  cross term using actual counters, including hits in the upper bound.
+* BindingLog.lean replays the actual request tags. A live finish can
+  register its list before drawing a binding. A binding miss compares
+  against old residues, roster ratios and ratios from prior challenge
+  rows. The monitor uses the first matching roster in newest-first
+  order. A challenge cache hit retains its old row. A fresh nested
+  challenge enters the book only after freezing the targets.
+  Binding.snapshot proves the resulting log equation. Binding.detected
+  proves that each matching target at any fresh binding persists in the
+  final log. Source.bindingClean excludes all three target families on
+  clean catalogue paths. The length proof gives B(B + Ds + Cs) using
+  replay counters. Both digest and binding logs append chronologically.
+* ChallengeLog.lean computes the three challenge tests from the replay.
+  The pending residue participates in the slope tests. Only earlier
+  completed bindings enter the final lookup, which requires one matching
+  record per required slot and excludes the current address. The monitor
+  records a new binding even when the nested challenge hits the cache.
+  Challenge.scheduleFixed proves local invariance under replacement of
+  the challenge function at fixed prior state, history and request.
+  Challenge.fixedDraw counts at most s + sB + 1 matching words out of
+  2^256 when B bounds installed residues. Challenge.fits bounds all
+  recorded comparisons by C(s + sB + 1). Source.challengeClean excludes
+  all three recorded target families on a clean execution.
+* RosterLog.lean registers eligible list misses. Its checks cover point
+  targets, the two disjoint slot cases, prior binding slopes and the
+  final lookup using the prior history. The point target uses the
+  mathematical logarithm on the proof tape. This observer is outside
+  the timed solver. The second position has fixed weight one and cannot
+  be the random pivot. RosterLog.pivotFixed proves target invariance
+  under changing that raw column when slopes are unchanged.
+  RosterLog.productsFixed proves lookup invariance under such changes.
+  The count is at most D(D+B+C+s+sB+1). Source.rosterClean rules out
+  recorded matches on clean paths.
+* Slots.lean maps replay counts to the four test capacities and proves
+  their monotonicity up to the budget. TraceReduction.lean turns indexed
+  comparisons into a catalogue and applies the finite reduction.
+
+### Adaptive sampling
+
+Adaptive.lean enumerates independent function tables on a finite list
+of typed addresses. The policy sees the entire chronological read
+history, stored newest first. Repeats read the same value. For each
+specific history H and fresh next address q in the domain, conditional
+proves the exact count identity
+
+    count(H and table[q] = v) * alphabet(q) = count(H)
+
+for every in-range v. It holds even for unreachable histories and gives
+conditional uniformity whenever H has positive mass. The proof changes
+one table cell in both directions and partitions the product into full
+fibers of that cell. Independent coins can be fixed before the policy runs.
+
+AdaptiveLayout.lean allows the selected address to vary across fibers.
+A Rule fixes the selected address and target when only that address
+is resampled. fromPolicy derives this stability from a fresh read after
+an adaptive history. Product.layout groups by selected address, lifts
+fibers through independent coins and constructs the Layout partition.
+
+### From replay to the four layouts
+
+Source.productReduction takes a product model, an address-level
+chronology obligation and clean-win extraction. It computes the four
+selectors from the recorded addresses and targets. The caller no longer
+provides an Index for each ordinal.
+
+* Provenance.allRows checks that every recorded raw word is the value of
+  its typed tape address, has the corresponding alphabet and never refers
+  to a reserve cell. For the roster this uses the nonunit pivot position.
+* RosterLog.screened charges a reused digest or prior external weight
+  field to the digest log before any roster comparisons. The roster
+  monitor skips these comparisons. Digest fields are reduced to 512 bits
+  in the monitor for auxiliary tables outside the sampled domain. This
+  leaves typed 512-bit fields unchanged.
+* Selection.Model.rule selects the address of the actual comparison.
+  Absent ordinals use an independent reserve cell of the correct width.
+  This construction requires the product support to contain the reserve
+  cells. They have no protocol port and changing them cannot change an
+  execution. They are used only to partition inactive worlds.
+* Transaction.lean compares the logs through the relevant request.
+  BatchSync.lean preserves each target charged to the changed address.
+  Comparisons charged to other columns may change their targets, while
+  their positions through that request must remain aligned. WeightCut
+  proves the single-column update for distinct keys. LocalCuts checks
+  the relevant dispatcher branches. PolicyPrefix derives the shared
+  adaptive request from equality of earlier local transitions.
+* ReplayCuts.lean derives the selector stability needed by Product.layout.
+  Selection.Model.conditional proves the following exact identity for
+  any of the four actual replay logs, with fixed other coins and a
+  specified address q, comparison ordinal i and target r. Let E denote
+  the event that row i charges q with target r. For every in-range v,
+
+      count(E and table[q] = v) * alphabet(q) = count(E).
+
+  This is conditional on Model.Chronology. The theorem counts active
+  comparisons, including the zero-mass case. It does not condition on
+  winning or on the subsequent delivered set.
+
+### Remaining protocol obligations
+
+The address-level premise is substantive. For each address charged in
+an original run and every replacement of its word, Chronology asks for
+a request on the original path. It must be live and have the indicated
+draw type. All earlier local transitions and the prior monitor state
+must be unchanged, and the original suffix must not charge that address
+again. The proof derives the repeated request and local target equality.
+It does not yet derive these earlier invariants from first assignments.
+
+| Paper | Still required for an end-to-end theorem |
+| --- | --- |
+| Lemma 1 | Instantiate the product model, finite support including reserves, independent coins and simulation equation for admissible adversaries. Justify the instrumented real game. |
+| Lemmas 2–3 | Prove the chronology witnesses for digest, roster and binding addresses. Relate the recorded comparisons and all constant cases to field rejection predicates. |
+| Lemma 4 | Connect book membership and first assignments to the ledger and derive the time premises for completed transactions. |
+| Lemma 5 | Derive challenge chronology from private and public first reads, connect targets to the field tests and justify lookup uniqueness. |
+| Lemma 6 | Prove that the absence of recorded failures on a winning path yields both scan heights and the correct solution vector. |
+
+Source.Remaining is the lower-level layout interface. The product
+endpoint constructs it without per-index witnesses. Neither endpoint
+yet proves security for every typed AGM adversary. The byte interface
+and physical timing are outside this model.

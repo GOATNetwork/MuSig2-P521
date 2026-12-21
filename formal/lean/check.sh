@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 export LEAN_PATH="$PWD"
 lean --version
 
-for f in Machine Driver Cost Bound Operational Corollary EndToEnd Static Prices Protocol Bridge Billing Chronology Completion Simulation Transfer Instantiation WordStore Tables Handlers Control Eliminate Output Main Trace Regression; do
+for f in Machine Driver Cost Bound Operational Corollary EndToEnd Static Prices Protocol Bridge Billing Chronology Completion Simulation Transfer Instantiation WordStore Tables Handlers Control Eliminate Output Main Coverage Probability Reduction Joint Views Coupled ProductLaw Adaptive Slots Digest BindingLog ChallengeLog RosterLog AdaptiveLayout Provenance Selection BatchSync Transaction WeightCut LocalCuts PolicyPrefix ReplayCuts TraceReduction Trace Regression; do
   echo "Checking $f"
   lean -DwarningAsError=true -o "$f.olean" "$PWD/$f.lean"
 done

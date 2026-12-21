@@ -82,7 +82,7 @@ theorem issueOK {u} (t l live a r port) (q : Packet u) :
  image u.w (dispatch t l live a r port q) := by
  have h := radix u
  cases port <;>
-   simp only [issue,dispatch,readList h,unpack h,listOK h,bindOK h,chalOK h,lift3]
+   simp only [issue,dispatch,dispatchWith,oracleShare,readList h,unpack h,listOK h,bindOK h,chalOK h,lift3]
  all_goals
    repeat' split
  all_goals

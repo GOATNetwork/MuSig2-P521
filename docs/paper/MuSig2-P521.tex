@@ -25,10 +25,9 @@
 \raggedbottom
 
 \begin{document}
+\lefthyphenmin=3\righthyphenmin=3
 \begin{center}
 {\LARGE\bfseries A 256-Bit Challenge for Two-Round Schnorr Multisignatures on P-521\par}
-\vspace{6pt}
-{\large An AOMDL Reduction for Adaptive Signer Sets\par}
 \vspace{8pt}
 {\large Stephen Duan\par}
 {\normalsize GOAT Network\par}
@@ -37,48 +36,78 @@
 \end{center}
 \begin{abstract}
 
-We study a two-round Schnorr multisignature on P-521 with a
-256-bit challenge, a fixed second key coefficient and adaptively
-chosen signer lists. We reduce existential forgery under chosen-message attacks
-(EUF-CMA) to algebraic one-more discrete logarithms (AOMDL)
-in the algebraic group and random oracle models with ideal nonces. Our proof treats
-the fixed coefficient directly and separates a binding query from
-its nested challenge read. For $s$ starts, $B$ binding records and
-$C$ challenge records, challenge sampling contributes at most
-$C(s+sB+1)2^{-256}$ to the additive loss. We derive a local work bound in an explicit accounting model. For fixed query and communication
-budgets, if AOMDL success $1/2-\Delta$ requires local work at least
-$T_0$, then forgery with probability at least $1/2$ requires at
-least $T_0-R_{\rm sim}$ units in the same model. This guarantee
-requires $\Delta<1/2$ and is informative when the overhead is small
-enough relative to $T_0$.
+The security analysis of MuSig2 models the Schnorr challenge as a
+uniformly sampled scalar. On P-521, restricting the challenge to 256 bits
+substantially reduces its range and prevents a direct application of
+full-field normalization arguments.
+
+We present a concrete security reduction for a two-round Schnorr
+multisignature on P-521 with a 256-bit challenge. Building on the
+security analysis of Nick, Ruffing, and Seurin, we establish existential
+unforgeability under chosen-message attacks under the algebraic one-more
+discrete logarithm (AOMDL) assumption in the classical algebraic group
+and random oracle models, with independent ideal nonces.
+
+Our analysis directly accommodates the unit coefficient assigned to the
+second public key and accounts for the dependencies between binding and
+challenge queries. For at most $s$ signing sessions, $B$ binding records,
+and $C$ challenge records, the contribution of challenge sampling to
+the additive reduction loss is bounded by
+\[
+ C(s+sB+1)2^{-256}.
+\]
+
+We explicitly quantify the remaining probability losses and the
+simulator's computational overhead. For fixed resource budgets and total
+reduction loss $\Delta<1/2$, if AOMDL success of at least $1/2-\Delta$
+requires worst-case work $T_0$, then forgery with probability at least
+$1/2$ requires at least $\max\{1,T_0-R_{\mathrm{sim}}\}$ units of work
+in the same computational model.
 \par\medskip\noindent\textbf{Keywords:} Schnorr multisignatures,
 MuSig2, P-521, algebraic group model, random oracles.
 \end{abstract}
 
 \section{Introduction}
-A verifier of a Schnorr signature computes a scalar multiple of
-the public key using a hash-derived challenge. On P-521 a 256-bit
-challenge has a substantially smaller range than the scalar field.
-Can we justify this choice in a multisignature when other signers
-choose their keys and schedule concurrent sessions?
+In a Schnorr verification equation $\sigma G=R+cQ$, the challenge
+$c$ determines the scalar multiplying the public key $Q$. On P-521
+the group order has 521 bits. A verifier that derives $c$ from a
+32-byte string can use a shorter scalar for this multiplication.
+What security guarantee does this choice admit in a two-round
+multisignature?
 
-We study an untweaked variant of MuSig2 over P-521
-\cite{spec}. We retain the aggregate nonce in the signature.
-The compact signature occupies 132 bytes. The intended benefit
-is a shorter scalar in verification. We allow a different ordered
-list in every session, with one designated honest key whose position
-can change. Keys in a list must be distinct.
+The difficulty arises in transferring the proof of MuSig2 by Nick,
+Ruffing, and Seurin (NRS) \cite{nrs}. Their normalization of the
+optimized scheme rescales the aggregate key and compensates by
+rescaling the challenge. This preserves the verification equation.
+A uniform field element also retains its distribution under nonzero
+rescaling. A uniform integer in $[0,2^{256})$ generally does not.
+Consequently, preserving the equation alone does not justify the
+simulated oracle answers.
+
+We analyze the untweaked two-nonce protocol of \cite{spec} directly.
+The signature retains the aggregate nonce $R$, and the verifier
+recomputes $c$. The compact encoding occupies 132 bytes. The choice
+of challenge width concerns verification arithmetic and the security
+reduction. The measurements in Appendix~\ref{sec:F} compare verification
+algorithms at the same width.
 
 \paragraph{Contributions.}
-We adapt the two-nonce argument of Nick, Ruffing and Seurin
-(NRS) \cite{nrs} in three places. We account for a separate list
-digest and weight function, handle the fixed coefficient without
-rescaling a short challenge, and state precisely which challenge
-records enter the later binding check. We prove the last convention
-sufficient for the rank argument. We make no claim that all
-analytical events coincide with those of NRS. We also separate
-the proof from the implementation details and the reported
-benchmarks in Appendices~\ref{sec:D}--\ref{sec:F}.
+First, we adapt the argument of NRS Theorem~2 to a list digest and
+a separate weight oracle, with unit weight at the second position.
+We identify the random coefficients needed by each aggregation test
+and handle the cases in which only the unit coefficient contributes.
+This avoids rescaling the challenge.
+
+Second, we distinguish a binding draw from its nested challenge read.
+We prove that scanning earlier challenge records suffices for the
+rank argument and that the targets of the challenge tests are fixed
+before the fresh answer. This yields the term $C(s+sB+1)2^{-256}$
+in the total loss of Theorem~\ref{thm:main}.
+
+Finally, we bound the worst-case local work of the same reduction
+in an explicit machine model. Corollary~\ref{cor:bits} translates
+a parameterized AOMDL work assumption into a forgery work lower
+bound at one-half success.
 
 \section{Related work}
 \paragraph{Schnorr and multisignatures.}
@@ -92,9 +121,10 @@ We do not address repeated keys or tweaks.
 
 \paragraph{Challenge range and encoding.}
 Neven, Smart and Warinschi \cite{nsw} study hash requirements
-for single-signer Schnorr signatures. Our experiment additionally
-allows an adversary to choose the other signers and their aggregate
-nonce contributions. BIP~340 \cite{340} discusses the choice between transmitting a
+for single-signer Schnorr signatures. In the two-nonce protocol
+a binding query can itself determine a challenge address. This
+dependency matters when bounding the probability of a fresh
+answer hitting a previously determined target. BIP~340 \cite{340} discusses the choice between transmitting a
 challenge and transmitting a nonce, including the consequences of
 short hashes in multiparty settings. Here $R$ remains explicit,
 and the challenge is recomputed. The Waystone discussion
@@ -177,7 +207,11 @@ experiment without assigning a numerical hardness level to it.
 The challenger initializes four independent typed functions,
 samples $x\gets_{\$}\F^*$ and publishes $X_*=xG$.
 It maintains a live set and a set $\mathcal D$ of delivered pairs,
-both initially empty. The adversary may interleave any calls below.
+both initially empty. The adversary may interleave the calls below and choose
+the ordered list separately for each session and for the final
+output. It controls the other public keys and the aggregate nonce
+components. The designated honest key may occupy any position in
+an eligible list.
 \begin{enumerate}
 \item \emph{Start.} Allocate the next index $k$. Draw independent
 $r_{1k},r_{2k}\gets_{\$}\F^*$, mark $k$ live and return
@@ -259,7 +293,7 @@ Write $\epsilon,\epsilon'$ for the forgery and AOMDL advantages,
 respectively.
 
 \section{Reduction strategy and simulation}\label{sec:7}
-\subsection{Why the NRS normalization needs care}
+\subsection{Rescaling a restricted challenge}
 \textbf{The baseline.} In \cite[Theorem 2]{nrs}, for a $\lambda$-bit group
 order the additive loss is $26q^3/2^\lambda$, with
 $q=2q_h+(N_{\max}+2)(s+1)$. Here $q_h$ bounds external queries per
@@ -547,7 +581,7 @@ with the new row created by the same binding. We establish its
 premises for each use in Lemma~\ref{lem:rank}. No equivalence with
 the unrestricted Figure 10 scan is assumed.
 
-\subsection{Challenge tests and adaptive lists}\label{sec:5}
+\subsection{Challenge tests before the fresh draw}\label{sec:5}
 \paragraph{Signature tests (Figure 11).} Skip unknown aggregates. Fix the history immediately
 before the fresh answer at $z$, including its representations and
 any pending binding input and answer. Each nonconstant affine
@@ -966,16 +1000,16 @@ claim. The first-failure tests play no role in the solver's work.
 \end{proof}
 
 \paragraph{Scope of formal verification.}
-The accompanying Lean development treats the oracle functions as
-fixed tapes and considers arbitrary finite sequences of typed
-requests. It compares the simulator with a machine whose registers
-and tables store encoded values. The comparison includes the
-control state after each request, first assignments, the equation
-matrix, the replies and the ordered output of elimination. Its
-cost conclusion uses the stipulated local charges. The proof
-does not establish a compiler cost theorem or a distributional
-equivalence for raw byte queries. The probability reduction in
-Theorem~\ref{thm:main} is a separate mathematical argument.
+The accompanying Lean development verifies the correspondence
+between typed simulator states and the abstract machine, including
+the replies, the equation matrix and the ordered output of elimination.
+It also verifies bounds on the numbers of comparisons and proves
+conditional uniformity for fresh addresses in a finite product of
+random function tables. Applying this result to all comparison
+indices of the simulator and deriving successful extraction on every
+unflagged win remain open formalization tasks. The proof of
+Theorem~\ref{thm:main} in Section~\ref{sec:6} is a mathematical
+argument. The machine charges do not describe a compiled binary.
 
 \subsection{Conditional work at one-half success}
 Fix $\mathcal R$ and $w$ as above, with $\Delta<1/2$.
@@ -1024,20 +1058,32 @@ multiple budgets needs the hypotheses and guarantee for every
 budget in that family.
 
 \section{Conclusion}
-Theorem~\ref{thm:main} gives the advantage reduction for adaptive
-lists in the classical AGM and ROM with independent ideal nonces.
-Lemma~\ref{lem:work} bounds local work for a particular simulator
-under the stated accounting convention. Corollary~\ref{cor:bits} transfers a work
-lower bound at AOMDL success $1/2-\Delta$ to one at forgery
-success $1/2$. It concerns fixed resource budgets and worst-case
-work in the specified machine. Neither a numerical AOMDL premise
-nor a hardware work factor follows from the challenge length.
+For the P-521 protocol studied here, the proof uses the probability
+that a fresh challenge hits a specified value. Each such probability
+is at most $2^{-256}$. By treating the second key coefficient
+directly and fixing the relevant history before each draw, we obtain
+\[
+ \mathrm{Adv}^{\rm EUF\text{-}CMA}_{\Pi}(\A)
+ \le \mathrm{Adv}^{\rm AOMDL}_{\mathbb G}(\B)+\Delta,
+ \qquad \Delta_{\rm challenge}=C(s+sB+1)2^{-256},
+\]
+where $\Delta_{\rm challenge}$ denotes the challenge term in the
+upper bound $\Delta$ of Theorem~\ref{thm:main}. The proof uses
+the classical typed AGM and ROM with independent ideal nonces.
 
-The restricted scan makes no claim about a comparison with a row
-created by the same binding draw. The theorem excludes concrete
-nonce derivation, arbitrary byte interfaces and batch acceptance.
-Appendix~\ref{sec:F} reports verification times separately.
-\begin{thebibliography}{99}
+For fixed budgets and $\Delta<1/2$, Corollary~\ref{cor:bits} gives
+a worst-case forgery work lower bound of $\max\{1,T_0-R_{\rm sim}\}$
+at one-half success. The AOMDL premise must hold at success
+$1/2-\Delta$ in the same machine model. A numerical security level
+therefore requires a quantitative premise and explicit resource
+budgets. The challenge width alone supplies neither.
+
+The theorem leaves concrete nonce derivation, arbitrary byte inputs
+and randomized batch acceptance outside its scope. The verification
+measurements in Appendix~\ref{sec:F} do not isolate the effect of
+challenge width.
+
+\begin{thebibliography}{99}\raggedright
 \bibitem{nrs} J. Nick, T. Ruffing, and Y. Seurin.
 MuSig2: Simple two-round Schnorr multi-signatures.
 In \emph{CRYPTO 2021}. Cryptology ePrint Archive, Report 2020/1261,
@@ -1150,7 +1196,7 @@ from secrets and context, whereas the experiment samples independent
 nonzero scalars. The reduction makes no claim about that derivation,
 state rollback, or the treatment of malformed byte strings.
 
-\clearpage\section{Verification measurements}\label{sec:F}
+\section{Verification measurements}\label{sec:F}
 We report published measurements \cite{bench}
 using one thread of an Intel Xeon Platinum
 8375C at 2.90 GHz on AWS. The harness used rustc 1.100.0,
