@@ -31,9 +31,8 @@ impl SessionValues {
         let aggregated_pubkey = key_agg_ctx.pubkey;
         let message = message.as_ref();
 
-        let b: MaybeScalar = aggregated_nonce.nonce_coefficient(aggregated_pubkey, message);
-        let final_nonce: Point = aggregated_nonce
-            .checked_final_nonce(b)
+        let (b, final_nonce) = aggregated_nonce
+            .checked_session_nonce(aggregated_pubkey, message)
             .ok_or(VerifyError::BadSignature)?;
         let adapted_nonce = final_nonce + adaptor_point.into();
 

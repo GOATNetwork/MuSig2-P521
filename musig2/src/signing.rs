@@ -73,9 +73,8 @@ pub fn sign_partial_adaptor<T: From<PartialSignature>>(
     let aggregated_pubkey = key_agg_ctx.pubkey;
     let pubnonce = secnonce.public_nonce();
 
-    let b: MaybeScalar = aggregated_nonce.nonce_coefficient(aggregated_pubkey, &message);
-    let final_nonce: Point = aggregated_nonce
-        .checked_final_nonce(b)
+    let (b, final_nonce) = aggregated_nonce
+        .checked_session_nonce(aggregated_pubkey, &message)
         .ok_or(SigningError::InvalidAggregatedNonce)?;
     let adapted_nonce = final_nonce + adaptor_point;
 
