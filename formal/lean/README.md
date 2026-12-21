@@ -283,15 +283,49 @@ swap, normalization and elimination above and below the pivot. Canonical
 representatives turn the final congruences into exact word equalities.
 Rows.certificate derives Extracts without assuming any output word.
 
-ProductEvidence.scanInputs requires Rows.Checked on clean wins. Its
-three obligations are the field laws, valid canonical original equations
-and Rows.Coverage. The latter is a conditional witness about the actual
-challenge log and the terminal residual, not a consequence proved here
-for arbitrary paths. Rows.checkedCertificate constructs Rows.Inputs and
-both heights before readback. The lower-level Remaining.scans is supplied
-by fromProduct.
+### Deriving the equations and the final challenge comparison
+
+The product endpoint uses Sessions.extractReplay. It builds the original
+system and Rows.Coverage from three obligations in Sessions.ReplayFacts
+and the clean logs. The proof uses the existing Secrets laws of Source.
+
+* EquationRows and LedgerEquations transport typed point representations
+  through modular linear combinations, roster aggregation, binding and
+  the first challenge cache. DispatchRows and OriginalRows check every
+  live transition. A share supplies a valid sparse equation and a winning
+  output supplies the last equation. The integration uses the group and
+  generator laws and the representations of input points.
+* WinningRead and ChallengeOrigin locate the winning request and trace
+  its stored representation to a live first read, including a nested
+  read during binding. The range of raw challenges follows from the
+  sampled tables. Entries outside the support default to zero.
+* PriorUnique replays the binding and challenge monitors together.
+  A clean binding log gives distinct prior residues at each prefix.
+  A nonzero coordinate modulo the order then forces uniqueness of a
+  qualifying record. Registration and EarlyRecords locate the actual
+  registration snapshot and check both lookups given timely records.
+* RosterAffine, RosterSlope and RosterGuard turn the digest and roster
+  checks into a nonzero slope. If no random column can serve as a pivot,
+  the canonical honest column must be the fixed second column. Its
+  coefficient is one. SessionSum reindexes delivered rows by session
+  number and AffineFold proves the two accumulated coefficient equations.
+  ReplayCoverage combines them with the final challenge comparison.
 
 ### Remaining protocol obligations
+
+ReplayFacts.group requires field arithmetic, canonical logs of the sampled
+points, and the generator and identity log laws. ReplayFacts.typed requires
+correct algebraic representations of the point arguments for live requests
+according to their ports. The current predicate includes inputs to rejected
+requests, including a dead finish. An instantiation must check that scope.
+
+ReplayFacts.atRead is the main unresolved protocol implication. When all
+nonce residuals vanish, the winning roster must already be known at the
+first challenge read. For each relevant session, Timely requires a nonzero
+coordinate, a qualifying prior record with a known owner and a product
+matching the delivered coefficient. For roster-supported coordinates,
+the record and owner must also have been available at registration.
+The uniqueness proof alone cannot supply existence or temporal order.
 
 Model.Distinct quantifies over all product tapes and live fresh roster
 registrations. It requires distinct public key names within each such
@@ -304,8 +338,8 @@ separately. Repeated keys can share a weight address across columns.
 | Lemma 1 | Instantiate the product model, finite support including reserves, independent coins and simulation equation for admissible adversaries. Justify the instrumented real game. |
 | Lemmas 2–3 | Relate the recorded comparisons and all constant cases to field rejection predicates. |
 | Lemma 4 | Connect book membership and first assignments to the ledger and derive the time premises for completed transactions. |
-| Lemma 5 | Connect targets to the field tests and justify lookup uniqueness. |
-| Lemma 6 | Instantiate the arithmetic laws, derive original row validity from replay and derive Rows.Coverage on clean wins, including the nonzero slope and exact affine identity. |
+| Lemma 5 | Derive support and qualifying-record existence from the earlier checks, including the zero and slope comparisons. |
+| Lemma 6 | Instantiate the arithmetic and typed-input laws and discharge the remaining AtRead conditions on arbitrary clean winning traces. |
 
 Source.Remaining is the lower-level layout interface. The product
 endpoint constructs it without per-index witnesses. Neither endpoint

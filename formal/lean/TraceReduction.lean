@@ -1,4 +1,4 @@
-import FinalCheck
+import ReplayCoverage
 import RosterLog
 import ChronologyProof
 set_option exponentiation.threshold 600
@@ -156,7 +156,7 @@ structure ProductEvidence (a : A) (C : Type) where
     ¬ collision s.n (RosterLog.log x) →
     ¬ collision s.n (Binding.log x) →
     ¬ collision (2^256) (Challenge.log x) →
-    (replay x).win = true → Rows.Checked x ((s.game l).within a w)
+    (replay x).win = true → Rows.Sessions.ReplayFacts x ((s.game l).within a w)
 
 noncomputable def fromProduct {C : Type} (p : s.ProductEvidence l a C) : s.Remaining l a where
   digest := p.model.layout (p.model.consistent (p.model.prefixLaw (p.model.chronology p.distinct))) .digest
@@ -164,7 +164,8 @@ noncomputable def fromProduct {C : Type} (p : s.ProductEvidence l a C) : s.Remai
   binding := p.model.layout (p.model.consistent (p.model.prefixLaw (p.model.chronology p.distinct))) .binding
   challenge := p.model.layout (p.model.consistent (p.model.prefixLaw (p.model.chronology p.distinct))) .challenge
   scans := fun w hw a0 a1 a2 a3 a4 win =>
-    Rows.checkedCertificate _ (Rows.shortGame (s.game l) a w) a4 (p.scanInputs w hw a0 a1 a2 a3 a4 win)
+    Rows.Sessions.extractReplay p.model w hw (s.secret w.2) a1 a2 a3 a4 win
+      (p.scanInputs w hw a0 a1 a2 a3 a4 win)
 
 theorem productReduction {C : Type} (p : s.ProductEvidence l a C) :
     let g := s.game l
