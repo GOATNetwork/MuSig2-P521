@@ -27,8 +27,8 @@ scalar, and `k` the target security level in bits. Each backend feature selects
 exactly one suite: `secp256k1` and `k256` select `BIP327`, `p384` and `p521` the
 wide ones. `musig2::ciphersuite::ID` names the active one.
 
-P-521 is not BIP-327-shaped. It runs libp521 draft 4, the scheme proposed for
-Waystone's P-521 key type: packed points, no x-only keys, framed SHAKE256 and
+P-521 is not BIP-327-shaped. It runs libp521 draft 4, a P-521 Schnorr and
+MuSig2 scheme: packed points, no x-only keys, framed SHAKE256 and
 its own key aggregation and NonceGen. [LIBP521.md](LIBP521.md) specifies it
 and how the crate maps it. The rest of this document describes `BIP327` and
 the P-384 suite.

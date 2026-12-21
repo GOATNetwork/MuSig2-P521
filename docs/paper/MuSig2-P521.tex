@@ -127,9 +127,12 @@ dependency matters when bounding the probability of a fresh
 answer hitting a previously determined target. BIP~340 \cite{340} discusses the choice between transmitting a
 challenge and transmitting a nonce, including the consequences of
 short hashes in multiparty settings. Here $R$ remains explicit,
-and the challenge is recomputed. The Waystone discussion
-\cite{waystone} motivates examining P-521 in Bitcoin. This paper
-makes no claim about consensus adoption or post-quantum security.
+and the challenge is recomputed. Public discussion of P-521
+Schnorr and MuSig2 for Bitcoin wallets \cite{p521delving} motivates
+the 256-bit challenge studied here. The analysis concerns the
+P-521 MuSig2 protocol itself, independent of any output type or
+deployment proposal. This paper makes no claim about consensus
+adoption or post-quantum security.
 
 \paragraph{Models and verification.}
 Bellare and Palacio \cite{bp} provide context for one-more
@@ -1114,8 +1117,9 @@ Hash function requirements for Schnorr signatures.
 \emph{Journal of Mathematical Cryptology}, 2009.
 \bibitem{340} P. Wuille, J. Nick, and T. Ruffing. Schnorr signatures for secp256k1.
 BIP 340. \url{https://bips.dev/340/}.
-\bibitem{waystone} Waystone: Bitcoin cryptography upgrade proposal.
-\emph{Delving Bitcoin}. \url{https://delvingbitcoin.org/t/waystone-bitcoin-cryptography-upgrade-proposal/3789}.
+\bibitem{p521delving} O. Osuntokun. Exploring P-521 for Bitcoin:
+BIP 32, Schnorr, and MuSig2. \emph{Delving Bitcoin}, December 2026.
+\url{https://delvingbitcoin.org/t/exploring-p-521-for-bitcoin-bip-32-schnorr-and-musig2/3723}.
 \bibitem{bp} M. Bellare and A. Palacio. GQ and Schnorr identification schemes:
 proofs of security against impersonation under active and concurrent attacks.
 CRYPTO 2002.

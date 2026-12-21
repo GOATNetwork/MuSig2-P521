@@ -1,10 +1,8 @@
 # P-521: libp521 draft 4
 
 On P-521 the crate's API runs the libp521 draft 4 scheme (profile
-`libp521/v4`): Schnorr signatures, adaptor signatures and MuSig2 as proposed
-for the P-521 key type in
-[Waystone](https://delvingbitcoin.org/t/waystone-bitcoin-cryptography-upgrade-proposal/3789),
-drafted in
+`libp521/v4`): Schnorr signatures, adaptor signatures and MuSig2 over
+P-521, as drafted in
 [Exploring P-521 for Bitcoin](https://delvingbitcoin.org/t/exploring-p-521-for-bitcoin-bip-32-schnorr-and-musig2/3723)
 and implemented in Go by [libp521](https://github.com/Roasbeef/libp521)
 (branch `codex/packed66`, spec `docs/wiki/specs/packed.md`).
@@ -189,11 +187,13 @@ These come from keeping BIP-327's API. None affects an honest session.
   not yet measured.
 - **The signature size.** The default encoding follows libp521 draft 4, 132
   bytes. The experimental 131-byte encoding above implements the bit-packing
-  layout proposed by Osuntokun on Delving Bitcoin; the final Waystone
-  encoding is still to be specified.
-- **The 256-bit challenge** Wuille proposes in the same thread is not
-  implemented: it changes signing and verification, and its security
-  analysis is open.
+  layout proposed by Osuntokun on Delving Bitcoin; a final encoding is
+  still to be specified.
+- **The 256-bit challenge** Wuille proposes in the same thread is
+  implemented as Draft 5 above. The [paper](paper/MuSig2-P521.pdf) gives
+  an AOMDL reduction for untweaked MuSig2 with this challenge, under ideal
+  nonces in the AGM and ROM. Tweaks, adaptor signatures, concrete NonceGen
+  and byte-level parsing remain outside that analysis.
 - **Security proofs.** libp521's Lean proofs cover Schnorr unforgeability in an
   ideal-XOF model, and a MuSig2 game for an untweaked roster known at nonce
   generation. None of that transfers to this crate, which is checked only
