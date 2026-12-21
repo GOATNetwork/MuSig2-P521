@@ -164,12 +164,14 @@ inductive Address where
   | weight (digest point : Nat)
   | binding (k : BKey)
   | challenge (k : CKey)
+  | reserve (m : Nat)
   deriving DecidableEq
 
 def alphabet : Address → Nat
   | .digest _ => 2^512
   | .weight .. | .binding _ => 2^528
   | .challenge _ => 2^256
+  | .reserve m => m
 
 def withOracles (t : Tape) (f : Table Address) : Tape :=
   {t with digest := fun k => f (.digest k)

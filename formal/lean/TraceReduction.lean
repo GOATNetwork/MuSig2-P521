@@ -1,5 +1,5 @@
 import RosterLog
-import AdaptiveLayout
+import ReplayCuts
 set_option exponentiation.threshold 600
 namespace Audit.Finite.Source
 open Audit.Concrete
@@ -99,7 +99,12 @@ theorem rosterClean (r : s.Remaining l a) (w : W × W)
       (RosterLog.replayBook x.tape xs {} {}) s.u.s z →
     z.raw % x.tape.n ≠ z.target := by
   intro x st live init target equal
-  have h := RosterLog.detected x xs ys i splitAt live init z target equal
+  have free : RosterLog.unseen x.tape i.arg.ps (RosterLog.replayBook x.tape xs {} {}) := by
+    apply Classical.byContradiction
+    intro prior
+    obtain ⟨j,hj⟩ := RosterLog.screened x xs ys i splitAt live init prior
+    exact clean (.inl (.inl (.inl (.inr ((s.digests l a r).cover _ w j hj)))))
+  have h := RosterLog.detected x xs ys i splitAt live init free z target equal
   have order : x.tape.n = s.n := (s.game l).order a w
   rw [order] at h
   obtain ⟨j,hj⟩ := h
@@ -138,21 +143,11 @@ theorem reduction (r : s.Remaining l a) :
       g.family.probability (fun w => recovered (g.run a w)) :=
   (s.game l).reduction a (s.evidence l a r)
 
--- A single common oracle product for all four logs. Only selection
--- rules and their pointwise correspondence remain for the layout step.
-open Adaptive
+-- The simulator selects addresses and targets from replay. No
+-- per-comparison rule, sampled value or layout is supplied here.
 structure ProductEvidence (a : A) (C : Type) where
-  source : Adaptive.Product Address C (W × W)
-  alphabetOK : source.width = alphabet
-  law : (source.worlds source.coins).Perm (s.game l).xs
-  digest : ∀ i < slots .digest (limits (s.game l).p),
-    source.Index (2^512) (fun w => digestLog ((s.game l).run a w)) i
-  roster : ∀ i < slots .roster (limits (s.game l).p),
-    source.Index (2^528) (fun w => RosterLog.log ((s.game l).run a w)) i
-  binding : ∀ i < slots .binding (limits (s.game l).p),
-    source.Index (2^528) (fun w => Binding.log ((s.game l).run a w)) i
-  challenge : ∀ i < slots .challenge (limits (s.game l).p),
-    source.Index (2^256) (fun w => Challenge.log ((s.game l).run a w)) i
+  model : Selection.Model (s.game l) a C
+  chronology : model.Chronology
   scans : ∀ w ∈ (s.game l).xs,
     let x := (s.game l).run a w
     identity x = false →
@@ -163,10 +158,10 @@ structure ProductEvidence (a : A) (C : Type) where
     (replay x).win = true → Extracts x
 
 noncomputable def fromProduct {C : Type} (p : s.ProductEvidence l a C) : s.Remaining l a where
-  digest := p.source.layout p.law p.digest
-  roster := p.source.layout p.law p.roster
-  binding := p.source.layout p.law p.binding
-  challenge := p.source.layout p.law p.challenge
+  digest := p.model.layout (p.model.consistent (p.model.prefixLaw p.chronology)) .digest
+  roster := p.model.layout (p.model.consistent (p.model.prefixLaw p.chronology)) .roster
+  binding := p.model.layout (p.model.consistent (p.model.prefixLaw p.chronology)) .binding
+  challenge := p.model.layout (p.model.consistent (p.model.prefixLaw p.chronology)) .challenge
   scans := p.scans
 
 theorem productReduction {C : Type} (p : s.ProductEvidence l a C) :

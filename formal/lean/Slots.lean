@@ -1,4 +1,5 @@
 import Coupled
+import Adaptive
 namespace Audit.Finite
 open Audit.Concrete
 variable {u : Budget} {W : Type}
@@ -54,6 +55,7 @@ theorem capacity (g : Games A W) (a : A) (w : W) (k : Kind) :
 structure Comparison where
   raw : Nat
   target : Nat
+  address : Adaptive.Address
 
 def matchesAt (n : Nat) (xs : List Comparison) (i : Nat) :=
   ∃ z, xs[i]? = some z ∧ z.raw % n = z.target

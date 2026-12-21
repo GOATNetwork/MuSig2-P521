@@ -62,12 +62,12 @@ theorem weaken {h s d b c D B C} (v : bound h s d b c)
     Nat.le_trans v.2.2.2 (Nat.mul_le_mul hb (Nat.add_le_add
       (Nat.add_le_add hb (Nat.mul_le_mul_right _ hd)) (Nat.mul_le_mul_right _ hc)))⟩
 
-def install (t : Tape) (s raw : Nat) (h : Book) : Book :=
+def install (t : Tape) (s raw : Nat) (key : BKey) (h : Book) : Book :=
   {h with residues := raw%t.n :: h.residues,
-          checks := h.checks ++ (targets t s h).map (fun r => ⟨raw,r⟩)}
+          checks := h.checks ++ (targets t s h).map (fun r => ⟨raw,r,.binding key⟩)}
 
-theorem installed {h s d b c} (v : bound h s d b c) (t : Tape) (raw : Nat) :
-    bound (install t s raw h) s d (b+1) c := by
+theorem installed {h s d b c} (v : bound h s d b c) (t : Tape) (raw : Nat) (key : BKey) :
+    bound (install t s raw key h) s d (b+1) c := by
   refine ⟨v.1,Nat.succ_le_succ v.2.1,v.2.2.1,?_⟩
   simp only [install,List.length_append,List.length_map]
   rw [Nat.succ_mul]
@@ -103,13 +103,13 @@ def nested (t : Tape) (st : DriverState) (i : Input u) (Q : Nat) (h : Book) :=
   let b := raw%t.n
   let R := t.add q.U.x (t.mul b q.V.x)
   let vec := fun j => (q.U.v j + b*q.V.v j)%t.n
-  remember t st.db (R,Q,q.m) vec (install t u.s raw h)
+  remember t st.db (R,Q,q.m) vec (install t u.s raw (q.U.x,q.V.x,Q,q.m) h)
 
 -- A fresh nested address enters the next snapshot only. An old
 -- address remains in the frozen target set even on a nested hit.
 theorem snapshot (t : Tape) (st : DriverState) (i : Input u) (Q : Nat) (h : Book) :
     (nested t st i Q h).checks = h.checks ++ (targets t u.s h).map
-      (fun r => ⟨t.binding (i.arg.U.x,i.arg.V.x,Q,i.arg.m),r⟩) := by
+      (fun r => ⟨t.binding (i.arg.U.x,i.arg.V.x,Q,i.arg.m),r,.binding (i.arg.U.x,i.arg.V.x,Q,i.arg.m)⟩) := by
   unfold nested remember
   dsimp only
   split <;> rfl
@@ -150,7 +150,7 @@ theorem observed (t : Tape) (st : DriverState) (i : Input u) (z : Result)
   · rename_i he
     simp only [Bool.and_eq_true,beq_iff_eq] at he
     unfold nested
-    apply weaken (remembered (installed reg _ _) _ _ _ _) (Nat.le_refl _)
+    apply weaken (remembered (installed reg _ _ _) _ _ _ _) (Nat.le_refl _)
     · simp [he.2]
     · rw [he.1]; simp [Bool.toNat]
   · split
@@ -261,11 +261,11 @@ theorem detected (x : Path u) (xs ys : List (Input u)) (i : Input u)
       (casesOK x.tape st.db st.live st.count.x.starts st.count.x.delivered i.port i.arg).2.2
     rw [fresh] at le
     cases e : z.tag <;> simp [e,addsBind,transition,Bool.toNat] at le ⊢
-  have hx : (⟨raw,raw%x.tape.n⟩ : Comparison) ∈ (observe x.tape st i z
+  have hx : (⟨raw,raw%x.tape.n,.binding (i.arg.U.x,i.arg.V.x,Q,i.arg.m)⟩ : Comparison) ∈ (observe x.tape st i z
       (replayBook x.tape xs {} {})).checks := by
     simp only [observe,fresh,bind,beq_self_eq_true,Bool.and_self,if_true,snapshot]
     exact List.mem_append.mpr (.inr (List.mem_map.mpr ⟨_,listed target,rfl⟩))
-  have last : (⟨raw,raw%x.tape.n⟩ : Comparison) ∈ log x := by
+  have last : (⟨raw,raw%x.tape.n,.binding (i.arg.U.x,i.arg.V.x,Q,i.arg.m)⟩ : Comparison) ∈ log x := by
     rw [log,splitAt,cut,replayBook]
     change _ ∈ (replayBook x.tape ys (stepRequest x.tape st i)
       (if st.count.x.out = 0 then observe x.tape st i z (replayBook x.tape xs {} {})

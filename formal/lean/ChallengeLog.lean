@@ -121,7 +121,7 @@ def active (st : DriverState) (z : Result) (p : Cut) :=
 def observe (t : Tape) (st : DriverState) (i : Input u) (z : Result) (h : History) : History :=
   let p := prepare t st i z h
   let raw := t.challenge p.key
-  let rows := if active st z p then (targets p u.s).map (fun r => Comparison.mk raw r) else []
+  let rows := if active st z p then (targets p u.s).map (fun r => Comparison.mk raw r (.challenge p.key)) else []
   let completed := p.pending.toList.map (fun b => Prior.mk p.key b raw)
   ⟨p.lists,completed ++ h.prior,h.checks ++ rows⟩
 
@@ -285,13 +285,13 @@ theorem detected (x : Path u) (xs ys : List (Input u)) (i : Input u)
   let p := prepare x.tape st i z h
   let raw := x.tape.challenge p.key
   change active st z p = true at fresh
-  have hx : (⟨raw,raw%2^256⟩ : Comparison) ∈ (observe x.tape st i z h).checks := by
+  have hx : (⟨raw,raw%2^256,.challenge p.key⟩ : Comparison) ∈ (observe x.tape st i z h).checks := by
     apply List.mem_append.mpr
     right
-    change _ ∈ (if active st z p then (targets p u.s).map (fun r => Comparison.mk raw r) else [])
+    change _ ∈ (if active st z p then (targets p u.s).map (fun r => Comparison.mk raw r (.challenge p.key)) else [])
     rw [if_pos fresh]
     exact List.mem_map.mpr ⟨_,listed hit,rfl⟩
-  have last : (⟨raw,raw%2^256⟩ : Comparison) ∈ log x := by
+  have last : (⟨raw,raw%2^256,.challenge p.key⟩ : Comparison) ∈ log x := by
     rw [log,splitAt,cut,replayHistory]
     change _ ∈ (replayHistory x.tape ys (stepRequest x.tape st i)
       (if (process x.tape xs).count.x.out = 0 then observe x.tape st i z h else h)).checks

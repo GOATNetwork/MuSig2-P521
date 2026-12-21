@@ -5,16 +5,18 @@ variable {u : Budget}
 
 structure History where
   digests : List Nat := []
+-- Keep digest fields canonical even on auxiliary tables outside the
+-- sampled support. This is the identity on the typed 512-bit domain.
   weights : List Nat := []
   checks : List Comparison := []
 
 def record (t : Tape) (st : DriverState) (i : Input u) (tag : Tag) (h : History) :=
   let ps := i.arg.ps
   let k := names ps
-  if tag = .hashW then {h with weights := i.arg.k :: h.weights}
+  if tag = .hashW then {h with weights := (i.arg.k % 2^512) :: h.weights}
   else if addsList tag = 1 ∧ eligible t ps ∧ (st.db.lists k).isNone then
     let d := t.digest k
-    {h with digests := d :: h.digests, checks := h.checks ++ ((h.digests ++ h.weights).map fun v => ⟨d,v⟩)}
+    {h with digests := (d % 2^512) :: h.digests, checks := h.checks ++ ((h.digests ++ h.weights).map fun v => ⟨d,v,.digest k⟩)}
   else h
 
 def ValidHistory (h : History) (st : DriverState) :=

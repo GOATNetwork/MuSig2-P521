@@ -168,26 +168,64 @@ is resampled. fromPolicy derives this stability from a fresh read after
 an adaptive history. Product.layout groups by selected address, lifts
 fibers through independent coins and constructs the Layout partition.
 
-Source.productReduction uses a common product representation and indexed
-selection rules to construct all four layouts. The user of that theorem
-must supply the product representation and show the comparison at each
-active index uses the selected word and target. The rule must be total
-even at inactive indices. The generic conditional theorem alone does
-not establish that the simulator implements a particular policy.
+### From replay to the four layouts
+
+Source.productReduction takes a product model, an address-level
+chronology obligation and clean-win extraction. It computes the four
+selectors from the recorded addresses and targets. The caller no longer
+provides an Index for each ordinal.
+
+* Provenance.allRows checks that every recorded raw word is the value of
+  its typed tape address, has the corresponding alphabet and never refers
+  to a reserve cell. For the roster this uses the nonunit pivot position.
+* RosterLog.screened charges a reused digest or prior external weight
+  field to the digest log before any roster comparisons. The roster
+  monitor skips these comparisons. Digest fields are reduced to 512 bits
+  in the monitor for auxiliary tables outside the sampled domain. This
+  leaves typed 512-bit fields unchanged.
+* Selection.Model.rule selects the address of the actual comparison.
+  Absent ordinals use an independent reserve cell of the correct width.
+  This construction requires the product support to contain the reserve
+  cells. They have no protocol port and changing them cannot change an
+  execution. They are used only to partition inactive worlds.
+* Transaction.lean compares the logs through the relevant request.
+  BatchSync.lean preserves each target charged to the changed address.
+  Comparisons charged to other columns may change their targets, while
+  their positions through that request must remain aligned. WeightCut
+  proves the single-column update for distinct keys. LocalCuts checks
+  the relevant dispatcher branches. PolicyPrefix derives the shared
+  adaptive request from equality of earlier local transitions.
+* ReplayCuts.lean derives the selector stability needed by Product.layout.
+  Selection.Model.conditional proves the following exact identity for
+  any of the four actual replay logs, with fixed other coins and a
+  specified address q, comparison ordinal i and target r. Let E denote
+  the event that row i charges q with target r. For every in-range v,
+
+      count(E and table[q] = v) * alphabet(q) = count(E).
+
+  This is conditional on Model.Chronology. The theorem counts active
+  comparisons, including the zero-mass case. It does not condition on
+  winning or on the subsequent delivered set.
 
 ### Remaining protocol obligations
 
+The address-level premise is substantive. For each address charged in
+an original run and every replacement of its word, Chronology asks for
+a request on the original path. It must be live and have the indicated
+draw type. All earlier local transitions and the prior monitor state
+must be unchanged, and the original suffix must not charge that address
+again. The proof derives the repeated request and local target equality.
+It does not yet derive these earlier invariants from first assignments.
+
 | Paper | Still required for an end-to-end theorem |
 | --- | --- |
-| Lemma 1 | Instantiate the source, product law, independent oracle tables and policy coins for all admissible adversaries. Justify the instrumented real game against the intended protocol. |
-| Lemmas 2–3 | Instantiate the product selection rules on digest, roster and binding traces. Prove fresh weight addresses are distinct on clean paths, and justify all affine and constant cases over the field. |
-| Lemma 4 | Connect book membership and first assignments to the ledger and prove the field identities that turn rejection guards into ratio matches. Derive the time premises for completed transactions. |
-| Lemma 5 | Prove that varying a fresh word preserves the entire adaptive prefix, connect the computed targets to the field tests, justify lookup uniqueness, and instantiate the challenge selection rule. |
-| Lemma 6 | Prove that absence of all recorded failures on a winning path yields both scan heights and the correct solution vector over the field. |
+| Lemma 1 | Instantiate the product model, finite support including reserves, independent coins and simulation equation for admissible adversaries. Justify the instrumented real game. |
+| Lemmas 2–3 | Prove the chronology witnesses for digest, roster and binding addresses. Relate the recorded comparisons and all constant cases to field rejection predicates. |
+| Lemma 4 | Connect book membership and first assignments to the ledger and derive the time premises for completed transactions. |
+| Lemma 5 | Derive challenge chronology from private and public first reads, connect targets to the field tests and justify lookup uniqueness. |
+| Lemma 6 | Prove that the absence of recorded failures on a winning path yields both scan heights and the correct solution vector. |
 
-Source.Remaining now takes four layouts and a clean-win extraction
-implication. No comparison logs or local size bounds are supplied.
-The product endpoint replaces the layouts with the common law and
-pointwise index proofs. Neither endpoint yet proves security for every
-typed AGM adversary. The byte interface and physical timing are outside
-this model.
+Source.Remaining is the lower-level layout interface. The product
+endpoint constructs it without per-index witnesses. Neither endpoint
+yet proves security for every typed AGM adversary. The byte interface
+and physical timing are outside this model.
