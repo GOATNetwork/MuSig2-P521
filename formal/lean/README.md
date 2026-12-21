@@ -230,7 +230,26 @@ and subtraction, bounds every skipped column and checks the exact rows
 appended by complete. The first height and the sweep length imply that
 these rows fill the square system.
 
-ScanPivot.lean proves that a full square scan has an identity coefficient
+Rows.secondFull in ScanPivot.lean derives the second height from the
+first height, canonical input coefficients and the inverse law for
+nonzero field elements with modulus greater than one. It uses neither
+the augmented right-hand side nor the correctness of any log value.
+
+1. ScanRelation.lean proves that each pivot preserves in both directions
+   every relation expressing column k+1 as a linear combination of the
+   first k columns. An auxiliary tape encodes the coefficients of that
+   relation. Its modulus is the only field shared with the original tape.
+2. ScanGap.lean proves that such a relation on the original rows forces
+   the first scan to skip column k+1. All remaining candidate rows are
+   zero in the first k positions. The relation therefore forces a zero
+   in the next position as well. The actual completion writes a unit row
+   for that skip, contradicting the relation on the completed matrix.
+3. If the second scan first skipped column k+1, its first k columns
+   would already be unit columns. The first k entries of column k+1
+   would give precisely the forbidden relation, since every remaining
+   entry would be zero. This proves the second height by induction.
+
+ScanPivot.lean also proves that a full square scan has an identity coefficient
 block. The induction follows column, including the candidate search, row
 swap, normalization and elimination above and below the pivot. Canonical
 representatives turn the final congruences into exact word equalities.
@@ -240,7 +259,7 @@ ProductEvidence.scanInputs requires Rows.Inputs on clean winning paths.
 Rows.Field records only the operations used here (modulus greater than
 one, inverse law for canonical nonzero elements and canonical logs).
 The original rows must be canonical and satisfy the augmented equations.
-Both height equalities remain explicit. The lower-level Remaining.scans
+Only the first height remains explicit. The lower-level Remaining.scans
 is constructed from these inputs by fromProduct. This replaces a direct
 output assumption with algebraic obligations on the input, which still
 need justification for the protocol.
@@ -259,7 +278,7 @@ separately. Repeated keys can share a weight address across columns.
 | Lemmas 2–3 | Relate the recorded comparisons and all constant cases to field rejection predicates. |
 | Lemma 4 | Connect book membership and first assignments to the ledger and derive the time premises for completed transactions. |
 | Lemma 5 | Connect targets to the field tests and justify lookup uniqueness. |
-| Lemma 6 | Instantiate the arithmetic laws, derive original row validity from replay and prove both scan heights on clean winning paths. |
+| Lemma 6 | Instantiate the arithmetic laws, derive original row validity from replay and prove the first scan height on clean winning paths. |
 
 Source.Remaining is the lower-level layout interface. The product
 endpoint constructs it without per-index witnesses. Neither endpoint

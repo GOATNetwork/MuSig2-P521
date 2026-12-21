@@ -78,7 +78,7 @@ private theorem smallField : Rows.Field t u.d := by
 
 example : Extracts winner := by
   apply Rows.certificate
-  refine ⟨smallField,?_,?_,?_⟩
+  refine ⟨smallField,?_,?_⟩
   · intro i p l
     change i ≤ 1 at l
     obtain rfl : i = 1 := by omega
@@ -88,7 +88,6 @@ example : Extracts winner := by
       change j ≤ 4 at lj
       have e : j = 1 ∨ j = 2 ∨ j = 3 ∨ j = 4 := by omega
       rcases e with rfl|rfl|rfl|rfl <;> decide +kernel
-  · decide +kernel
   · decide +kernel
 
 example : ¬ Rows.Inputs deficient := by
@@ -107,4 +106,20 @@ private def swapRows : Matrix := fun i j =>
 example : (scan t 2 swapRows 2).h = 2 ∧
     (scan t 2 swapRows 2).A 1 3 = 1 ∧ (scan t 2 swapRows 2).A 2 3 = 2 := by
   decide +kernel
+
+-- A pivot between two gaps. The deliberately noncanonical right hand
+-- side is outside the rank theorem's coefficient block.
+private def middle : DriverState :=
+  {db := {F := fun _ c => if c = 4 then 99 else unit 2 c}}
+
+example : (scan t 1 middle.db.F u.d).missing = [3,1] := by decide +kernel
+
+example : (scan t u.d (complete u t middle (scan t 1 middle.db.F u.d).missing) u.d).h = u.d := by
+  apply Rows.secondFull (u := u) middle ⟨smallField.one,smallField.inv⟩
+  · intro _ _ _ c _ lc
+    change c ≤ 3 at lc
+    change (if c = 4 then 99 else unit 2 c) < 7
+    simp only [if_neg (show c ≠ 4 by omega),unit]
+    split <;> decide
+  · decide +kernel
 end Audit.Concrete.Tests
