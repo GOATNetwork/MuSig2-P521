@@ -1,4 +1,4 @@
-import ScanGap
+import ShareTrace
 namespace Audit.Finite.Rows
 open Audit.Concrete
 set_option maxHeartbeats 2000000
@@ -156,18 +156,30 @@ theorem secondFull {u : Budget} {t : Tape} (s : DriverState) (f : Arithmetic t)
 
 #print axioms secondFull
 
--- Only original rows are required to satisfy the recorded equations.
--- No row invariant or solution word is assumed for either scan result.
-structure Inputs {u : Budget} (x : Path u) : Prop where
+-- The pivot columns are fixed by replay. The remaining protocol
+-- obligation is a nonzero terminal coefficient after eliminating them.
+def Nonzero {u : Budget} (x : Path u) (ok : accepted x) (one : 1 < x.tape.n) :=
+  let r := (replay x).count.x.delivered
+  ∃ (c : Nat) (pc : 0 < c) (lc : c ≤ u.d),
+    ((replayPorts x ok).residue one c pc lc r (Nat.le_refl _)).val
+      ((replay x).db.F (r+1)) ≠ 0
+
+structure Inputs {u : Budget} (x : Path u) (ok : accepted x) : Prop where
   field : Field x.tape u.d
   original : System x.tape u.d ((replay x).count.x.delivered+1) (replay x).db.F
-  first : (scan x.tape ((replay x).count.x.delivered+1) (replay x).db.F u.d).h =
-    (replay x).count.x.delivered+1
+  residual : Nonzero x ok field.one
 
-theorem certificate {u : Budget} (x : Path u) (h : Inputs x) : Extracts x := by
+theorem firstHeight {u : Budget} (x : Path u) {ok : accepted x} (h : Inputs x ok) :
+    (scan x.tape ((replay x).count.x.delivered+1) (replay x).db.F u.d).h =
+      (replay x).count.x.delivered+1 :=
+  firstFull ⟨h.field.one,h.field.inv⟩ (canonOfSystem h.original) ⟨replayPorts x ok,h.residual⟩
+
+theorem certificate {u : Budget} (x : Path u) {ok : accepted x} (h : Inputs x ok) : Extracts x := by
+  have first := firstHeight x h
   have full := secondFull (u := u) (replay x) ⟨h.field.one,h.field.inv⟩
-    (canonOfSystem h.original) h.first
-  exact ⟨h.first,full,readback h.field (completed (u := u) (replay x) h.field h.original h.first) full⟩
+    (canonOfSystem h.original) first
+  exact ⟨first,full,readback h.field (completed (u := u) (replay x) h.field h.original first) full⟩
 
+#print axioms firstHeight
 #print axioms certificate
 end Audit.Finite.Rows

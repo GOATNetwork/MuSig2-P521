@@ -224,6 +224,34 @@ change its later requests after seeing the current answer.
 
 ### From scan inputs to output words
 
+SharePorts.lean checks the dispatcher writes. ShareTrace.lean follows
+live session numbers through starts, consumption, duplicate finishes
+and stopped requests. For each delivered row i it recovers the session
+number k_i from the actual path. Budget acceptance bounds 2*k_i by d.
+These even columns form an identity block on the delivered rows, even
+when sessions finish out of order.
+
+RowResidual.lean eliminates these columns from the terminal row T. For
+each coefficient column c the remaining value modulo n is
+
+    R(c) = T(c) - sum_i T(2*k_i) * F(i,c).
+
+If R(c) is nonzero, this linear form separates T from all delivered
+rows. For delivered row i, compare its pivot coordinate times R(c) with
+the same residual form times T(2*k_i). Equality holds on every other
+row and fails on row i. ScanFirst.lean transports these separating tests
+through swaps and elimination on the remaining rows. An unpivoted row
+at the end would be zero on all coefficient columns, contradicting its
+test. Rows.firstHeight therefore needs no scan result as input.
+
+FinalCheck.lean uses the actual Challenge.before and Challenge.detected.
+When all nonce residuals vanish, coverage must identify a live fresh
+request with successful roster lookup and coefficient computation.
+Its computed slope must be nonzero and its affine evaluation must equal
+R(1). If R(1) also vanished, the final target would equal the recorded
+challenge and contradict the clean log. Games.span and Games.order give
+the bound on the 256-bit challenge used for this equality.
+
 ScanRows.lean defines the original augmented equations by a modular dot
 product on columns 1 through d. It proves preservation under scaling
 and subtraction, bounds every skipped column and checks the exact rows
@@ -255,14 +283,13 @@ swap, normalization and elimination above and below the pivot. Canonical
 representatives turn the final congruences into exact word equalities.
 Rows.certificate derives Extracts without assuming any output word.
 
-ProductEvidence.scanInputs requires Rows.Inputs on clean winning paths.
-Rows.Field records only the operations used here (modulus greater than
-one, inverse law for canonical nonzero elements and canonical logs).
-The original rows must be canonical and satisfy the augmented equations.
-Only the first height remains explicit. The lower-level Remaining.scans
-is constructed from these inputs by fromProduct. This replaces a direct
-output assumption with algebraic obligations on the input, which still
-need justification for the protocol.
+ProductEvidence.scanInputs requires Rows.Checked on clean wins. Its
+three obligations are the field laws, valid canonical original equations
+and Rows.Coverage. The latter is a conditional witness about the actual
+challenge log and the terminal residual, not a consequence proved here
+for arbitrary paths. Rows.checkedCertificate constructs Rows.Inputs and
+both heights before readback. The lower-level Remaining.scans is supplied
+by fromProduct.
 
 ### Remaining protocol obligations
 
@@ -278,7 +305,7 @@ separately. Repeated keys can share a weight address across columns.
 | Lemmas 2–3 | Relate the recorded comparisons and all constant cases to field rejection predicates. |
 | Lemma 4 | Connect book membership and first assignments to the ledger and derive the time premises for completed transactions. |
 | Lemma 5 | Connect targets to the field tests and justify lookup uniqueness. |
-| Lemma 6 | Instantiate the arithmetic laws, derive original row validity from replay and prove the first scan height on clean winning paths. |
+| Lemma 6 | Instantiate the arithmetic laws, derive original row validity from replay and derive Rows.Coverage on clean wins, including the nonzero slope and exact affine identity. |
 
 Source.Remaining is the lower-level layout interface. The product
 endpoint constructs it without per-index witnesses. Neither endpoint
