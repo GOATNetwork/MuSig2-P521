@@ -1,3 +1,4 @@
+import ScanPivot
 import RosterLog
 import ChronologyProof
 set_option exponentiation.threshold 600
@@ -148,21 +149,22 @@ theorem reduction (r : s.Remaining l a) :
 structure ProductEvidence (a : A) (C : Type) where
   model : Selection.Model (s.game l) a C
   distinct : model.Distinct
-  scans : ∀ w ∈ (s.game l).xs,
+  scanInputs : ∀ w ∈ (s.game l).xs,
     let x := (s.game l).run a w
     identity x = false →
     ¬ collision (2^512) (digestLog x) →
     ¬ collision s.n (RosterLog.log x) →
     ¬ collision s.n (Binding.log x) →
     ¬ collision (2^256) (Challenge.log x) →
-    (replay x).win = true → Extracts x
+    (replay x).win = true → Rows.Inputs x
 
 noncomputable def fromProduct {C : Type} (p : s.ProductEvidence l a C) : s.Remaining l a where
   digest := p.model.layout (p.model.consistent (p.model.prefixLaw (p.model.chronology p.distinct))) .digest
   roster := p.model.layout (p.model.consistent (p.model.prefixLaw (p.model.chronology p.distinct))) .roster
   binding := p.model.layout (p.model.consistent (p.model.prefixLaw (p.model.chronology p.distinct))) .binding
   challenge := p.model.layout (p.model.consistent (p.model.prefixLaw (p.model.chronology p.distinct))) .challenge
-  scans := p.scans
+  scans := fun w hw a0 a1 a2 a3 a4 win =>
+    Rows.certificate _ (p.scanInputs w hw a0 a1 a2 a3 a4 win)
 
 theorem productReduction {C : Type} (p : s.ProductEvidence l a C) :
     let g := s.game l

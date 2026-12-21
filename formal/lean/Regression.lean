@@ -1,3 +1,4 @@
+import ScanPivot
 import Main
 namespace Audit.Concrete.Tests
 set_option maxRecDepth 20000
@@ -60,4 +61,50 @@ example : val (boot repeated).shares = 1 := by
  rw [bootOK]; simp only [encode,unpack (radix u)]; decide +kernel
 example : decodeOutput deficient = none := by
  rw [dataOK]; decide +kernel
+
+-- Exercise the proof on a winning trace, including the two added rows.
+open Audit.Finite
+private theorem smallField : Rows.Field t u.d := by
+  constructor
+  · decide
+  · intro x hx ne
+    change x < 7 at hx
+    have e : x = 1 ∨ x = 2 ∨ x = 3 ∨ x = 4 ∨ x = 5 ∨ x = 6 := by omega
+    rcases e with rfl|rfl|rfl|rfl|rfl|rfl <;> decide
+  · intro j _ h
+    change j ≤ 3 at h
+    change j < 7
+    omega
+
+example : Extracts winner := by
+  apply Rows.certificate
+  refine ⟨smallField,?_,?_,?_⟩
+  · intro i p l
+    change i ≤ 1 at l
+    obtain rfl : i = 1 := by omega
+    constructor
+    · unfold Rows.Valid; decide +kernel
+    · intro j hj lj
+      change j ≤ 4 at lj
+      have e : j = 1 ∨ j = 2 ∨ j = 3 ∨ j = 4 := by omega
+      rcases e with rfl|rfl|rfl|rfl <;> decide +kernel
+  · decide +kernel
+  · decide +kernel
+
+example : ¬ Rows.Inputs deficient := by
+  intro h
+  have fail : (scan deficient.tape ((replay deficient).count.x.delivered+1)
+      (replay deficient).db.F u.d).h ≠ (replay deficient).count.x.delivered+1 := by
+    decide +kernel
+  exact fail h.first
+
+-- The first pivot requires a swap. The second pivot clears a nonzero
+-- coefficient above it, and the right hand side must change with it.
+private def swapRows : Matrix := fun i j =>
+  if i = 1 then (if j = 1 then 0 else if j = 2 then 2 else 4)
+  else (if j = 1 then 3 else if j = 2 then 1 else 5)
+
+example : (scan t 2 swapRows 2).h = 2 ∧
+    (scan t 2 swapRows 2).A 1 3 = 1 ∧ (scan t 2 swapRows 2).A 2 3 = 2 := by
+  decide +kernel
 end Audit.Concrete.Tests

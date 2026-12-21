@@ -171,7 +171,7 @@ fibers through independent coins and constructs the Layout partition.
 ### From replay to the four layouts
 
 Source.productReduction takes a product model, distinct public keys on
-live fresh roster registrations and clean-win extraction. It computes the four
+live fresh roster registrations and scan inputs for clean wins. It computes the four
 selectors from the recorded addresses and targets. The caller no longer
 provides an Index for each ordinal.
 
@@ -222,6 +222,29 @@ challenge case includes nested reads during binding. ChronologyProof
 combines them into Selection.Model.chronology. The adaptive policy can
 change its later requests after seeing the current answer.
 
+### From scan inputs to output words
+
+ScanRows.lean defines the original augmented equations by a modular dot
+product on columns 1 through d. It proves preservation under scaling
+and subtraction, bounds every skipped column and checks the exact rows
+appended by complete. The first height and the sweep length imply that
+these rows fill the square system.
+
+ScanPivot.lean proves that a full square scan has an identity coefficient
+block. The induction follows column, including the candidate search, row
+swap, normalization and elimination above and below the pivot. Canonical
+representatives turn the final congruences into exact word equalities.
+Rows.certificate derives Extracts without assuming any output word.
+
+ProductEvidence.scanInputs requires Rows.Inputs on clean winning paths.
+Rows.Field records only the operations used here (modulus greater than
+one, inverse law for canonical nonzero elements and canonical logs).
+The original rows must be canonical and satisfy the augmented equations.
+Both height equalities remain explicit. The lower-level Remaining.scans
+is constructed from these inputs by fromProduct. This replaces a direct
+output assumption with algebraic obligations on the input, which still
+need justification for the protocol.
+
 ### Remaining protocol obligations
 
 Model.Distinct quantifies over all product tapes and live fresh roster
@@ -236,7 +259,7 @@ separately. Repeated keys can share a weight address across columns.
 | Lemmas 2–3 | Relate the recorded comparisons and all constant cases to field rejection predicates. |
 | Lemma 4 | Connect book membership and first assignments to the ledger and derive the time premises for completed transactions. |
 | Lemma 5 | Connect targets to the field tests and justify lookup uniqueness. |
-| Lemma 6 | Prove that the absence of recorded failures on a winning path yields both scan heights and the correct solution vector. |
+| Lemma 6 | Instantiate the arithmetic laws, derive original row validity from replay and prove both scan heights on clean winning paths. |
 
 Source.Remaining is the lower-level layout interface. The product
 endpoint constructs it without per-index witnesses. Neither endpoint
