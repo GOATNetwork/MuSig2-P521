@@ -320,7 +320,7 @@ private theorem activeOrder : Rows.Sessions.Order activeWin activeCut registered
     cases xs with
     | nil =>
       cases part
-      refine ⟨List.mem_cons_self,by decide +kernel,?_⟩
+      refine ⟨by decide +kernel,?_⟩
       intro h
       exact False.elim ((by decide +kernel : ¬ Challenge.inK registered 2) h)
     | cons b xs =>
@@ -372,7 +372,7 @@ example : Extracts activeWin := by
     (Rows.Sessions.atReadOfTiming _ activeFits secret7 group7 activeKeys
       (by intro key; change 1 < 2^256; decide) (by intro key; change 1 % 2^256 < 7; decide)
       (misses _ _ (by decide +kernel)) (misses _ _ (by decide +kernel))
-      (misses _ _ (by decide +kernel)) activeTiming)
+      (misses _ _ (by decide +kernel)) (misses _ _ (by decide +kernel)) activeTiming)
 
 -- With zero first nonce coordinate the same delivered term cancels
 -- the key coefficient at this challenge. The monitor must report it.

@@ -331,6 +331,17 @@ and the clean logs. The proof uses the existing Secrets laws of Source.
   delivery with the winning key would therefore have marked the winning
   names and message before the output request, which then could not win.
   A delivery cannot follow the output, since requests after it are inert.
+* PriorCut proves that the binding of a delivered share in an anchored
+  session was drawn before the cut, the request that first asked the
+  winning challenge. Every ledger binding traces back to the live request
+  that drew it fresh, and that request enters the record in the challenge
+  history. A draw at the cut would have the winning challenge key, which
+  FreshKey excludes. For a later draw, the zero residual in the second
+  nonce column of the session makes the binding equal to a quotient of
+  two coordinates of the winning row, with a nonzero denominator by the
+  anchor and the clean challenge log. The binding log lists that quotient
+  for every earlier challenge row, so the draw would be a recorded match.
+  This step uses the clean binding log.
 
 ### Remaining protocol obligations
 
@@ -348,9 +359,10 @@ even when the honest point occupies the fixed second column.
 
 ReplayFacts.timing concerns a winning first read with zero nonce residuals.
 For each relevant session it requires a nonzero pivot modulo the order.
-For every actual delivery in that session it requires prior membership
-at the cut and proportional coordinates. The distinct challenge key is no
-longer an obligation. FreshKey derives it from the output request. For
+For every actual delivery in that session it requires proportional
+coordinates. The distinct challenge key and prior membership at the cut
+are no longer obligations. FreshKey derives the first from the output
+request. PriorCut derives the second from the clean binding log. For
 roster-supported slots it also requires membership before registration.
 Deriving these conditions for arbitrary protocol executions remains open.
 
