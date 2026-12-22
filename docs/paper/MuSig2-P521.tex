@@ -1101,9 +1101,11 @@ Two items remain outside the formal statements. The group
 is not instantiated with secp521r1. The development does construct
 one concrete group satisfying all the laws it uses, the integers
 modulo the 521-bit prime $65315\cdot2^{505}+1$, whose primality it
-proves by Proth's criterion. The byte encoding of
-Appendix~\ref{sec:D} is not modelled, and the machine charges do
-not describe a compiled binary.
+proves by Proth's criterion. The statements concern the typed game.
+For the byte encoding of Appendix~\ref{sec:D} the development proves
+only that typed addresses with the same encoding are equal. It has no
+byte-level adversary, in line with that appendix, and the machine
+charges do not describe a compiled binary.
 
 \subsection{Conditional work at one-half success}
 Fix $\mathcal R$ and $w$ as above, with $\Delta<1/2$.
@@ -1291,7 +1293,8 @@ Require $|d|=64$, the roster rules in Section~\ref{sec:1} and exact round-trip
 encoding of each nonidentity group element. Messages are opaque.
 Lengths uniquely delimit the fields, fixed widths delimit the list,
 and the coordinate and parity specify a unique point. Thus each
-recognized string names exactly one typed address. The typed domain includes identities for oracle bookkeeping.
+recognized string names exactly one typed address. The Lean development
+proves this uniqueness for the framing above, given four distinct tags. The typed domain includes identities for oracle bookkeeping.
 This encoding claim concerns nonidentity point fields only.
 
 

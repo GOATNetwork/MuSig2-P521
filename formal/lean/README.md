@@ -518,6 +518,16 @@ that depends on the challenger points and not on the table. The
 challenger points themselves are drawn before the run in both
 experiments.
 
+Encoding.lean covers the wire encoding of the four hash inputs: a domain
+prefix, a length-framed tag, the output length, and length-framed
+fields, with points on 66 bytes and a list as one field of 66-byte
+entries. `encodeInj` shows that two typed addresses of the stated widths
+with the same encoding are equal, given four distinct tags. `compactInj`
+shows that the compact point encoding determines the coordinate and the
+parity. The typed game is still the object of the theorem. Nothing here
+turns an algorithm that hashes arbitrary byte strings into a typed one,
+and the paper claims no such transformation.
+
 Proth.lean and Scalars.lean give a concrete group. Proth.lean proves
 Proth's criterion from a pigeonhole lemma and modular squaring, with no
 library, and applies it to the 521-bit number 65315 · 2^505 + 1 with
