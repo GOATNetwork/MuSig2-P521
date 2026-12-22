@@ -1,5 +1,6 @@
 import Session
 import Proth
+import Order
 set_option exponentiation.threshold 600
 namespace Audit.Finite.Instance
 open Audit.Concrete Audit.Exact Adaptive Domain Proth
@@ -87,24 +88,27 @@ theorem p521Big : 2^512 ≤ p521 := by decide +kernel
 
 theorem p521Bits : p521 < 2^521 ∧ 2^520 ≤ p521 := by decide +kernel
 
+-- The order is prime: a Pocklington chain checked by the kernel.
+theorem p521Prime : Prime p521 := secpOrderPrime
+
 attribute [irreducible] p521
 
 variable (u : Budget) {A : Type} (fuel time : A → Nat) (output : ∀ a, 1 ≤ time a)
 
--- The reduction inequality for the scalars of secp521r1. The primality
--- of its group order is a hypothesis: it is not proved here.
-theorem p521Security (pr : Prime p521) (pol : A → Policy u) (M : Nat)
-    (within : ∀ a w, accepted ((source (Modular.group p521 pr p521Span) u pol fuel time output
+-- The reduction inequality for the scalars of secp521r1, with no
+-- hypothesis on the group order.
+theorem p521Security (pol : A → Policy u) (M : Nat)
+    (within : ∀ a w, accepted ((source (Modular.group p521 p521Prime p521Span) u pol fuel time output
       (smallKeys p521 M u.N)).trial a w).path)
     (a : A) (bd : Bounded u pol p521 M a) (ds : Distinct u pol a)
-    (adm : ∀ w, Sampled (Modular.group p521 pr p521Span) u (smallKeys p521 M u.N) w →
-      Rows.Sessions.Admissible (run (Modular.group p521 pr p521Span) u pol fuel time a w)) :
-    let G := (source (Modular.group p521 pr p521Span) u pol fuel time output
+    (adm : ∀ w, Sampled (Modular.group p521 p521Prime p521Span) u (smallKeys p521 M u.N) w →
+      Rows.Sessions.Admissible (run (Modular.group p521 p521Prime p521Span) u pol fuel time a w)) :
+    let G := (source (Modular.group p521 p521Prime p521Span) u pol fuel time output
       (smallKeys p521 M u.N)).game
-      (law (Modular.group p521 pr p521Span) u pol fuel time output (smallKeys p521 M u.N) within)
+      (law (Modular.group p521 p521Prime p521Span) u pol fuel time output (smallKeys p521 M u.N) within)
     G.family.shift (G.family.probability (G.family.realWin a)) ≤
       G.family.probability (fun w => recovered (G.run a w)) :=
-  Modular.security p521 u fuel time output pr p521Span p521Big pol M within a bd ds adm
+  Modular.security p521 u fuel time output p521Prime p521Span p521Big pol M within a bd ds adm
 
 #print axioms p521Security
 end
