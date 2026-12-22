@@ -31,6 +31,7 @@ theorem atReadOfTiming (x : Path u) (ok : accepted x) (sec : Secrets x.tape)
     (raw : ∀ key, x.tape.challenge key < 2^256) (short : Short x)
     (digest : ¬ ∃ j, matchesAt (2^512) (digestLog x) j)
     (roster : ¬ ∃ j, matchesAt x.tape.n (RosterLog.log x) j)
+    (binding : ¬ ∃ j, matchesAt x.tape.n (Binding.log x) j)
     (ch : ¬ ∃ j, matchesAt (2^256) (Challenge.log x) j)
     (times : Timing x ok g.field.one) : AtRead x ok g.field.one := by
   intro zero xs ys i r cut p part live fresh out row
@@ -44,8 +45,8 @@ theorem atReadOfTiming (x : Path u) (ok : accepted x) (sec : Secrets x.tape)
     unfold terminal mat count
     rw [row.2.2 j pj lj,Nat.mod_mod,Nat.mod_eq_of_lt (raw p.key)]
     rw [Nat.mul_comm (x.tape.challenge p.key)]
-  exact chronological x ok ⟨g.field.one,g.field.inv⟩ nr short digest roster ch
-    xs ys i part live fresh p rfl l known agree zero order
+  exact chronological x ok ⟨g.field.one,g.field.inv⟩ nr short raw digest roster binding ch
+    xs ys i part live fresh p rfl l known agree l.l out zero order
 
 #print axioms atReadOfTiming
 
@@ -94,7 +95,7 @@ theorem extractReplay {A W C : Type} {g : Games A W} {a : A}
     coverage _ _ ⟨h.group.field.one,h.group.field.inv⟩ (rawBound m w hw)
     digestClean rosterClean bindingClean win
       (atReadOfTiming _ (g.within a w) sec h.group h.firstKey (rawBound m w hw)
-        (shortGame g a w) digestClean rosterClean challengeClean h.timing)⟩
+        (shortGame g a w) digestClean rosterClean bindingClean challengeClean h.timing)⟩
 
 #print axioms coverage
 #print axioms extractReplay

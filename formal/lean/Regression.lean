@@ -307,29 +307,14 @@ private theorem activeOrder : Rows.Sessions.Order activeWin activeCut registered
   change j < 1 at hj
   obtain rfl : j = 0 := by omega
   intro _ _
-  constructor
+  refine ⟨?_,?_,?_⟩
   · unfold Rows.Anchor
     rw [if_neg (by decide +kernel)]
     decide +kernel
-  intro w r del
-  obtain ⟨xs,ys,i,part,_,tag,_,rfl,rfl⟩ := del
-  change [q .start,q .finish,q .finish,activeRequest] = xs ++ i::ys at part
-  cases xs with
-  | nil => cases part; contradiction
-  | cons a xs =>
-    cases xs with
-    | nil =>
-      cases part
-      refine ⟨List.mem_cons_self,by decide +kernel,by decide +kernel,?_⟩
-      intro h
-      exact False.elim ((by decide +kernel : ¬ Challenge.inK registered 2) h)
-    | cons b xs =>
-      cases xs with
-      | nil => cases part; contradiction
-      | cons c xs =>
-        cases xs with
-        | nil => cases part; contradiction
-        | cons d xs => simp at part
+  · rw [if_neg (by decide +kernel)]
+    decide +kernel
+  · intro w r del h
+    exact False.elim ((by decide +kernel : ¬ Challenge.inK registered 2) h)
 
 private theorem activeTiming : Rows.Sessions.Timing activeWin activeFits smallField.one := by
   intro _ xs ys i r _ _ part live fresh out _ l known _
@@ -372,7 +357,7 @@ example : Extracts activeWin := by
     (Rows.Sessions.atReadOfTiming _ activeFits secret7 group7 activeKeys
       (by intro key; change 1 < 2^256; decide) (by intro key; change 1 % 2^256 < 7; decide)
       (misses _ _ (by decide +kernel)) (misses _ _ (by decide +kernel))
-      (misses _ _ (by decide +kernel)) activeTiming)
+      (misses _ _ (by decide +kernel)) (misses _ _ (by decide +kernel)) activeTiming)
 
 -- With zero first nonce coordinate the same delivered term cancels
 -- the key coefficient at this challenge. The monitor must report it.

@@ -323,6 +323,35 @@ and the clean logs. The proof uses the existing Secrets laws of Source.
   They trace the row to a successful finish and recover its coefficient.
   ReadTiming combines these facts with the order conditions below.
   ReplayCoverage now proves AtRead internally.
+* FreshKey proves that no delivered share has the winning challenge key.
+  The output port refuses a request whose roster names and message were
+  already signed, while the challenge key holds the aggregate point. List
+  entries and signed marks persist along the path. Without key reuse two
+  cached rosters with the same nonzero aggregate have the same names. A
+  delivery with the winning key would therefore have marked the winning
+  names and message before the output request, which then could not win.
+  A delivery cannot follow the output, since requests after it are inert.
+* PriorCut proves that the binding of a delivered share in an anchored
+  session was drawn before the cut, the request that first asked the
+  winning challenge. Every ledger binding traces back to the live request
+  that drew it fresh, and that request enters the record in the challenge
+  history. A draw at the cut would have the winning challenge key, which
+  FreshKey excludes. For a later draw, the zero residual in the second
+  nonce column of the session makes the binding equal to a quotient of
+  two coordinates of the winning row, with a nonzero denominator by the
+  anchor and the clean challenge log. The binding log lists that quotient
+  for every earlier challenge row, so the draw would be a recorded match.
+  This step uses the clean binding log.
+* SlopeCut proves the proportional coordinates. The binding of the
+  delivery is in the history at the cut, so the challenge log holds its
+  slope comparison. With the zero residual in the second nonce column, a
+  clean challenge log forces both slope differences to vanish, of the
+  aggregate roster vector and of the nonce vector. For a roster-supported
+  slot the binding precedes the registration, so it is a frozen slope of
+  the roster log. The aggregate difference is the weighted sum of the
+  point differences, and a clean roster log then makes each point
+  difference vanish. The tests compare raw coordinates, so equality
+  needs the second coordinate to be reduced modulo the order.
 
 ### Remaining protocol obligations
 
@@ -340,9 +369,14 @@ even when the honest point occupies the fixed second column.
 
 ReplayFacts.timing concerns a winning first read with zero nonce residuals.
 For each relevant session it requires a nonzero pivot modulo the order.
-For every actual delivery in that session it requires prior membership
-at the cut, a distinct challenge key and proportional coordinates. For
-roster-supported slots it also requires membership before registration.
+It requires the second nonce coordinate of the session to be reduced
+modulo the order, in every roster point for a roster-supported slot and
+in the challenge nonce otherwise. A nested challenge has a reduced nonce
+by construction. A direct challenge and a roster point carry the vector
+the request supplied. For every actual delivery in a roster-supported
+slot it requires membership before registration. The distinct challenge
+key, prior membership at the cut and proportional coordinates are no
+longer obligations. FreshKey, PriorCut and SlopeCut derive them.
 Deriving these conditions for arbitrary protocol executions remains open.
 
 Model.Distinct quantifies over all product tapes and live fresh roster
