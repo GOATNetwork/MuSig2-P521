@@ -69,14 +69,13 @@ pub struct LiftedSignature {
 }
 
 impl LiftedSignature {
-    /// Constructs a new lifted signature by converting the nonce point `R`
-    /// to even parity.
+    /// Constructs a new lifted signature from the nonce point `R` and `s`.
     ///
     /// Accepts any types which convert to a [`secp::Point`] and
     /// [`secp::MaybeScalar`].
     pub fn new(R: impl Into<Point>, s: impl Into<MaybeScalar>) -> LiftedSignature {
         LiftedSignature {
-            R: crate::curve::signing_key(R.into()),
+            R: R.into(),
             s: s.into(),
         }
     }
@@ -165,7 +164,7 @@ impl AdaptorSignature {
     ) -> Option<T> {
         let adaptor_secret: MaybeScalar = adaptor_secret.into();
         let adapted_nonce = (self.R + adaptor_secret * G).into_option()?;
-        let adapted_sig = self.s + adaptor_secret.negate_if(crate::curve::parity(&adapted_nonce));
+        let adapted_sig = self.s + adaptor_secret;
         Some(T::from(LiftedSignature::new(adapted_nonce, adapted_sig)))
     }
 

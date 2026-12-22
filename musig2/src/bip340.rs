@@ -36,7 +36,7 @@ pub fn sign_solo_adaptor(
     let seckey: Scalar = keypair.seckey();
     let pubkey: Point = keypair.pubkey();
     let nonce_seed: NonceSeed = nonce_seed.into();
-    let d = seckey.negate_if(crate::curve::parity(&pubkey));
+    let d = seckey;
 
     let h = crate::ciphersuite::TaggedHash::new(crate::hash::tags::BIP0340_AUX)
         .update(&nonce_seed.0)
@@ -78,9 +78,7 @@ pub fn sign_solo_adaptor(
     // rejects that case.
     let adapted_nonce = R + adaptor_point;
 
-    // If the adapted nonce is odd-parity, we must negate our nonce and
-    // later also negate the adaptor secret at decryption time.
-    let k = prenonce.negate_if(crate::curve::parity_maybe(adapted_nonce));
+    let k = prenonce;
 
     let nonce_x_bytes = crate::curve::encode(adapted_nonce);
     let e: MaybeScalar = compute_challenge_hash_tweak(&nonce_x_bytes, &pubkey, message);
@@ -134,7 +132,7 @@ pub fn verify_single_adaptor(
 ) -> Result<(), VerifyError> {
     use VerifyError::BadSignature;
 
-    let pubkey: Point = crate::curve::signing_key(pubkey.into()); // lift_x(x(P))
+    let pubkey: Point = pubkey.into();
 
     let &AdaptorSignature { R, s } = adaptor_signature;
 
@@ -148,18 +146,8 @@ pub fn verify_single_adaptor(
     let nonce_x_bytes = crate::curve::encode(adapted_nonce);
     let e: MaybeScalar = compute_challenge_hash_tweak(&nonce_x_bytes, &pubkey, message);
 
-    // If the adapted nonce is odd-parity, the signer should have negated their nonce
-    // when signing.
-    let effective_nonce = if bool::from(crate::curve::parity(&adapted_nonce)) {
-        -R
-    } else {
-        R
-    };
-
     // sG = R + eD, with public inputs only, so in variable time.
-    if s.base_point_mul_vartime()
-        != effective_nonce + MaybePoint::lincomb_vartime([(pubkey.into(), e)])
-    {
+    if s.base_point_mul_vartime() != R + MaybePoint::lincomb_vartime([(pubkey.into(), e)]) {
         return Err(BadSignature);
     }
 
@@ -181,12 +169,12 @@ pub fn verify_single(
 ) -> Result<(), VerifyError> {
     use VerifyError::BadSignature;
 
-    let pubkey: Point = crate::curve::signing_key(pubkey.into()); // lift_x(x(P))
+    let pubkey: Point = pubkey.into();
     let CompactSignature { rx, s } = signature.try_into().map_err(|_| BadSignature)?;
     let e: MaybeScalar = compute_challenge_hash_tweak(&rx, &pubkey, message);
 
     // Instead of the usual sG = R + eD schnorr equation, we swap things around
-    // slightly, thus avoiding the need to lift the x-only nonce.
+    // slightly, thus avoiding the need to decode the packed nonce.
     //
     // sG = R + eD
     // R = sG - eD
@@ -197,9 +185,6 @@ pub fn verify_single(
         + MaybePoint::lincomb_vartime([(-MaybePoint::from(pubkey), e)]))
     .not_inf()
     .map_err(|_| BadSignature)?;
-    if bool::from(crate::curve::parity(&verification_point)) {
-        return Err(BadSignature);
-    }
 
     let valid = crate::curve::encode(verification_point).ct_eq(&rx);
     if bool::from(valid) {
@@ -260,14 +245,6 @@ impl BatchVerificationRow {
         let pubkey = pubkey.into();
         let adapted_nonce = adaptor_signature.R + adaptor_point;
 
-        // If the adapted nonce is odd-parity, the signer should have negated their nonce
-        // when signing.
-        let effective_nonce = if bool::from(crate::curve::parity_maybe(adapted_nonce)) {
-            -adaptor_signature.R
-        } else {
-            adaptor_signature.R
-        };
-
         let challenge = compute_challenge_hash_tweak(
             &crate::curve::encode(adapted_nonce),
             &pubkey,
@@ -277,7 +254,7 @@ impl BatchVerificationRow {
         BatchVerificationRow {
             pubkey,
             challenge,
-            R: effective_nonce,
+            R: adaptor_signature.R,
             s: adaptor_signature.s,
             infinite_nonce: adapted_nonce.is_infinity(),
         }
@@ -309,8 +286,7 @@ pub fn verify_batch(rows: &[BatchVerificationRow]) -> Result<(), VerifyError> {
 
     // Seed the CSPRNG
     let mut rng = {
-        use sha2::Digest as _;
-        let mut seed_state = crate::tagged_hashes::BIP0340_BATCH_TAG_HASHER.clone();
+        let mut seed_state = crate::ciphersuite::TaggedHash::new(b"pqmusig2/batch/seed");
 
         // Challenges commit to the pubkey, nonce, and message. That's why
         // we're not explicitly seeding the RNG with the pubkey, nonce, and message
@@ -322,7 +298,9 @@ pub fn verify_batch(rows: &[BatchVerificationRow]) -> Result<(), VerifyError> {
         for row in rows {
             seed_state.update(&row.s.serialize());
         }
-        rand::rngs::StdRng::from_seed(seed_state.finalize().into())
+        let mut seed = [0u8; 32];
+        seed.copy_from_slice(&seed_state.to_vec(32));
+        rand::rngs::StdRng::from_seed(seed)
     };
 
     let mut lhs = MaybeScalar::Zero;
@@ -335,7 +313,7 @@ pub fn verify_batch(rows: &[BatchVerificationRow]) -> Result<(), VerifyError> {
             Scalar::random(&mut rng)
         };
 
-        let pubkey = crate::curve::signing_key(row.pubkey); // lift_x on all pubkeys
+        let pubkey = row.pubkey;
 
         lhs += row.s * random;
         rhs_terms.push(row.R * random);

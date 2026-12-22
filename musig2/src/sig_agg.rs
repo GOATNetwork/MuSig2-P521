@@ -39,18 +39,10 @@ pub fn aggregate_partial_adaptor_signatures<S: Into<PartialSignature>>(
         .into_iter()
         .map(|sig| sig.into())
         .sum::<PartialSignature>()
-        + (e * key_agg_ctx.tweak_acc).negate_if(crate::curve::parity(&aggregated_pubkey));
-
-    let effective_nonce = if bool::from(crate::curve::parity(&adapted_nonce)) {
-        -final_nonce
-    } else {
-        final_nonce
-    };
+        + e * key_agg_ctx.tweak_acc;
 
     // Ensure the signature will verify as valid.
-    if aggregated_signature * G
-        != effective_nonce + e * crate::curve::signing_key(aggregated_pubkey)
-    {
+    if aggregated_signature * G != final_nonce + e * aggregated_pubkey {
         return Err(VerifyError::BadSignature);
     }
 

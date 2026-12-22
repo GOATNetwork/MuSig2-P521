@@ -61,8 +61,7 @@ fn session_whose_adaptor_cancels_the_final_nonce_is_rejected() {
 
     let aggregated: Point = ctx.aggregated_pubkey();
     let b: MaybeScalar = aggnonce.nonce_coefficient(aggregated, message);
-    let final_nonce: Point = aggnonce.final_nonce(b);
-    let cancelling = -final_nonce;
+    let cancelling = -(aggnonce.R1 + b * aggnonce.R2);
 
     for (seckey, secnonce) in seckeys.iter().zip(secnonces) {
         let signed: Result<PartialSignature, _> =

@@ -16,8 +16,6 @@ pub(crate) struct SessionValues {
     pub(crate) aggregated_nonce: AggNonce,
     pub(crate) b: MaybeScalar,
     pub(crate) e: MaybeScalar,
-    pub(crate) nonce_parity: subtle::Choice,
-    pub(crate) challenge_parity: subtle::Choice,
 }
 
 impl SessionValues {
@@ -51,8 +49,6 @@ impl SessionValues {
             aggregated_nonce: aggregated_nonce.clone(),
             b,
             e,
-            nonce_parity: crate::curve::parity(&adapted_nonce),
-            challenge_parity: crate::curve::parity(&aggregated_pubkey) ^ key_agg_ctx.parity_acc,
         })
     }
 
@@ -73,22 +69,15 @@ impl SessionValues {
             .effective_pubkey(individual_pubkey)
             .ok_or(VerifyError::UnknownKey)?;
 
-        // s * G == ±(R1 + b * R2) + ±(g * gacc * e * a * P)
+        // s * G == (R1 + b * R2) + e * a * P
         //
         // Every input is public, so this uses variable-time arithmetic: s * G
         // from the generator table, and the right side as one linear
-        // combination. Negate the points rather than the scalars, so that a
-        // short challenge stays short.
+        // combination.
         let rhs = MaybePoint::lincomb_vartime([
-            (
-                MaybePoint::from(individual_pubnonce.R1).negate_if(self.nonce_parity),
-                MaybeScalar::one(),
-            ),
-            (
-                MaybePoint::from(individual_pubnonce.R2).negate_if(self.nonce_parity),
-                self.b,
-            ),
-            (effective_pubkey.negate_if(self.challenge_parity), self.e),
+            (MaybePoint::from(individual_pubnonce.R1), MaybeScalar::one()),
+            (MaybePoint::from(individual_pubnonce.R2), self.b),
+            (effective_pubkey, self.e),
         ]);
 
         if partial_signature.base_point_mul_vartime() != rhs {

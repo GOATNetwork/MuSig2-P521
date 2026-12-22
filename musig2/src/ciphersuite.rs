@@ -9,7 +9,6 @@
 use crate::widths;
 use secp::{MaybePoint, MaybeScalar, Point};
 use sha3::digest::{ExtendableOutput as _, Update as _, XofReader as _};
-use subtle::Choice;
 
 /// The active suite's ID, libp521's profile.
 #[cfg(not(feature = "p521-short-challenge"))]
@@ -101,17 +100,7 @@ pub(crate) fn reduce(bytes: &[u8; 66]) -> p521::Scalar {
     p521::Scalar::from_repr(repr).unwrap()
 }
 
-// Points: parity, the signing key and the signature encoding of R and P.
-
-/// Always even: libp521 never negates.
-pub(crate) fn parity(_: &Point) -> Choice {
-    Choice::from(0)
-}
-
-/// The key itself: libp521 does not normalise Y.
-pub(crate) fn signing_key(p: Point) -> Point {
-    p
-}
+// Points: the signature encoding of R and P.
 
 /// The packed encoding, which carries Y's parity.
 pub(crate) fn encode(p: impl Into<MaybePoint>) -> [u8; widths::XONLY_PUBKEY] {

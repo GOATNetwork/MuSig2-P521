@@ -30,7 +30,7 @@ All of it is libp521 draft 4; the crate adds nothing of its own here.
   `H("musig/weight", L, C(P_i))`. Rosters of fewer than two keys, or with a
   repeated key, are rejected.
 - **Tweaks** are additive. libp521 has no x-only tweak, so
-  `with_xonly_tweak` returns `TweakError`.
+  `with_tweak(t, true)` returns `TweakError`.
 - **Nonce binding.** `b = H("musig/binding", C(U), C(V), C(Q), m)`, where
   `U` and `V` are the aggregate nonce points.
 - **Challenge.** `e = H("schnorr/challenge", C(R), C(Q), m)`.

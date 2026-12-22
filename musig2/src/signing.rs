@@ -82,20 +82,13 @@ pub fn sign_partial_adaptor<T: From<PartialSignature>>(
         .into_option()
         .ok_or(SigningError::InfiniteAdaptedNonce)?;
 
-    // `d` is negated if only one of the parity accumulator OR the aggregated pubkey
-    // has odd parity.
-    let d = seckey.negate_if(crate::curve::parity(&aggregated_pubkey) ^ key_agg_ctx.parity_acc);
+    let d = seckey;
 
     let nonce_x_bytes = crate::curve::encode(adapted_nonce);
     let e: MaybeScalar = compute_challenge_hash_tweak(&nonce_x_bytes, &aggregated_pubkey, &message);
 
-    // if has_even_Y(R):
-    //   k = k1 + b*k2
-    // else:
-    //   k = (n-k1) + b(n-k2)
-    //     = n - (k1 + b*k2)
-    let secnonce_sum =
-        (secnonce.k1 + b * secnonce.k2).negate_if(crate::curve::parity(&adapted_nonce));
+    // k = k1 + b*k2
+    let secnonce_sum = secnonce.k1 + b * secnonce.k2;
 
     // s = k + e*a*d
     let partial_signature = secnonce_sum + (e * key_coeff * d);
@@ -105,16 +98,8 @@ pub fn sign_partial_adaptor<T: From<PartialSignature>>(
     // `s` is discarded, and the variable-time verifier would already have
     // leaked its timing.
     //
-    // s * G == ±(R1 + b * R2) + ±(e * a * P)
-    if !self_check_ct(
-        key_agg_ctx,
-        partial_signature,
-        pubkey,
-        &pubnonce,
-        b,
-        e,
-        adapted_nonce.into(),
-    ) {
+    // s * G == (R1 + b * R2) + e * a * P
+    if !self_check_ct(key_agg_ctx, partial_signature, pubkey, &pubnonce, b, e) {
         return Err(SigningError::SelfVerifyFail);
     }
 
@@ -158,7 +143,7 @@ pub fn sign_partial<T: From<PartialSignature>>(
 /// The partial signature check with constant-time arithmetic only, for a
 /// signer checking its own share before releasing it:
 ///
-/// `s * G == ±(R1 + b * R2) + ±(e * a * P)`
+/// `s * G == (R1 + b * R2) + e * a * P`
 fn self_check_ct(
     key_agg_ctx: &KeyAggContext,
     partial_signature: MaybeScalar,
@@ -166,15 +151,11 @@ fn self_check_ct(
     pubnonce: &PubNonce,
     b: MaybeScalar,
     e: MaybeScalar,
-    adapted_nonce: MaybePoint,
 ) -> bool {
     let Some(effective_pubkey) = key_agg_ctx.effective_pubkey::<MaybePoint>(pubkey) else {
         return false;
     };
-    let challenge_parity = crate::curve::parity(&key_agg_ctx.pubkey) ^ key_agg_ctx.parity_acc;
-    let expected = (pubnonce.R1 + b * pubnonce.R2)
-        .negate_if(crate::curve::parity_maybe(adapted_nonce))
-        + (e * effective_pubkey).negate_if(challenge_parity);
+    let expected = (pubnonce.R1 + b * pubnonce.R2) + e * effective_pubkey;
     partial_signature * G == expected
 }
 
@@ -214,51 +195,18 @@ mod self_check_tests {
             message,
         )
         .unwrap();
-        assert!(self_check_ct(
-            &ctx,
-            s,
-            pubkeys[0],
-            &pubnonces[0],
-            b,
-            e,
-            adapted_nonce
-        ));
+        assert!(self_check_ct(&ctx, s, pubkeys[0], &pubnonces[0], b, e));
         assert!(!self_check_ct(
             &ctx,
             s + MaybeScalar::one(),
             pubkeys[0],
             &pubnonces[0],
             b,
-            e,
-            adapted_nonce
+            e
         ));
-        assert!(!self_check_ct(
-            &ctx,
-            s,
-            pubkeys[1],
-            &pubnonces[0],
-            b,
-            e,
-            adapted_nonce
-        ));
-        assert!(!self_check_ct(
-            &ctx,
-            s,
-            pubkeys[0],
-            &pubnonces[1],
-            b,
-            e,
-            adapted_nonce
-        ));
+        assert!(!self_check_ct(&ctx, s, pubkeys[1], &pubnonces[0], b, e));
+        assert!(!self_check_ct(&ctx, s, pubkeys[0], &pubnonces[1], b, e));
         let stranger = Scalar::random(&mut rng) * G;
-        assert!(!self_check_ct(
-            &ctx,
-            s,
-            stranger,
-            &pubnonces[0],
-            b,
-            e,
-            adapted_nonce
-        ));
+        assert!(!self_check_ct(&ctx, s, stranger, &pubnonces[0], b, e));
     }
 }
