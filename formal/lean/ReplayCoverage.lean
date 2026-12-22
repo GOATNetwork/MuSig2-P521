@@ -45,7 +45,7 @@ theorem atReadOfTiming (x : Path u) (ok : accepted x) (sec : Secrets x.tape)
     rw [row.2.2 j pj lj,Nat.mod_mod,Nat.mod_eq_of_lt (raw p.key)]
     rw [Nat.mul_comm (x.tape.challenge p.key)]
   exact chronological x ok ⟨g.field.one,g.field.inv⟩ nr short digest roster ch
-    xs ys i part live fresh p rfl l known agree zero order
+    xs ys i part live fresh p rfl l known agree l.l out zero order
 
 #print axioms atReadOfTiming
 

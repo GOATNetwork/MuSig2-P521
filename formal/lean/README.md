@@ -323,6 +323,14 @@ and the clean logs. The proof uses the existing Secrets laws of Source.
   They trace the row to a successful finish and recover its coefficient.
   ReadTiming combines these facts with the order conditions below.
   ReplayCoverage now proves AtRead internally.
+* FreshKey proves that no delivered share has the winning challenge key.
+  The output port refuses a request whose roster names and message were
+  already signed, while the challenge key holds the aggregate point. List
+  entries and signed marks persist along the path. Without key reuse two
+  cached rosters with the same nonzero aggregate have the same names. A
+  delivery with the winning key would therefore have marked the winning
+  names and message before the output request, which then could not win.
+  A delivery cannot follow the output, since requests after it are inert.
 
 ### Remaining protocol obligations
 
@@ -341,7 +349,8 @@ even when the honest point occupies the fixed second column.
 ReplayFacts.timing concerns a winning first read with zero nonce residuals.
 For each relevant session it requires a nonzero pivot modulo the order.
 For every actual delivery in that session it requires prior membership
-at the cut, a distinct challenge key and proportional coordinates. For
+at the cut and proportional coordinates. The distinct challenge key is no
+longer an obligation. FreshKey derives it from the output request. For
 roster-supported slots it also requires membership before registration.
 Deriving these conditions for arbitrary protocol executions remains open.
 

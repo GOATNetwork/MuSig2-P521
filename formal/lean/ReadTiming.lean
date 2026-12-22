@@ -1,4 +1,4 @@
-import Delivery
+import FreshKey
 namespace Audit.Finite.Rows.Sessions
 open Audit.Concrete RosterProof
 variable {u : Budget}
@@ -7,11 +7,12 @@ set_option maxHeartbeats 2000000
 
 -- This condition concerns only actual share deliveries. It does not
 -- select a row, identify an owner or state a coefficient equality.
+-- That a delivery has another challenge key is proved in FreshKey.
 def Order (x : Path u) (p : Challenge.Cut) (l : Challenge.Registered) :=
   ∀ j < u.s, let a := 2*j+2
     (Challenge.inK l a = true ∨ p.nonce a ≠ 0) →
     Anchor p l a ∧ ∀ (w : Challenge.Prior) (r : Roster), Delivery x j w r →
-      w ∈ p.prior ∧ w.key ≠ p.key ∧
+      w ∈ p.prior ∧
       (if Challenge.inK l a then l.points.all (fun v => v (a+1) == w.b*v a%p.n)
        else p.nonce (a+1) == w.b*p.nonce a%p.n) = true ∧
       (Challenge.inK l a → BeforeList x l w)
@@ -36,7 +37,7 @@ theorem chronological (x : Path u) (ok : accepted x) (ar : Arithmetic x.tape)
     (active : (Challenge.before x xs i).2 = true)
     (p : Challenge.Cut) (ep : p = (Challenge.before x xs i).1)
     (l : Challenge.Registered) (known : Challenge.known p p.key.2.1 = some l)
-    (agree : Agrees x p l)
+    (agree : Agrees x p l) (won : Roster) (out : Output x p.key won)
     (zero : ∀ c (pc : 0 < c) (lc : c ≤ u.d), 1 < c → terminalCoeff x ok ar.one c pc lc = 0)
     (times : Order x p l) : Timely x p l := by
   intro j lj a needed
@@ -44,7 +45,8 @@ theorem chronological (x : Path u) (ok : accepted x) (ar : Arithmetic x.tape)
   obtain ⟨k,hk,slotEq⟩ := support x ok ar digest clean ch short xs ys i part live active
     p ep l known agree j lj anchor (zero _ _ _ (by omega))
   obtain ⟨w,r,del,prod⟩ := deliveredAt x j k hk slotEq
-  obtain ⟨hw,ne,slope,early⟩ := prior w r del
+  obtain ⟨hw,slope,early⟩ := prior w r del
+  have ne := deliveryKey x nr p.key won out j w r del
   obtain ⟨o,own,ro⟩ := deliveryFind x nr j w r del
   subst p
   rw [knownFrozen x nr xs ys i part live w hw] at own

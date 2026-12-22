@@ -320,7 +320,7 @@ private theorem activeOrder : Rows.Sessions.Order activeWin activeCut registered
     cases xs with
     | nil =>
       cases part
-      refine ⟨List.mem_cons_self,by decide +kernel,by decide +kernel,?_⟩
+      refine ⟨List.mem_cons_self,by decide +kernel,?_⟩
       intro h
       exact False.elim ((by decide +kernel : ¬ Challenge.inK registered 2) h)
     | cons b xs =>
