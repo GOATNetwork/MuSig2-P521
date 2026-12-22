@@ -824,24 +824,51 @@ mod encodings {
         /// Returns the binary serialization of `AggNonce`, which serializes
         /// both inner points into a fixed-length array.
         ///
+        /// libp521 has no encoding for infinity, and 66 zero bytes are the
+        /// finite point with `x = 0`. A point at infinity is written as the
+        /// header byte `0x7E` followed by zero bytes instead: all six reserved
+        /// bits set, which no point decoder accepts. Only
+        /// [`AggNonce::from_bytes`] reads it back, as infinity, and signing
+        /// then rejects the nonce.
         fn to_bytes(&self) -> Self::Serialized {
             let half = PUB_NONCE_SIZE / 2;
             let mut serialized = [0u8; PUB_NONCE_SIZE];
-            serialized[..half].clone_from_slice(&self.R1.serialize());
-            serialized[half..].clone_from_slice(&self.R2.serialize());
+            serialized[..half].clone_from_slice(&encode_column(&self.R1));
+            serialized[half..].clone_from_slice(&encode_column(&self.R2));
             serialized
         }
 
-        /// Parses an `AggNonce` from a serialized byte slice. This byte slice should
-        /// be 66 bytes long, and encode two compressed (possibly infinity) curve points.
+        /// Parses an `AggNonce` from a serialized byte slice: two packed
+        /// curve points, each possibly the infinity marker that
+        /// [`AggNonce::to_bytes`] writes.
         fn from_bytes(bytes: &[u8]) -> Result<Self, DecodeError<Self>> {
             if bytes.len() != PUB_NONCE_SIZE {
                 return Err(DecodeError::bad_length(bytes.len()));
             }
-            let R1 = MaybePoint::from_slice(&bytes[..PUB_NONCE_SIZE / 2])?;
-            let R2 = MaybePoint::from_slice(&bytes[PUB_NONCE_SIZE / 2..])?;
+            let R1 = decode_column(&bytes[..PUB_NONCE_SIZE / 2])?;
+            let R2 = decode_column(&bytes[PUB_NONCE_SIZE / 2..])?;
             Ok(AggNonce { R1, R2 })
         }
+    }
+
+    const INFINITY_HEADER: u8 = 0x7E;
+
+    fn encode_column(column: &MaybePoint) -> [u8; PUB_NONCE_SIZE / 2] {
+        match column {
+            MaybePoint::Valid(point) => point.serialize(),
+            MaybePoint::Infinity => {
+                let mut bytes = [0u8; PUB_NONCE_SIZE / 2];
+                bytes[0] = INFINITY_HEADER;
+                bytes
+            }
+        }
+    }
+
+    fn decode_column(bytes: &[u8]) -> Result<MaybePoint, secp::errors::InvalidPointBytes> {
+        if bytes[0] == INFINITY_HEADER && bytes[1..].iter().all(|&byte| byte == 0) {
+            return Ok(MaybePoint::Infinity);
+        }
+        Point::from_slice(bytes).map(MaybePoint::Valid)
     }
 
     impl_encoding_traits!(SecNonce, SEC_NONCE_SIZE);
@@ -928,24 +955,29 @@ mod width_tests {
             AggNonce::new(generator, MaybePoint::Infinity),
             AggNonce::new(MaybePoint::Infinity, MaybePoint::Infinity),
         ] {
-            // libp521 gives infinity no encoding: on P-521 its zero bytes are
-            // the finite point x = 0, and signing rejects an infinite column.
+            let bytes = agg.to_bytes();
+            assert_eq!(AggNonce::from_bytes(&bytes).unwrap(), agg);
+            assert_eq!(agg.to_string().parse::<AggNonce>().unwrap(), agg);
+            assert_eq!(agg.to_string().len(), 2 * PUB_NONCE_SIZE);
+            assert!(format!("{:?}", agg).contains("Infinity"));
 
-            {
-                let decoded = AggNonce::from_bytes(&agg.to_bytes()).unwrap();
-                assert!(matches!(decoded.R1, MaybePoint::Valid(_)));
-                assert!(matches!(decoded.R2, MaybePoint::Valid(_)));
-                assert_eq!(agg.to_string().len(), 2 * PUB_NONCE_SIZE);
-                continue;
-            }
-            #[allow(unreachable_code)]
-            {
-                assert_eq!(AggNonce::from_bytes(&agg.to_bytes()).unwrap(), agg);
-                assert_eq!(agg.to_string().parse::<AggNonce>().unwrap(), agg);
-                assert_eq!(agg.to_string().len(), 2 * PUB_NONCE_SIZE);
-                assert!(format!("{:?}", agg).contains("Infinity"));
+            let half = PUB_NONCE_SIZE / 2;
+            for (column, bytes) in [(agg.R1, &bytes[..half]), (agg.R2, &bytes[half..])] {
+                if column.is_infinity() {
+                    assert!(Point::from_slice(bytes).is_err());
+                    assert!(MaybePoint::from_slice(bytes).is_err());
+                }
             }
         }
+
+        let zeros = AggNonce::from_bytes(&[0u8; PUB_NONCE_SIZE]).unwrap();
+        assert!(matches!(zeros.R1, MaybePoint::Valid(_)));
+        assert!(matches!(zeros.R2, MaybePoint::Valid(_)));
+        assert_eq!(zeros.to_bytes(), [0u8; PUB_NONCE_SIZE]);
+
+        let mut marker_with_tail = AggNonce::new(MaybePoint::Infinity, generator).to_bytes();
+        marker_with_tail[1] = 1;
+        assert!(AggNonce::from_bytes(&marker_with_tail).is_err());
     }
 
     #[test]
@@ -957,8 +989,9 @@ mod width_tests {
         let q = Point::generator();
         let m = b"x = 0";
 
-        // The two nonces serialize alike, so they share a binding coefficient.
-        assert_eq!(infinite.to_bytes(), finite.to_bytes());
+        // The binding hash reads both columns as 66 zero bytes, so the two
+        // nonces share a coefficient, though they no longer serialize alike.
+        assert_ne!(infinite.to_bytes(), finite.to_bytes());
         let b_inf: MaybeScalar = infinite.nonce_coefficient(q, m);
         let b_fin: MaybeScalar = finite.nonce_coefficient(q, m);
         assert_eq!(b_inf, b_fin);

@@ -170,6 +170,11 @@ These come from keeping BIP-327's API. None affects an honest session.
   (`SigningError::InvalidAggregatedNonce`) instead of substituting `G` as
   BIP-327 does. The crate's `MaybePoint::Infinity` still serializes as 66 zero
   bytes, which then decode as that finite point: infinity has no encoding.
+  `AggNonce` does not use it. It writes an infinite column as the header byte
+  `0x7E` and 65 zero bytes, which no point decoder accepts and only
+  `AggNonce::from_bytes` reads back, as infinity. The receiver then sees the
+  nonce the aggregator saw and rejects it. This marker is the crate's, not
+  libp521's.
 - **Zero nonces become one**, as elsewhere in the crate, where libp521
   rejects them. The probability is 2^-521.
 - **Single-signer signing does not verify itself.** libp521's `Sign` checks
