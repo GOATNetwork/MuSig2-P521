@@ -463,8 +463,8 @@ separately. Repeated keys can share a weight address across columns.
 OneMore.lean proves the call bound of the one-more experiment. The
 logarithm is applied to a request-dependent point only when a share is
 delivered. `logCalls` shows that an accepted path delivers at most s
-shares, fewer than the 2s+1 challenger points. The experiment itself is
-still not a separate object with its own oracle.
+shares. The completion step makes further calls, which Oracle.lean
+counts.
 
 Plain.lean writes the experiment of the paper directly: each request is
 answered from the four oracle functions, the live sessions and the set
@@ -475,14 +475,23 @@ recomputation, and that it keeps them so. `realPlain` concludes that
 the real experiment used in the proofs gives every adversary policy the
 same requests, answers and win bit as the direct one. `plainSecurity`
 restates `boundedSecurity` with the win event of the direct experiment.
-`oneMoreWin` is success in the one-more experiment: every challenger
-logarithm is output after fewer deliveries than challenger points.
 `shareOnly` shows that the share function, which stands for the
 logarithm oracle, is consulted only on a step that delivers a share.
-`oneMoreSecurity` is the inequality between the direct win event and
-`oneMoreWin`. The oracles are
-functions fixed in advance in both. Sampling them on demand is not
-modelled.
+`oneMoreWin` and `oneMoreSecurity` count delivered shares only and are
+superseded by Oracle.lean. The oracles are functions fixed in advance in
+both experiments. Sampling them on demand is not modelled.
+
+Oracle.lean treats the logarithm as an oracle of the solver. The solver
+applies it in two places: once for each delivered share, and once for
+each column that the final completion fills in. `withLog t O` is the
+tape whose logarithm is the function O, and `queries x` lists the points
+at which the run on x applies it, in both places. `oracleLocal` shows
+that an oracle agreeing with the logarithm on `queries x` gives the same
+run, the same output and the same list, so the run reads the oracle
+nowhere else. `oracleCalls` shows that an accepted run lists at most 2s
+points, fewer than the 2s+1 challenger points. `oracleWin` is success in
+the one-more experiment with every call counted, and `oracleSecurity` is
+the inequality between the direct win event and `oracleWin`.
 
 Proth.lean and Scalars.lean give a concrete group. Proth.lean proves
 Proth's criterion from a pigeonhole lemma and modular squaring, with no
