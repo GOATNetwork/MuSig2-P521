@@ -43,7 +43,7 @@ fn run_session(signers: usize, message: &[u8]) -> Result<(), String> {
     // Round 2: partial signatures, each verified by its producer.
     let psigs: Vec<PartialSignature> = seckeys
         .into_iter()
-        .zip(secnonces.into_iter())
+        .zip(secnonces)
         .enumerate()
         .map(|(i, (sk, sn))| {
             sign_partial(&keyagg, sk, sn, &aggnonce, message)
@@ -105,7 +105,6 @@ party_count_test!(session_of_21_parties, 21);
 
 /// One test per party count, so a failure names the size that broke and the
 /// harness reports each count separately.
-
 /// The aggregate public key must be distinct for distinct party sets. A
 /// collision would mean the key-aggregation coefficient is not binding the
 /// participant list.

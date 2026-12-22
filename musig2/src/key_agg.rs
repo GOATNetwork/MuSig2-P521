@@ -497,8 +497,10 @@ impl BinaryEncoding for KeyAggContext {
         }
 
         let pubkeys: Vec<Point> = bytes[cursor..]
-            .chunks_exact(crate::widths::POINT)
-            .map(Point::from_slice)
+            .as_chunks::<{ crate::widths::POINT }>()
+            .0
+            .iter()
+            .map(|chunk| Point::from_slice(chunk))
             .collect::<Result<_, _>>()?;
 
         let key_agg_ctx = KeyAggContext::new(pubkeys)?;

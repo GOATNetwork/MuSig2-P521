@@ -69,7 +69,7 @@ fn merged_combination_holds<R: rand::RngCore + rand::CryptoRng>(
         } else {
             batch_weight(rng)
         };
-        lhs += weight * MaybeScalar::from(session.partial_signatures[i]);
+        lhs += weight * session.partial_signatures[i];
         let nonce = &session.pubnonces[i];
         terms.push((MaybePoint::from(nonce.R1), weight));
         terms.push((MaybePoint::from(nonce.R2), weight * ctx.values.b));
@@ -122,7 +122,7 @@ fn session_combination_holds<R: rand::RngCore + rand::CryptoRng>(
         } else {
             batch_weight(rng)
         };
-        lhs += weight * MaybeScalar::from(session.partial_signatures[i]);
+        lhs += weight * session.partial_signatures[i];
         let nonce = &session.pubnonces[i];
         r1.push((MaybePoint::from(nonce.R1), weight));
         r2.push((MaybePoint::from(nonce.R2), weight));
@@ -198,7 +198,7 @@ mod tests {
         let items: Vec<(usize, usize)> = (0..6).map(|i| (0, i)).collect();
 
         let mut tampered = psigs.clone();
-        tampered[4] = tampered[4] + MaybeScalar::one();
+        tampered[4] += MaybeScalar::one();
         let mut swapped = psigs.clone();
         swapped.swap(1, 2);
         let mut wrong_key = pubkeys.clone();

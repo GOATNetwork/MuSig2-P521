@@ -104,7 +104,7 @@ fn bench_committee(c: &mut Criterion) {
     });
 
     let mut faulty = psigs.clone();
-    faulty[37] = musig2::secp::MaybeScalar::from(faulty[37]) + musig2::secp::MaybeScalar::one();
+    faulty[37] += musig2::secp::MaybeScalar::one();
 
     group.bench_function("identify_one_fault_individually", |b| {
         let mut rng = rand::thread_rng();

@@ -81,7 +81,6 @@ fn vartime_matches_constant_time() {
 ///  --lib msm_timing -- --ignored --nocapture`
 #[test]
 #[ignore]
-
 fn msm_timing() {
     use std::time::Instant;
     let mut rng = rand::thread_rng();
@@ -132,7 +131,7 @@ fn dispatch_boundary_matches_constant_time() {
         logs.push(d);
         points.push(p);
         d += MaybeScalar::from(q);
-        p = p + qg;
+        p += qg;
     }
     for short in [false, true] {
         let scalars: Vec<MaybeScalar> = (0..t + 1)
@@ -202,13 +201,13 @@ fn pippenger_with_short_and_mixed_scalars() {
         logs.push(d);
         points.push(p);
         d += MaybeScalar::from(q);
-        p = p + qg;
+        p += qg;
     }
     let scalar_of_width = |bits: usize, rng: &mut rand::rngs::ThreadRng| -> MaybeScalar {
         let mut bytes = [0u8; crate::SCALAR_BYTES];
         let full = bits / 8;
         rand::RngCore::fill_bytes(rng, &mut bytes[crate::SCALAR_BYTES - full..]);
-        if bits % 8 != 0 {
+        if !bits.is_multiple_of(8) {
             bytes[crate::SCALAR_BYTES - full - 1] = rand::Rng::gen::<u8>(rng) >> (8 - bits % 8);
         }
         // Force the top bit, so the width is exact.

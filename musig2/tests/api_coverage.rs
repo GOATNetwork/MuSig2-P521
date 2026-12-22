@@ -8,8 +8,8 @@ use musig2::errors::{
 };
 use musig2::secp::{MaybePoint, MaybeScalar, Point, Scalar};
 use musig2::{
-    verify_batch, AdaptorSignature, AggNonce, BatchVerificationRow, FirstRound, KeyAggContext,
-    LiftedSignature, PartialSignature, PubNonce, SecNonceSpices, SecondRound,
+    verify_batch, AggNonce, BatchVerificationRow, FirstRound, KeyAggContext, LiftedSignature,
+    PartialSignature, PubNonce, SecNonceSpices, SecondRound,
 };
 
 fn key(i: u8) -> Scalar {
@@ -398,7 +398,7 @@ fn serde_round_trips_as_hex_in_json() {
     let sig: LiftedSignature = musig2::sign_solo(seckeys[0], message, seed(5));
     check(&sig, hex(&sig.to_bytes()));
     check(&sig.compact(), hex(&sig.compact().to_bytes()));
-    let pre: AdaptorSignature = sig.encrypt(key(31));
+    let pre: musig2::AdaptorSignature = sig.encrypt(key(31));
     check(&pre, hex(&pre.to_bytes()));
 
     let from_json: LiftedSignature =

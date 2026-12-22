@@ -23,7 +23,6 @@ use lincomb::{pippenger_window, wnaf};
 /// [`MaybePoint::lincomb_vartime_slice`], each on its own, for benchmarks
 /// and tests. Not a stable API.
 #[doc(hidden)]
-
 pub mod msm {
     use crate::{MaybePoint, MaybeScalar};
 

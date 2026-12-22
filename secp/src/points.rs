@@ -67,10 +67,10 @@ impl Point {
     ///
     /// The result is [`UNCOMPRESSED_POINT_BYTES`] long.
     pub fn serialize_uncompressed(&self) -> [u8; UNCOMPRESSED_POINT_BYTES] {
-        return {
+        {
             let encoded_point = self.inner.to_sec1_point(false);
             <[u8; UNCOMPRESSED_POINT_BYTES]>::try_from(encoded_point.as_bytes()).unwrap()
-        };
+        }
     }
 
     /// Parses a non-infinity point from a given byte slice, which can be either
@@ -91,7 +91,7 @@ impl Point {
     /// Returns `subtle::Choice::from(0)` if the point's Y-coordinate is even, or
     /// `subtle::Choice::from(1)` if the Y-coordinate is odd.
     pub fn parity(&self) -> subtle::Choice {
-        return self.inner.as_affine().y_is_odd();
+        self.inner.as_affine().y_is_odd()
     }
 
     /// Returns `true` if the point's Y-coordinate is even, or `false` if the Y-coordinate is odd.
@@ -109,7 +109,7 @@ impl Point {
     /// `subtle::Choice::from(0)` indicating even parity.
     pub fn with_parity(self, parity: subtle::Choice) -> Self {
         let inner = {
-            let mut affine = self.inner.as_affine().clone();
+            let mut affine = *self.inner.as_affine();
             let should_negate = affine.y_is_odd() ^ parity;
             affine.conditional_assign(&(-affine), should_negate);
             p521::PublicKey::from_affine(affine).unwrap()
@@ -135,14 +135,14 @@ impl Point {
     /// the point for which the X-coordinate is represented by `x_bytes_hex`, and the
     /// Y-coordinate is even.
     pub fn lift_x_hex(x_bytes_hex: &str) -> Result<Point, InvalidPointString> {
-        return {
+        {
             // Decode into a buffer sized for the active backend.
             let mut x_bytes = [0u8; crate::SCALAR_BYTES];
 
             base16ct::mixed::decode(x_bytes_hex, &mut x_bytes).map_err(|_| InvalidPointString)?;
 
             Point::lift_x(&x_bytes).map_err(|_| InvalidPointString)
-        };
+        }
     }
 
     /// Aggregate an iterator of points together by simple summation.
@@ -153,7 +153,7 @@ impl Point {
     where
         T: std::borrow::Borrow<Point>,
     {
-        return {
+        {
             let affine = points
                 .into_iter()
                 .map(|p| p.borrow().inner.to_projective())
@@ -163,7 +163,7 @@ impl Point {
             p521::PublicKey::try_from(affine)
                 .map(MaybePoint::from)
                 .unwrap_or(MaybePoint::Infinity)
-        };
+        }
     }
 
     /// Negates the point in constant-time if the given parity bit is a 1.
@@ -447,7 +447,7 @@ mod conversions {
 
             impl From<Point> for p521::PublicKey {
                 fn from(point: Point) -> Self {
-                    return point.inner;
+                    point.inner
                 }
             }
 
@@ -512,15 +512,15 @@ mod conversions {
 
             impl From<p521::AffinePoint> for MaybePoint {
                 fn from(affine_point: p521::AffinePoint) -> Self {
-                    return Point::try_from(affine_point)
+                    Point::try_from(affine_point)
                         .map(MaybePoint::Valid)
-                        .unwrap_or(MaybePoint::Infinity);
+                        .unwrap_or(MaybePoint::Infinity)
                 }
             }
 
             impl From<Point> for p521::AffinePoint {
                 fn from(point: Point) -> Self {
-                    return p521::AffinePoint::from(p521::PublicKey::from(point));
+                    p521::AffinePoint::from(p521::PublicKey::from(point))
                 }
             }
 
@@ -837,12 +837,12 @@ impl ConditionallySelectable for Point {
     /// information about the value of either point will be leaked.
     #[inline]
     fn conditional_select(&a: &Self, &b: &Self, choice: subtle::Choice) -> Self {
-        return {
+        {
             let mut nonidentity = a.inner.to_nonidentity();
             nonidentity.conditional_assign(&b.inner.to_nonidentity(), choice);
             let inner = p521::PublicKey::from(nonidentity);
             Point { inner }
-        };
+        }
     }
 }
 
@@ -852,14 +852,14 @@ impl ConditionallySelectable for MaybePoint {
     /// information about the content of a non-infinity point will be leaked
     #[inline]
     fn conditional_select(&a: &Self, &b: &Self, choice: subtle::Choice) -> Self {
-        return {
+        {
             let mut affine = match a {
                 MaybePoint::Infinity => p521::AffinePoint::IDENTITY,
-                MaybePoint::Valid(point) => point.inner.as_affine().clone(),
+                MaybePoint::Valid(point) => *point.inner.as_affine(),
             };
             let b_affine = match b {
                 MaybePoint::Infinity => p521::AffinePoint::IDENTITY,
-                MaybePoint::Valid(point) => point.inner.as_affine().clone(),
+                MaybePoint::Valid(point) => *point.inner.as_affine(),
             };
             affine.conditional_assign(&b_affine, choice);
 
@@ -871,7 +871,7 @@ impl ConditionallySelectable for MaybePoint {
                 .map(p521::PublicKey::from)
                 .map(MaybePoint::from)
                 .unwrap_or(MaybePoint::Infinity)
-        };
+        }
     }
 }
 

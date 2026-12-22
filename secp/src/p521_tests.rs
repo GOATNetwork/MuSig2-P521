@@ -200,7 +200,7 @@ fn the_overshoot_makes_naive_draws_fail() {
     let overshoot = width_bits - 521;
     assert_eq!(overshoot, 7);
 
-    let p_exceeds = 1.0 - 2f64.powi(-(overshoot as i32));
+    let p_exceeds = 1.0 - 2f64.powi(-overshoot);
     assert!(
         (p_exceeds - 0.9921875).abs() < 1e-9,
         "expected ~99.2%, got {p_exceeds}"

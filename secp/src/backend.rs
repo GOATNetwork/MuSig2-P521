@@ -16,9 +16,7 @@ pub(crate) fn scalar_from_be(bytes: &[u8]) -> Option<Scalar> {
     let fb = p521::FieldBytes::try_from(bytes).ok()?;
     // Reduce modulo the group order, not the field prime.
     let s = <p521::Scalar as Reduce<p521::FieldBytes>>::reduce(&fb);
-    p521::NonZeroScalar::new(s.into())
-        .into_option()
-        .map(Scalar::from)
+    p521::NonZeroScalar::new(s).into_option().map(Scalar::from)
 }
 
 /// P-521 scalar width. 521 bits is not a multiple of 8, so this rounds up to
@@ -126,7 +124,7 @@ impl MaybeScalar {
         use p521::elliptic_curve::ops::Reduce;
         let fb = p521::FieldBytes::from(*z_bytes);
         let s = <p521::Scalar as Reduce<p521::FieldBytes>>::reduce(&fb);
-        match p521::NonZeroScalar::new(s.into()).into_option() {
+        match p521::NonZeroScalar::new(s).into_option() {
             Some(nz) => Self::from(Scalar::from(nz)),
             None => Self::Zero,
         }
@@ -148,7 +146,7 @@ impl From<u128> for MaybeScalar {
         use p521::elliptic_curve::ops::Reduce;
         let fb = p521::FieldBytes::from(arr);
         let s = <p521::Scalar as Reduce<p521::FieldBytes>>::reduce(&fb);
-        match p521::NonZeroScalar::new(s.into()).into_option() {
+        match p521::NonZeroScalar::new(s).into_option() {
             Some(nz) => MaybeScalar::from(Scalar::from(nz)),
             None => MaybeScalar::Zero,
         }

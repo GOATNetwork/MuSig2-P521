@@ -27,7 +27,7 @@ fn run_session(signers: usize, message: &[u8]) -> Result<(), String> {
 
     let psigs: Vec<PartialSignature> = seckeys
         .into_iter()
-        .zip(secnonces.into_iter())
+        .zip(secnonces)
         .enumerate()
         .map(|(i, (sk, sn))| {
             sign_partial(&keyagg_ctx, sk, sn, &aggnonce, message)

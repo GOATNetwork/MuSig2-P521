@@ -78,6 +78,7 @@ required-features = ["rand"]
 [[bench]]
 name = "protocol"
 harness = false
+required-features = ["rand"]
 
 [[bench]]
 name = "committee"

@@ -318,7 +318,7 @@ impl<'snb> SecNonceBuilder<'snb> {
     /// [BIP327](https://github.com/bitcoin/bips/blob/master/bip-0327.mediawiki),
     /// except in the extremely unlikely case of a hash reducing to zero.
     pub fn build(self) -> SecNonce {
-        return self.build_libp521();
+        self.build_libp521()
     }
 
     /// libp521 draft 4 NonceGen. The mode follows from what was supplied:

@@ -211,7 +211,7 @@ mod tests {
                 })
                 .collect();
             if j == 1 {
-                psigs[2] = psigs[2] + MaybeScalar::one();
+                psigs[2] += MaybeScalar::one();
             }
             sessions_data.push((message, aggnonce, pubnonces, psigs));
         }

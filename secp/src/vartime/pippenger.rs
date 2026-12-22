@@ -4,7 +4,6 @@ use crate::{MaybePoint, MaybeScalar};
 
 /// From this many terms, [`MaybePoint::lincomb_vartime_slice`] uses Pippenger's
 /// method instead of interleaved wNAF.
-
 pub(super) const PIPPENGER_THRESHOLD: usize = 512;
 
 /// Pippenger's bucket method over signed `window`-bit digits.
@@ -15,7 +14,6 @@ pub(super) const PIPPENGER_THRESHOLD: usize = 512;
 /// mixed addition per term plus about `2^window` additions to fold the
 /// buckets, and all windows share one chain of doublings. Only the bits up
 /// to the widest scalar's length are recoded.
-
 pub(crate) fn pippenger(terms: &[(MaybePoint, MaybeScalar)], window: usize) -> MaybePoint {
     #[allow(unused_imports)]
     use p521::elliptic_curve::{group::Group as _, PrimeField as _};
@@ -97,7 +95,6 @@ pub(crate) fn pippenger(terms: &[(MaybePoint, MaybeScalar)], window: usize) -> M
 }
 
 /// The bit length of a big-endian scalar encoding.
-
 pub(super) fn significant_bits(repr: &[u8]) -> usize {
     match repr.iter().position(|&b| b != 0) {
         Some(i) => 8 * (repr.len() - i) - repr[i].leading_zeros() as usize,

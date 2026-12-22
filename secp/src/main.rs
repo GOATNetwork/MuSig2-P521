@@ -6,7 +6,7 @@ use std::{env, process};
 
 fn usage() {
     println!("Usage:");
-    println!("");
+    println!();
     println!("-- Scalar operations --");
 
     #[cfg(feature = "cli-rng")]
@@ -14,7 +14,7 @@ fn usage() {
     println!("  secp scalar add <scalar> [<scalar>...]    Sum two or more scalars.");
     println!("  secp scalar mul <scalar> [<scalar>...]    Multiply two or more scalars.");
 
-    println!("");
+    println!();
     println!("-- Point operations --");
     #[cfg(feature = "cli-rng")]
     println!("  secp scalar gen                           Generate a random point.");
@@ -22,9 +22,9 @@ fn usage() {
     println!(
         "  secp point mul <point> [<scalar>...]      Multiply a point by one or more scalars."
     );
-    println!("");
+    println!();
     println!("-- Formats --");
-    println!("");
+    println!();
     let point_example = format!("{:x}", Point::generator());
     let scalar_example = format!(
         "{:0>width$}",
@@ -35,26 +35,26 @@ fn usage() {
         "Points are represented in {}-byte compressed hex format. Example:",
         secp::COMPRESSED_POINT_BYTES
     );
-    println!("");
+    println!();
     println!("  {}", point_example);
-    println!("");
+    println!();
     println!(
         "Scalars are represented in {}-byte hex format. Example:",
         secp::SCALAR_BYTES
     );
-    println!("");
+    println!();
     println!("  {}", scalar_example);
-    println!("");
+    println!();
     println!("Prepending a minus sign '-' in front of a point or scalar will negate it. Example:");
-    println!("");
+    println!();
     println!("  -{}", point_example);
-    println!("");
+    println!();
     println!("-- Special values --");
-    println!("");
+    println!();
     println!("- The values '0', '1', or '-1' may be substituted for any scalar.");
     println!("- The value 'G' may be substituted for any point to represent the P-521 base point.");
     println!("- The value '0' may be substituted for any point to represent the additive identity point (infinity).");
-    println!("");
+    println!();
 }
 
 enum Error {

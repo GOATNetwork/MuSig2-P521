@@ -66,7 +66,7 @@ mod inner_operator_impl {
     impl std::ops::Mul<Scalar> for Scalar {
         type Output = Scalar;
         fn mul(self, other: Scalar) -> Self::Output {
-            return Scalar::from(self.inner * other.inner);
+            Scalar::from(self.inner * other.inner)
         }
     }
 
@@ -74,13 +74,13 @@ mod inner_operator_impl {
     impl std::ops::Mul<Scalar> for Point {
         type Output = Point;
         fn mul(self, scalar: Scalar) -> Self::Output {
-            return {
+            {
                 let nonidentity =
                     p521::elliptic_curve::point::NonIdentity::new(self.inner.to_projective())
                         .unwrap();
                 let inner = p521::PublicKey::from(nonidentity * scalar.inner);
                 Point::from(inner)
-            };
+            }
         }
     }
     /// `Scalar` * `Point`
@@ -113,9 +113,7 @@ mod inner_operator_impl {
     impl std::ops::Neg for Point {
         type Output = Point;
         fn neg(self) -> Self::Output {
-            return Point::from(
-                p521::PublicKey::from_affine(-self.inner.as_affine().clone()).unwrap(),
-            );
+            Point::from(p521::PublicKey::from_affine(-*self.inner.as_affine()).unwrap())
         }
     }
     impl std::ops::Neg for MaybePoint {
@@ -263,7 +261,7 @@ macro_rules! implement_binary_ops {
 /// - `$opfunc` is the function identifier for the trait.
 /// - `$lhs_type` and `$rhs_type` are types to implement the trait on.
 /// - `$operator` is the binary operator which is being implemented. This is used
-///    to invoke the actual binary operator.
+///   to invoke the actual binary operator.
 macro_rules! implement_assign_ops {
     (
         $opname:ident, $opfunc:ident, // AddAssign, add_assign,
