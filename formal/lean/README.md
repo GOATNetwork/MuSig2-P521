@@ -466,6 +466,17 @@ delivered. `logCalls` shows that an accepted path delivers at most s
 shares, fewer than the 2s+1 challenger points. The experiment itself is
 still not a separate object with its own oracle.
 
+Plain.lean writes the experiment of the paper directly: each request is
+answered from the four oracle functions, the live sessions and the set
+of delivered pairs, with no table of earlier results. `dispatchPlain`
+shows that the ledger-based handler returns the same tag, answer and
+delivered set whenever its stored lists and bindings equal their
+recomputation, and that it keeps them so. `realPlain` concludes that
+the real experiment used in the proofs gives every adversary policy the
+same requests, answers and win bit as the direct one. The oracles are
+functions fixed in advance in both. Sampling them on demand is not
+modelled.
+
 The hypotheses that remain describe the group and the adversary class.
 A prime-order group gives the `Group` laws. `Admissible` is the typed
 algebraic adversary with reduced coefficients and a nonidentity first
