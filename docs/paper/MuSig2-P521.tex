@@ -1082,7 +1082,10 @@ same requests, answers and win bit as the experiment of
 Section~\ref{sec:2} written directly from the four functions.
 
 Four items remain outside the formal statements. The group
-is not instantiated with secp521r1. The four functions are fixed
+is not instantiated with secp521r1. The development does construct
+one concrete group satisfying all the laws it uses, the integers
+modulo the 521-bit prime $65315\cdot2^{505}+1$, whose primality it
+proves by Proth's criterion. The four functions are fixed
 in advance in both experiments, and drawing their values on demand
 is not modelled. For the AOMDL experiment the development states
 the success event, namely that every challenger logarithm is output
