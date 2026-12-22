@@ -463,8 +463,8 @@ separately. Repeated keys can share a weight address across columns.
 OneMore.lean proves the call bound of the one-more experiment. The
 logarithm is applied to a request-dependent point only when a share is
 delivered. `logCalls` shows that an accepted path delivers at most s
-shares, fewer than the 2s+1 challenger points. The experiment itself is
-still not a separate object with its own oracle.
+shares. The completion step makes further calls, which Oracle.lean
+counts.
 
 Plain.lean writes the experiment of the paper directly: each request is
 answered from the four oracle functions, the live sessions and the set
@@ -475,14 +475,58 @@ recomputation, and that it keeps them so. `realPlain` concludes that
 the real experiment used in the proofs gives every adversary policy the
 same requests, answers and win bit as the direct one. `plainSecurity`
 restates `boundedSecurity` with the win event of the direct experiment.
-`oneMoreWin` is success in the one-more experiment: every challenger
-logarithm is output after fewer deliveries than challenger points.
 `shareOnly` shows that the share function, which stands for the
 logarithm oracle, is consulted only on a step that delivers a share.
-`oneMoreSecurity` is the inequality between the direct win event and
-`oneMoreWin`. The oracles are
-functions fixed in advance in both. Sampling them on demand is not
-modelled.
+`oneMoreWin` and `oneMoreSecurity` count delivered shares only and are
+superseded by Oracle.lean. The four hash functions are tables fixed in
+advance in both experiments.
+
+Oracle.lean treats the logarithm as an oracle of the solver. The solver
+applies it in two places: once for each delivered share, and once for
+each column that the final completion fills in. `withLog t O` is the
+tape whose logarithm is the function O, and `queries x` lists the points
+at which the run on x applies it, in both places. `oracleLocal` shows
+that an oracle agreeing with the logarithm on `queries x` gives the same
+run, the same output and the same list, so the run reads the oracle
+nowhere else. `oracleCalls` shows that an accepted run lists at most 2s
+points, fewer than the 2s+1 challenger points. `oracleWin` is success in
+the one-more experiment with every call counted, and `oracleSecurity` is
+the inequality between the direct win event and `oracleWin`.
+
+Lazy.lean relates tables fixed in advance to sampling on demand, for any
+reader that asks for table entries one at a time with each choice
+depending on the answers so far. `Lazy` lists the transcripts of the
+experiment in which a fresh address draws a uniform value and a repeated
+address returns the stored one, and `price` is the product of the widths
+of a transcript's fresh draws. `lazy` shows that each such transcript
+occurs on exactly a 1/price share of the tables, `eagerLazy` that every
+transcript under a table is one of them, and `lazyLaw` combines the two.
+An address outside the sampled set answers 0 in both, as the tables do.
+
+Reader.lean applies this to the experiment. `Prog` is a program that
+reads table entries one at a time, `Prog.reader` its next-address
+function, and `Prog.transcript` shows that after as many reads as the
+program's depth the transcript determines the result. `playM` is the
+experiment of Plain.lean written as such a program over the four hash
+tables; `evalPlay` shows that running it on a table is `Plain.play` on
+the tape with those tables, and `depthPlay` bounds its reads by
+fuel · (N+3). `onDemand` concludes that the run of the direct experiment
+is a function of the transcript of its reads and that every transcript
+has the probability that drawing each fresh entry on demand gives it.
+`worldOnDemand` states this on a world of the instance, with a program
+that depends on the challenger points and not on the table. The
+challenger points themselves are drawn before the run in both
+experiments.
+
+Encoding.lean covers the wire encoding of the four hash inputs: a domain
+prefix, a length-framed tag, the output length, and length-framed
+fields, with points on 66 bytes and a list as one field of 66-byte
+entries. `encodeInj` shows that two typed addresses of the stated widths
+with the same encoding are equal, given four distinct tags. `compactInj`
+shows that the compact point encoding determines the coordinate and the
+parity. The typed game is still the object of the theorem. Nothing here
+turns an algorithm that hashes arbitrary byte strings into a typed one,
+and the paper claims no such transformation.
 
 Proth.lean and Scalars.lean give a concrete group. Proth.lean proves
 Proth's criterion from a pigeonhole lemma and modular squaring, with no
@@ -495,6 +539,19 @@ for this group, and `scalarsSession` is the signing-session instance
 with no hypothesis on the group left. This shows the group laws are
 satisfiable at the stated size. It is not secp521r1, whose order is a
 different prime.
+
+P521.lean does the same for the group order n of secp521r1.
+`Modular.group` is the integers modulo any prime n with 2^528 ≤ 129 n,
+and `Modular.security` is the general endpoint for it when 2^512 ≤ n.
+`p521` is the order of secp521r1, with the two size conditions checked
+by the kernel. `p521Security` is the reduction inequality for this
+group. It takes the primality of `p521` as a hypothesis, and that is not
+proved here: n − 1 is 2^3 · 7 · 11 · 1283 times a 502-bit composite and
+n + 1 is 2 · 3^2 · 5^2 times a 513-bit composite, so neither supports a
+proof of the kind used for the Proth prime, and a certificate by
+elliptic curves needs their group law and Hasse's bound. The curve's
+point arithmetic is not modelled either. A point is an opaque name with
+a logarithm, as everywhere in the model.
 
 The hypotheses that remain describe the group and the adversary class.
 A prime-order group gives the `Group` laws. `Admissible` is the typed

@@ -1081,20 +1081,37 @@ which keeps a ledger of earlier results, gives every adversary the
 same requests, answers and win bit as the experiment of
 Section~\ref{sec:2} written directly from the four functions.
 
-Four items remain outside the formal statements. The group
-is not instantiated with secp521r1. The development does construct
-one concrete group satisfying all the laws it uses, the integers
-modulo the 521-bit prime $65315\cdot2^{505}+1$, whose primality it
-proves by Proth's criterion. The four functions are fixed
-in advance in both experiments, and drawing their values on demand
-is not modelled. For the AOMDL experiment the development states
-the success event, namely that every challenger logarithm is output
-after at most $s$ logarithm calls, and proves the inequality for
-it. It also proves that the logarithm oracle is consulted only on a
-step that delivers a share. The oracle is not a separately
-instrumented object. Finally, the byte encoding of
-Appendix~\ref{sec:D} is not modelled, and the machine charges do
-not describe a compiled binary.
+For the AOMDL experiment the development treats the logarithm as an
+oracle of the solver. It records the points at which a run applies the
+oracle, one for each delivered share and one for each column filled in
+by the final completion. It proves that an oracle agreeing with the
+logarithm at the recorded points yields the same run and the same
+output, that a run within the budgets records at most $2s$ points, and
+the inequality above with the success event that every challenger
+logarithm is output after fewer than $2s+1$ recorded calls.
+
+The four functions are fixed in advance in the experiments above.
+The development also writes the experiment of Section~\ref{sec:2} as a
+program that reads their values one at a time, and proves that its run
+is determined by the transcript of these reads and that every
+transcript has the same probability under functions fixed in advance
+as when each fresh value is drawn uniformly on demand.
+
+Two items remain outside the formal statements. The first concerns
+the group. The development constructs one concrete group satisfying
+all the laws it uses, the integers modulo the 521-bit prime
+$65315\cdot2^{505}+1$, whose primality it proves by Proth's criterion.
+It also states the inequality for the integers modulo the order $n$
+of secp521r1, with the primality of $n$ as a hypothesis. That
+primality is not proved: beyond small primes, $n-1$ and $n+1$ each
+leave a composite cofactor of about 500 bits that we did not factor,
+which rules out a proof of the same kind. In both cases a point is an
+opaque name with a logarithm, and the arithmetic of the curve is not
+modelled. The second concerns bytes. The statements are about the
+typed game. For the byte encoding of Appendix~\ref{sec:D} the
+development proves only that typed addresses with the same encoding
+are equal. It has no byte-level adversary, in line with that appendix,
+and the machine charges do not describe a compiled binary.
 
 \subsection{Conditional work at one-half success}
 Fix $\mathcal R$ and $w$ as above, with $\Delta<1/2$.
@@ -1282,7 +1299,8 @@ Require $|d|=64$, the roster rules in Section~\ref{sec:1} and exact round-trip
 encoding of each nonidentity group element. Messages are opaque.
 Lengths uniquely delimit the fields, fixed widths delimit the list,
 and the coordinate and parity specify a unique point. Thus each
-recognized string names exactly one typed address. The typed domain includes identities for oracle bookkeeping.
+recognized string names exactly one typed address. The Lean development
+proves this uniqueness for the framing above, given four distinct tags. The typed domain includes identities for oracle bookkeeping.
 This encoding claim concerns nonidentity point fields only.
 
 
