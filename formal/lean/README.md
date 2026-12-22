@@ -376,15 +376,17 @@ membership test alone does not imply it. This point has a random weight
 even when the honest point occupies the fixed second column.
 
 ReplayFacts.timing concerns a winning first read with zero nonce residuals.
-For each relevant session it requires a nonzero pivot modulo the order.
-It requires the second nonce coordinate of the session to be reduced
-modulo the order, in every roster point for a roster-supported slot and
-in the challenge nonce otherwise. A nested challenge has a reduced nonce
-by construction. A direct challenge and a roster point carry the vector
-the request supplied. No condition on deliveries remains. FreshKey,
-PriorCut, SlopeCut and ListCut derive the distinct challenge key, prior
-membership at the cut, proportional coordinates and membership before
-registration.
+A session is relevant when its first nonce coordinate is nonzero in some
+roster point or in the challenge nonce. For each relevant session it
+requires both nonce coordinates to be reduced modulo the order, in every
+roster point for a roster-supported slot and in the challenge nonce
+otherwise. A nested challenge has a reduced nonce by construction. A
+direct challenge and a roster point carry the vector the request
+supplied. Nothing else remains in this condition. The nonzero pivot
+modulo the order follows in ReadTiming from the reduced first coordinate.
+FreshKey, PriorCut, SlopeCut and ListCut derive the distinct challenge
+key, prior membership at the cut, proportional coordinates and membership
+before registration.
 
 Model.Distinct quantifies over all product tapes and live fresh roster
 registrations. It requires distinct public key names within each such

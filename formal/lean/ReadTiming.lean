@@ -12,11 +12,34 @@ set_option maxHeartbeats 2000000
 -- Proportional coordinates are proved in SlopeCut. They need the second
 -- coordinate of the session to be reduced modulo the order.
 -- That the binding precedes the registration is proved in ListCut.
+-- What remains is that both nonce coordinates of a relevant session
+-- are reduced modulo the order. The nonzero pivot follows below.
 def Order (_x : Path u) (p : Challenge.Cut) (l : Challenge.Registered) :=
   ∀ j < u.s, let a := 2*j+2
     (Challenge.inK l a = true ∨ p.nonce a ≠ 0) →
+    (if Challenge.inK l a then ∀ v ∈ l.points, v a < p.n ∧ v (a+1) < p.n
+     else p.nonce a < p.n ∧ p.nonce (a+1) < p.n)
+
+-- A relevant session has a nonzero first coordinate. Once that
+-- coordinate is reduced it is also nonzero modulo the order.
+theorem pivot (p : Challenge.Cut) (l : Challenge.Registered) (a : Nat)
+    (needed : Challenge.inK l a = true ∨ p.nonce a ≠ 0)
+    (red : if Challenge.inK l a then ∀ v ∈ l.points, v a < p.n ∧ v (a+1) < p.n
+      else p.nonce a < p.n ∧ p.nonce (a+1) < p.n) :
     Anchor p l a ∧
-    (if Challenge.inK l a then ∀ v ∈ l.points, v (a+1) < p.n else p.nonce (a+1) < p.n)
+    (if Challenge.inK l a then ∀ v ∈ l.points, v (a+1) < p.n else p.nonce (a+1) < p.n) := by
+  unfold Anchor
+  split
+  · rename_i inside
+    rw [if_pos inside] at red
+    refine ⟨?_,fun v hv => (red v hv).2⟩
+    obtain ⟨v,hv,nz⟩ := List.any_eq_true.mp inside
+    exact ⟨v,hv,by rw [Nat.mod_eq_of_lt (red v hv).1]; simpa using nz⟩
+  · rename_i off
+    rw [if_neg off] at red
+    refine ⟨?_,red.2⟩
+    rw [Nat.mod_eq_of_lt red.1]
+    exact needed.resolve_left off
 
 def Timing (x : Path u) (ok : accepted x) (one : 1 < x.tape.n) :=
   (∀ c (pc : 0 < c) (lc : c ≤ u.d), 1 < c →
@@ -43,7 +66,7 @@ theorem chronological (x : Path u) (ok : accepted x) (ar : Arithmetic x.tape)
     (zero : ∀ c (pc : 0 < c) (lc : c ≤ u.d), 1 < c → terminalCoeff x ok ar.one c pc lc = 0)
     (times : Order x p l) : Timely x p l := by
   intro j lj a needed
-  obtain ⟨anchor,canon⟩ := times j lj needed
+  obtain ⟨anchor,canon⟩ := pivot p l _ needed (times j lj needed)
   obtain ⟨k,hk,slotEq⟩ := support x ok ar digest clean ch short xs ys i part live active
     p ep l known agree j lj anchor (zero _ _ _ (by omega))
   obtain ⟨w,r,del,prod,row⟩ := slotRow x k hk
