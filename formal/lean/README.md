@@ -478,8 +478,8 @@ restates `boundedSecurity` with the win event of the direct experiment.
 `shareOnly` shows that the share function, which stands for the
 logarithm oracle, is consulted only on a step that delivers a share.
 `oneMoreWin` and `oneMoreSecurity` count delivered shares only and are
-superseded by Oracle.lean. The oracles are functions fixed in advance in
-both experiments. Sampling them on demand is not modelled.
+superseded by Oracle.lean. The four hash functions are tables fixed in
+advance in both experiments.
 
 Oracle.lean treats the logarithm as an oracle of the solver. The solver
 applies it in two places: once for each delivered share, and once for
@@ -492,6 +492,17 @@ nowhere else. `oracleCalls` shows that an accepted run lists at most 2s
 points, fewer than the 2s+1 challenger points. `oracleWin` is success in
 the one-more experiment with every call counted, and `oracleSecurity` is
 the inequality between the direct win event and `oracleWin`.
+
+Lazy.lean relates tables fixed in advance to sampling on demand, for any
+reader that asks for table entries one at a time with each choice
+depending on the answers so far. `Lazy` lists the transcripts of the
+experiment in which a fresh address draws a uniform value and a repeated
+address returns the stored one, and `price` is the product of the widths
+of a transcript's fresh draws. `lazy` shows that each such transcript
+occurs on exactly a 1/price share of the tables, `eagerLazy` that every
+transcript under a table is one of them, and `lazyLaw` combines the two.
+The experiment of Plain.lean is not yet written as such a reader, so
+this is not yet a statement about it.
 
 Proth.lean and Scalars.lean give a concrete group. Proth.lean proves
 Proth's criterion from a pigeonhole lemma and modular squaring, with no
