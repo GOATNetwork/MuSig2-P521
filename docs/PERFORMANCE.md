@@ -3,7 +3,7 @@
 # Performance across curves
 
 For the newer 2026-12-18 secp256k1 MuSig2 versus P-521 comparison, see the
-[README performance tables](../README.md#performance-compared-with-secp256k1-musig2).
+[README of the multi-curve revision](https://github.com/GOATNetwork/MuSig2-P521/blob/07afb18/README.md#performance).
 The measurements below are the earlier 2026-12-09 run and are retained as
 optimization history. Its reproduction commands require the corresponding
 historical source, including the now-removed `curves` benchmark.
