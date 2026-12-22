@@ -7,13 +7,14 @@ variable {u : Budget}
 
 -- The conditions on a live request that the interpreter does not check.
 -- Point arguments carry correct representations with reduced
--- coefficients. A fresh eligible roster has distinct nonidentity keys.
+-- coefficients. A fresh eligible roster has distinct key names and a
+-- first key that is not the identity.
 structure AdmissibleAt (t : Tape) (s : DriverState) (i : Input u) : Prop where
   typed : RepresentsInput t i
   nonce : Coeff t u.d i.arg.U.v
   points : ∀ p ∈ i.arg.ps, Coeff t u.d p.v
   keys : fresh t s i (answer t s i) →
-    (names i.arg.ps).Nodup ∧ ∀ p ∈ i.arg.ps, t.log p.x%t.n ≠ 0
+    (names i.arg.ps).Nodup ∧ ∃ p ps, i.arg.ps = p::ps ∧ t.log p.x%t.n ≠ 0
 
 def Admissible (x : Path u) :=
   ∀ (xs ys : List (Input u)) (i : Input u), selected x = xs ++ i::ys →
@@ -22,13 +23,8 @@ def Admissible (x : Path u) :=
 theorem typedOf (x : Path u) (adm : Admissible x) : Typed x :=
   fun xs ys i part live => (adm xs ys i part live).typed
 
-theorem firstKeyOf (x : Path u) (adm : Admissible x) : FirstKey x := by
-  intro xs ys i s part live init
-  have all := ((adm xs ys i part live).keys init).2
-  have elig := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp init).1).2
-  cases e : i.arg.ps with
-  | nil => simp [eligible,names,e] at elig
-  | cons p ps => exact ⟨p,ps,rfl,all p (by simp [e])⟩
+theorem firstKeyOf (x : Path u) (adm : Admissible x) : FirstKey x :=
+  fun xs ys i part live init => ((adm xs ys i part live).keys init).2
 
 theorem timingOf (x : Path u) (ok : accepted x) (one : 1 < x.tape.n)
     (adm : Admissible x) : Timing x ok one := by
@@ -69,21 +65,27 @@ namespace Audit.Finite.Source
 open Audit.Concrete
 variable {A W : Type} (s : Source A W) (l : s.Law)
 
--- The product endpoint for an admissible adversary. Besides the product
--- model it takes the group laws of every tape and admissibility of every
--- execution. No fact about a clean winning trace is supplied.
+-- The product evidence of an admissible adversary. Besides the product
+-- model it takes distinct key names on every product tape, and the group
+-- laws and admissibility on the sampled worlds. No fact about a clean
+-- winning trace is supplied.
+def admissibleEvidence (a : A) {C : Type} (model : Selection.Model (s.game l) a C)
+    (distinct : model.Distinct)
+    (laws : ∀ w ∈ (s.game l).xs, Rows.GroupLaws (s.tape w.2) s.u)
+    (adm : ∀ w ∈ (s.game l).xs, Rows.Sessions.Admissible ((s.game l).run a w)) :
+    s.ProductEvidence l a C where
+  model := model
+  distinct := distinct
+  scanInputs := fun w hw _ _ _ _ _ _ => Rows.Sessions.factsOf _ _ (laws w hw) (adm w hw)
+
 theorem admissibleReduction (a : A) {C : Type} (model : Selection.Model (s.game l) a C)
-    (laws : ∀ w, Rows.GroupLaws (s.tape w) s.u)
-    (adm : ∀ w, Rows.Sessions.Admissible ((s.game l).run a w)) :
+    (distinct : model.Distinct)
+    (laws : ∀ w ∈ (s.game l).xs, Rows.GroupLaws (s.tape w.2) s.u)
+    (adm : ∀ w ∈ (s.game l).xs, Rows.Sessions.Admissible ((s.game l).run a w)) :
     let g := s.game l
     g.family.shift (g.family.probability (g.family.realWin a)) ≤
-      g.family.probability (fun w => recovered (g.run a w)) := by
-  apply s.productReduction l a (C := C)
-  refine ⟨model,?_,?_⟩
-  · intro c t xs ys i x part live init
-    exact ((adm _ xs ys i part live).keys init).1
-  · intro w _ x _ _ _ _ _ _
-    exact Rows.Sessions.factsOf x _ (laws w.2) (adm w)
+      g.family.probability (fun w => recovered (g.run a w)) :=
+  s.productReduction l a (s.admissibleEvidence l a model distinct laws adm)
 
 #print axioms admissibleReduction
 end Audit.Finite.Source

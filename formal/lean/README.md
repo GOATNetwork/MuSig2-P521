@@ -367,15 +367,44 @@ Admissible.lean states the conditions on a live request that the
 interpreter does not check. `AdmissibleAt` requires correct point
 representations with coefficients reduced modulo the order in columns
 1 through d, and for a fresh eligible roster distinct key names and a
-nonzero logarithm modulo the order for every key. `Admissible` asks this
-of every live request of an execution. From it `factsOf` derives all
-four fields of ReplayFacts, given the group laws of the tape, and
-`Source.admissibleReduction` derives Model.Distinct as well. That
-endpoint takes the product model, the group laws of every tape and
-admissibility of every execution. It takes no fact about a clean
-winning trace. The sections below describe the four fields and
-Model.Distinct, which are now consequences and no longer inputs of
-this endpoint.
+nonzero logarithm modulo the order for the first key. `Admissible` asks
+this of every live request of an execution. From it `factsOf` derives
+all four fields of ReplayFacts, given the group laws of the tape.
+`Source.admissibleEvidence` builds the product evidence from the product
+model, Model.Distinct, the group laws and admissibility on the sampled
+worlds. It takes no fact about a clean winning trace. The section on
+protocol facts below describes the four fields, which are consequences
+and no longer inputs of this endpoint.
+
+### The instantiated endpoint
+
+Instance.lean builds the game instead of assuming it. Its inputs are a
+`Group` (order, generator, sampled points, the group operations and a
+logarithm with the laws ReplayFacts.group uses), a deterministic policy
+with a fuel and time bound for each adversary, an output function and a
+list of oracle addresses. A world is a vector of point logarithms with a
+table of oracle answers on the declared addresses. Addresses outside
+the list answer zero. The file proves the source law, constructs
+Selection.Model with its support, reserves, independent coins and
+simulation equation, and proves the group laws on every tape.
+
+`Instance.security` is the reduction inequality and `Instance.corollary`
+the threshold statement of Corollary 1. Besides the group they take four
+hypotheses on the adversary, and nothing about the reduction:
+
+- `within`: every trial stays within the budget.
+- `Covered`: on each sampled world the comparisons charge only declared
+  addresses.
+- `DistinctNames`: a fresh eligible roster has distinct key names, on
+  every table with sampled points.
+- `Admissible` on each sampled world.
+
+The hypotheses are satisfiable. `idleSecurity` applies the theorem to
+the adversary that makes no request, for every group and budget.
+
+For this endpoint `Rule.mem` and `Model.support` range over the sampled
+tables only. Over all tables the weight address of a registration is
+unbounded, so no finite address list could satisfy them.
 
 ### Protocol facts behind the endpoint
 
@@ -410,15 +439,22 @@ registration. The interpreter's eligibility test checks membership of
 the honest key only. An instantiation must therefore justify distinctness
 separately. Repeated keys can share a weight address across columns.
 
-| Paper | Still required for an end-to-end theorem |
+| Paper | What `Instance.security` still takes as a hypothesis |
 | --- | --- |
-| Lemma 1 | Instantiate the product model, finite support including reserves, independent coins and simulation equation for admissible adversaries. Justify the instrumented real game. |
-| Lemmas 2–3 | Relate the recorded comparisons and all constant cases to field rejection predicates. |
-| Lemma 4 | Connect book membership and first assignments to the ledger and derive the time premises for completed transactions. |
-| Lemma 5 | Derive support and qualifying-record existence from the earlier checks, including the zero and slope comparisons. |
-| Lemma 6 | Instantiate the group laws, and show that the adversary class of interest is admissible in the sense of Admissible.lean. |
+| Lemma 1 | `within` and `Covered`. The source law, product model, reserves, independent coins and simulation equation are proved. |
+| Lemmas 2–3 | Nothing. The rejection events are the recorded comparisons of the three logs. |
+| Lemma 4 | Nothing. |
+| Lemma 5 | Nothing. |
+| Lemma 6 | `Group`, `DistinctNames` and `Admissible`. |
+
+The hypotheses that remain describe the group and the adversary class.
+A prime-order group gives the `Group` laws. `Admissible` is the typed
+algebraic adversary with reduced coefficients and a nonidentity first
+key. `Covered` holds for any adversary whose requests have bounded size,
+with the address list read off that bound. This file does not derive it
+from such a bound. The hardness assumption enters `Instance.corollary`
+as the work bound on the solver.
 
 Source.Remaining is the lower-level layout interface. The product
-endpoint constructs it without per-index witnesses. Neither endpoint
-yet proves security for every typed AGM adversary. The byte interface
+endpoint constructs it without per-index witnesses. The byte interface
 and physical timing are outside this model.
