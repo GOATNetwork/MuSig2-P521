@@ -501,8 +501,22 @@ address returns the stored one, and `price` is the product of the widths
 of a transcript's fresh draws. `lazy` shows that each such transcript
 occurs on exactly a 1/price share of the tables, `eagerLazy` that every
 transcript under a table is one of them, and `lazyLaw` combines the two.
-The experiment of Plain.lean is not yet written as such a reader, so
-this is not yet a statement about it.
+An address outside the sampled set answers 0 in both, as the tables do.
+
+Reader.lean applies this to the experiment. `Prog` is a program that
+reads table entries one at a time, `Prog.reader` its next-address
+function, and `Prog.transcript` shows that after as many reads as the
+program's depth the transcript determines the result. `playM` is the
+experiment of Plain.lean written as such a program over the four hash
+tables; `evalPlay` shows that running it on a table is `Plain.play` on
+the tape with those tables, and `depthPlay` bounds its reads by
+fuel · (N+3). `onDemand` concludes that the run of the direct experiment
+is a function of the transcript of its reads and that every transcript
+has the probability that drawing each fresh entry on demand gives it.
+`worldOnDemand` states this on a world of the instance, with a program
+that depends on the challenger points and not on the table. The
+challenger points themselves are drawn before the run in both
+experiments.
 
 Proth.lean and Scalars.lean give a concrete group. Proth.lean proves
 Proth's criterion from a pigeonhole lemma and modular squaring, with no

@@ -1090,16 +1090,18 @@ output, that a run within the budgets records at most $2s$ points, and
 the inequality above with the success event that every challenger
 logarithm is output after fewer than $2s+1$ recorded calls.
 
-Three items remain outside the formal statements. The group
+The four functions are fixed in advance in the experiments above.
+The development also writes the experiment of Section~\ref{sec:2} as a
+program that reads their values one at a time, and proves that its run
+is determined by the transcript of these reads and that every
+transcript has the same probability under functions fixed in advance
+as when each fresh value is drawn uniformly on demand.
+
+Two items remain outside the formal statements. The group
 is not instantiated with secp521r1. The development does construct
 one concrete group satisfying all the laws it uses, the integers
 modulo the 521-bit prime $65315\cdot2^{505}+1$, whose primality it
-proves by Proth's criterion. The four functions are fixed
-in advance in both experiments. The development proves that, for any
-reader that requests table entries adaptively, each transcript has the
-same probability under tables fixed in advance as when every fresh
-entry is drawn uniformly on demand. It does not yet express the
-experiment of Section~\ref{sec:2} as such a reader. Finally, the byte encoding of
+proves by Proth's criterion. The byte encoding of
 Appendix~\ref{sec:D} is not modelled, and the machine charges do
 not describe a compiled binary.
 
