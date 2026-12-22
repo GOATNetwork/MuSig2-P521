@@ -322,6 +322,54 @@ fn nonce_salts_separate_sessions() {
     assert_ne!(plain, q);
 }
 
+/// libp521 hashes the message only in the known-roster mode. Without the
+/// roster the message is salted into the fresh randomness, so one seed and
+/// key never give two messages the same nonce.
+#[test]
+fn message_changes_the_nonce_in_every_mode() {
+    let sk = Scalar::two();
+    let seed = [7u8; musig2::widths::NONCE_SEED];
+    let q = Point::generator();
+    let pubkeys = [Scalar::two(), Scalar::max()].map(|k| k.base_point_mul());
+    let ctx = musig2::KeyAggContext::new(pubkeys).unwrap();
+
+    let early = |m: Option<&'static [u8; 3]>| {
+        let mut b = musig2::SecNonce::build_with_seckey(seed, sk);
+        if let Some(m) = m {
+            b = b.with_message(m);
+        }
+        b.build().public_nonce()
+    };
+    assert_ne!(early(Some(b"one")), early(Some(b"two")));
+    assert_ne!(early(Some(b"one")), early(None));
+
+    let generate =
+        |m: &[u8], extra: &[u8]| musig2::SecNonce::generate(seed, sk, q, m, extra).public_nonce();
+    assert_ne!(generate(b"one", b"x"), generate(b"two", b"x"));
+    assert_eq!(generate(b"one", b"x"), generate(b"one", b"x"));
+    // The message, the aggregated key and an extra input stay distinct fields.
+    assert_ne!(generate(b"one", b"x"), generate(b"x", b"one"));
+    assert_ne!(generate(b"", b"one"), generate(b"one", b""));
+    let lone_message = musig2::SecNonce::build_with_seckey(seed, sk)
+        .with_message(&q.serialize())
+        .build()
+        .public_nonce();
+    let lone_key = musig2::SecNonce::build_with_seckey(seed, sk)
+        .with_aggregated_pubkey(q)
+        .build()
+        .public_nonce();
+    assert_ne!(lone_message, lone_key);
+
+    let roster = |m: &'static [u8]| {
+        musig2::SecNonce::build_with_seckey(seed, sk)
+            .with_key_agg_ctx(&ctx)
+            .with_message(&m)
+            .build()
+            .public_nonce()
+    };
+    assert_ne!(roster(b"one"), roster(b"two"));
+}
+
 #[test]
 fn first_round_without_seckey_is_rejected() {
     let pubkeys = [Scalar::two(), Scalar::max()].map(|k| k.base_point_mul());

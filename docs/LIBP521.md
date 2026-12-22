@@ -137,8 +137,9 @@ implemented.
 These come from keeping BIP-327's API. None affects an honest session.
 
 - **No secret key, no nonce.** libp521 derives nonces from `S(d)`.
-  `SecNonceBuilder::build` panics on P-521 without a secret key, and
-  `FirstRound::new` returns `RoundSetupError::MissingSecretKey` if the
+  `SecNonceBuilder` therefore starts only from a secret key
+  (`from_seckey`; BIP-327's `from_pubkey` and `SecNonce::build_with_pubkey`
+  are removed), and `FirstRound::new` returns `RoundSetupError::MissingSecretKey` if the
   spices carry none.
 - **Extra inputs are salted into `fresh`.** libp521's NonceGen has no slot
   for them, or for an aggregate key given without the roster
@@ -147,6 +148,12 @@ These come from keeping BIP-327's API. None affects an honest session.
   either is present, `fresh = D(32, "pqmusig2/nonce/salt", seed, [C(Q)],
   extra...)`. With neither, `fresh` is the seed and the output is libp521's.
   `FirstRound` always adds the signer index, so its nonces are salted too.
+- **A message given without the roster is salted into `fresh` too.** libp521
+  hashes the message only in the known-roster mode (`with_key_agg_ctx`).
+  `SecNonce::generate` and a builder with `with_message` alone run the early
+  mode, which has no message field, so the message used to be dropped. Now
+  `fresh = D(32, "pqmusig2/nonce/salt/message", seed, C(Q), m, extra...)`,
+  with an empty `C(Q)` field when no aggregate key was given.
 - **Message binding is enforced by `FirstRound` only.** A `FirstRound` whose
   spices carry a message refuses to sign another (`SigningError::MessageMismatch`),
   as libp521 does. The functional API cannot check: a `SecNonce` does not
@@ -163,6 +170,11 @@ These come from keeping BIP-327's API. None affects an honest session.
   (`SigningError::InvalidAggregatedNonce`) instead of substituting `G` as
   BIP-327 does. The crate's `MaybePoint::Infinity` still serializes as 66 zero
   bytes, which then decode as that finite point: infinity has no encoding.
+  `AggNonce` does not use it. It writes an infinite column as the header byte
+  `0x7E` and 65 zero bytes, which no point decoder accepts and only
+  `AggNonce::from_bytes` reads back, as infinity. The receiver then sees the
+  nonce the aggregator saw and rejects it. This marker is the crate's, not
+  libp521's.
 - **Zero nonces become one**, as elsewhere in the crate, where libp521
   rejects them. The probability is 2^-521.
 - **Single-signer signing does not verify itself.** libp521's `Sign` checks
