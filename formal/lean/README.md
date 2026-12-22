@@ -20,6 +20,10 @@ them directly and checks the embedded copy, line prices and phase allowances.
 The executable checks in `Regression.lean` are separate from the proof terms.
 The main results depend on Lean's standard axioms only.
 
+CI runs the same script on every change under this directory
+([lean.yml](../../.github/workflows/lean.yml)). It also fails if a module is
+missing from `check.sh`, or if a file contains `sorry` or declares an axiom.
+
 ## What to inspect
 
 | File | Role |
