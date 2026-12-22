@@ -100,3 +100,25 @@ fn session_whose_adaptor_cancels_the_final_nonce_is_rejected() {
         SessionVerificationContext::new(&ctx, &aggnonce, MaybePoint::Infinity, message).is_ok()
     );
 }
+
+/// libp521 never negates a nonce, so only `R' + t*G = R` relates an adaptor
+/// signature to a final one. BIP-340's negated-nonce case, `t*G = R + R'`,
+/// used to return `-t`, which does not adapt the pre-signature.
+#[test]
+fn reveal_secret_has_no_negated_nonce_case() {
+    let seckey = key(77);
+    let message = b"reveal";
+    let sig: LiftedSignature = musig2::sign_solo(seckey, message, [3u8; 32]);
+    let (R, s): (Point, MaybeScalar) = sig.unzip();
+
+    let t = key(4242);
+    let unrelated = AdaptorSignature::new(t * G - R, s - t);
+    assert_eq!(unrelated.reveal_secret::<MaybeScalar>(&sig), None);
+
+    let encrypted = sig.encrypt(t);
+    assert_eq!(
+        encrypted.reveal_secret::<MaybeScalar>(&sig),
+        Some(MaybeScalar::from(t))
+    );
+    assert_eq!(encrypted.adapt::<LiftedSignature>(t), Some(sig));
+}

@@ -189,10 +189,11 @@ impl AdaptorSignature {
         let t = final_sig.s - self.s;
         let T = t * G;
 
+        // libp521 never negates a nonce, so `R' + t*G = R` is the only
+        // relation. BIP-340's second case, for a nonce negated to even Y,
+        // does not exist here.
         if T == final_sig.R - self.R {
             Some(S::from(t))
-        } else if T == final_sig.R + self.R {
-            Some(S::from(-t))
         } else {
             None
         }
