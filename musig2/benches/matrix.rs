@@ -134,9 +134,10 @@ fn main() {
                 .unwrap()
         };
         let mut tampered = s.psigs.clone();
-        tampered[n / 3] = MaybeScalar::from(tampered[n / 3]) + MaybeScalar::one();
+        tampered[n / 3] += MaybeScalar::one();
 
-        let mut ops: Vec<(&str, Box<dyn FnMut() + '_>)> = vec![
+        type Op<'a> = (&'a str, Box<dyn FnMut() + 'a>);
+        let mut ops: Vec<Op<'_>> = vec![
             (
                 "single",
                 Box::new(|| verify_single(q, s.signature, &s.message).unwrap()),

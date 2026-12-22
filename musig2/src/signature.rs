@@ -379,7 +379,6 @@ mod width_tests {
 
 /// Size of the experimental packed P-521 signature, one byte under draft 4's
 /// [`SCHNORR_SIGNATURE_SIZE`].
-
 pub const PACKED_SIGNATURE_SIZE: usize = 131;
 
 /// Experimental 131-byte P-521 signature encoding.
@@ -399,7 +398,6 @@ pub const PACKED_SIGNATURE_SIZE: usize = 131;
 /// X. Bits 2 to 6 must be zero when parsing, so every signature has exactly one
 /// encoding. Only the encoding changes: the signature and its verification
 /// are the same.
-
 mod packed131 {
     use super::*;
 

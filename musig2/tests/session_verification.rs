@@ -80,7 +80,7 @@ fn shared_context_rejects_what_verify_partial_rejects() {
             .unwrap();
 
     // A tampered share.
-    let bad = MaybeScalar::from(s.psigs[0]) + MaybeScalar::one();
+    let bad = s.psigs[0] + MaybeScalar::one();
     assert_eq!(
         ctx.verify(bad, s.pubkeys[0], &s.pubnonces[0]),
         Err(VerifyError::BadSignature)
@@ -245,7 +245,7 @@ mod batch {
     fn complete_committee_still_finds_bad_shares() {
         let s = session(6, MaybePoint::Infinity);
         let mut psigs = s.psigs.clone();
-        psigs[3] = MaybeScalar::from(psigs[3]) + MaybeScalar::one();
+        psigs[3] += MaybeScalar::one();
         assert_eq!(
             ctx(&s).verify_complete_committee(
                 &mut rand::thread_rng(),
@@ -276,7 +276,7 @@ mod batch {
         let mut rng = rand::thread_rng();
         let mut psigs = s.psigs.clone();
         for bad in [0, 5] {
-            psigs[bad] = MaybeScalar::from(psigs[bad]) + MaybeScalar::one();
+            psigs[bad] += MaybeScalar::one();
         }
         assert_eq!(
             ctx(&s).verify_batch(&mut rng, &psigs, &s.pubkeys, &s.pubnonces),
@@ -293,8 +293,8 @@ mod batch {
 
         // Shifting value from one share to another keeps the unweighted sum.
         let mut shifted = s.psigs.clone();
-        shifted[1] = MaybeScalar::from(shifted[1]) + MaybeScalar::one();
-        shifted[4] = MaybeScalar::from(shifted[4]) - MaybeScalar::one();
+        shifted[1] += MaybeScalar::one();
+        shifted[4] -= MaybeScalar::one();
         assert_eq!(
             ctx(&s).verify_batch(&mut rng, &shifted, &s.pubkeys, &s.pubnonces),
             Err(BatchVerifyError::Invalid(vec![1, 4]))
@@ -476,8 +476,8 @@ mod cross_session {
         let g = group(5);
         let signed = sessions(&g, 3);
         let mut psigs = honest(&signed);
-        psigs[1][2] = MaybeScalar::from(psigs[1][2]) + MaybeScalar::one();
-        psigs[3][0] = MaybeScalar::from(psigs[3][0]) + MaybeScalar::one();
+        psigs[1][2] += MaybeScalar::one();
+        psigs[3][0] += MaybeScalar::one();
         assert_eq!(
             check(&g, &signed, &psigs),
             Err(CrossSessionVerifyError::Invalid(vec![(1, 2), (3, 0)]))
@@ -571,7 +571,7 @@ mod cross_session {
 
         // A complete committee with a bad share still names it.
         let mut bad = psigs.clone();
-        bad[2][3] = MaybeScalar::from(bad[2][3]) + MaybeScalar::one();
+        bad[2][3] += MaybeScalar::one();
         assert_eq!(
             check_committees(&signed, &bad, &keys, &nonces),
             Err(CrossSessionVerifyError::Invalid(vec![(2, 3)]))
@@ -651,7 +651,7 @@ mod bisection {
         for bad in patterns {
             let mut psigs = s.psigs.clone();
             for &i in &bad {
-                psigs[i] = MaybeScalar::from(psigs[i]) + MaybeScalar::one();
+                psigs[i] += MaybeScalar::one();
             }
             let result = ctx.verify_batch(&mut rng, &psigs, &s.pubkeys, &s.pubnonces);
             if bad.is_empty() {

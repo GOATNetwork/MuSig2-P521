@@ -82,7 +82,7 @@ impl<'de> Deserialize<'de> for MaybePoint {
         let bytes = serdect::slice::deserialize_hex_or_bin(&mut buffer, deserializer)?;
         MaybePoint::try_from(bytes).map_err(|_| {
             serde::de::Error::invalid_value(
-                serde::de::Unexpected::Bytes(&bytes),
+                serde::de::Unexpected::Bytes(bytes),
                 &format!(
                     "a {COMPRESSED_POINT_BYTES}- or {UNCOMPRESSED_POINT_BYTES}-byte array \
                      representing a curve point or infinity"

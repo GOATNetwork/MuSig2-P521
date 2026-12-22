@@ -263,11 +263,8 @@ fn sign_solo() {
         || crate::Keypair::new(secp::Scalar::one()),
         |rng| crate::Keypair::new(random_scalar(rng)),
         |keypair| {
-            let sig: crate::LiftedSignature = crate::sign_solo(
-                keypair.clone(),
-                b"timing",
-                [0x5Au8; crate::widths::NONCE_SEED],
-            );
+            let sig: crate::LiftedSignature =
+                crate::sign_solo(*keypair, b"timing", [0x5Au8; crate::widths::NONCE_SEED]);
             black_box(sig);
         },
     );

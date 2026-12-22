@@ -172,10 +172,10 @@ where
         //
         // We want `whole_slice_is_gt` to remain true if we ever found this condition,
         // but since we're aiming for constant-time, we cannot break the loop.
-        whole_slice_is_gt |= whole_slice_is_eq & v1.ct_gt(&v2);
+        whole_slice_is_gt |= whole_slice_is_eq & v1.ct_gt(v2);
 
         // Track whether all elements in the slices up to this point are equal.
-        whole_slice_is_eq &= v1.ct_eq(&v2);
+        whole_slice_is_eq &= v1.ct_eq(v2);
     }
 
     let l_len = lhs.len() as u64;
@@ -370,7 +370,6 @@ mod std_traits {
 
     /// Reimplemented manually, because [`p521::NonZeroScalar`] doesn't implement
     /// `PartialEq`.
-
     impl PartialEq for Scalar {
         fn eq(&self, rhs: &Self) -> bool {
             self.inner.ct_eq(&rhs.inner).into()
@@ -503,7 +502,7 @@ mod conversions {
 
             impl From<p521::NonZeroScalar> for Scalar {
                 fn from(nz_scalar: p521::NonZeroScalar) -> Self {
-                    return Scalar { inner: nz_scalar };
+                    Scalar { inner: nz_scalar }
                 }
             }
 
@@ -515,7 +514,7 @@ mod conversions {
 
             impl From<Scalar> for p521::NonZeroScalar {
                 fn from(scalar: Scalar) -> Self {
-                    return scalar.inner;
+                    scalar.inner
                 }
             }
 
@@ -539,19 +538,19 @@ mod conversions {
 
             impl From<p521::Scalar> for MaybeScalar {
                 fn from(scalar: p521::Scalar) -> Self {
-                    return {
+                    {
                         let ct_opt = p521::NonZeroScalar::from_uint(scalar.into());
                         match Option::<p521::NonZeroScalar>::from(ct_opt) {
                             Some(inner) => MaybeScalar::from(inner),
                             None => MaybeScalar::Zero,
                         }
-                    };
+                    }
                 }
             }
 
             impl From<Scalar> for p521::Scalar {
                 fn from(scalar: Scalar) -> Self {
-                    p521::NonZeroScalar::from(scalar).as_ref().clone()
+                    *p521::NonZeroScalar::from(scalar).as_ref()
                 }
             }
 
@@ -819,11 +818,11 @@ mod subtle_traits {
         /// information about the value of either scalar will be leaked.
         #[inline]
         fn conditional_select(&a: &Self, &b: &Self, choice: subtle::Choice) -> Self {
-            return {
+            {
                 let mut inner = a.inner;
                 inner.conditional_assign(&b.inner, choice);
                 Scalar::from(inner)
-            };
+            }
         }
     }
 
@@ -833,14 +832,14 @@ mod subtle_traits {
         /// about this fact may be leaked. No timing information about the value
         /// of a non-zero scalar will be leaked.
         fn conditional_select(&a: &Self, &b: &Self, choice: subtle::Choice) -> Self {
-            return {
+            {
                 let a_inner = a
                     .into_option()
-                    .map(|scalar| scalar.inner.as_ref().clone())
+                    .map(|scalar| *scalar.inner.as_ref())
                     .unwrap_or(p521::Scalar::ZERO);
                 let b_inner = b
                     .into_option()
-                    .map(|scalar| scalar.inner.as_ref().clone())
+                    .map(|scalar| *scalar.inner.as_ref())
                     .unwrap_or(p521::Scalar::ZERO);
 
                 let inner_scalar = p521::Scalar::conditional_select(&a_inner, &b_inner, choice);
@@ -848,7 +847,7 @@ mod subtle_traits {
                 Option::<p521::NonZeroScalar>::from(p521::NonZeroScalar::new(inner_scalar))
                     .map(MaybeScalar::from)
                     .unwrap_or(MaybeScalar::Zero)
-            };
+            }
         }
     }
 
@@ -965,7 +964,7 @@ impl std::iter::Product<Scalar> for Scalar {
     fn product<I: Iterator<Item = Scalar>>(iter: I) -> Self {
         let mut product = Scalar::one();
         for scalar in iter {
-            product = product * scalar;
+            product *= scalar;
         }
         product
     }
