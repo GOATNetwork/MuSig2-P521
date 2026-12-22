@@ -1,4 +1,4 @@
-import Domain
+import OneMore
 namespace Audit.Finite.Plain
 open Audit.Concrete
 variable {u : Budget}
@@ -269,6 +269,26 @@ theorem realPlain (v : Trial u) :
 #print axioms realPlain
 end Audit.Finite.Plain
 
+namespace Audit.Finite
+open Audit.Concrete Audit.Exact
+variable {u : Budget}
+
+-- The share function is consulted only on a step that delivers a share.
+-- The tag of a step does not depend on it, and a step with another tag
+-- is the same for every share function.
+theorem shareOnly (f g : Nat → Nat → Nat → Nat) (t : Tape) (s : Ledger) (live : List Nat)
+    (a r : Nat) (port : Port) (q : Packet u) :
+    (dispatchWith f t s live a r port q).tag = (dispatchWith g t s live a r port q).tag ∧
+    ((dispatchWith f t s live a r port q).tag ≠ .share →
+      dispatchWith f t s live a r port q = dispatchWith g t s live a r port q) := by
+  cases port <;> simp only [dispatchWith] <;> (repeat' split) <;> simp
+
+-- Success in the one-more experiment: every challenger logarithm is
+-- output after fewer logarithm calls than challenger points.
+def oneMoreWin (x : Path u) : Prop :=
+  recovered x ∧ (replay x).count.x.delivered < u.d
+end Audit.Finite
+
 namespace Audit.Finite.Instance
 open Audit.Concrete Audit.Exact Adaptive Domain
 open scoped Classical
@@ -304,5 +324,29 @@ theorem plainSecurity (B M : Nat) (big : 2^512 ≤ B) (add : ∀ P Q, g.add P Q 
   exact boundedSecurity g u pol fuel time output B M big add within a bd ds adm
 
 #print axioms plainSecurity
+
+-- The same inequality with success in the one-more experiment on the right.
+theorem oneMoreSecurity (B M : Nat) (big : 2^512 ≤ B) (add : ∀ P Q, g.add P Q < B)
+    (within : ∀ a w, accepted ((source g u pol fuel time output (smallKeys B M u.N)).trial a w).path)
+    (a : A) (bd : Bounded u pol B M a) (ds : Distinct u pol a)
+    (adm : ∀ w, Sampled g u (smallKeys B M u.N) w →
+      Rows.Sessions.Admissible (run g u pol fuel time a w)) :
+    let G := (source g u pol fuel time output (smallKeys B M u.N)).game
+      (law g u pol fuel time output (smallKeys B M u.N) within)
+    G.family.shift (G.family.probability (plainWin g u pol fuel time output (smallKeys B M u.N) a)) ≤
+      G.family.probability (fun w => oneMoreWin (G.run a w)) := by
+  have e : (fun w => oneMoreWin (((source g u pol fuel time output (smallKeys B M u.N)).game
+        (law g u pol fuel time output (smallKeys B M u.N) within)).run a w)) =
+      (fun w => recovered (((source g u pol fuel time output (smallKeys B M u.N)).game
+        (law g u pol fuel time output (smallKeys B M u.N) within)).run a w)) := by
+    funext w
+    exact propext ⟨fun h => h.1,fun h => ⟨h,(logCalls _ (within a w.2)).2⟩⟩
+  intro G
+  show G.family.shift _ ≤ G.family.probability (fun w => oneMoreWin (G.run a w))
+  rw [show (fun w => oneMoreWin (G.run a w)) = (fun w => recovered (G.run a w)) from e]
+  exact plainSecurity g u pol fuel time output B M big add within a bd ds adm
+
+#print axioms oneMoreSecurity
+
 end
 end Audit.Finite.Instance

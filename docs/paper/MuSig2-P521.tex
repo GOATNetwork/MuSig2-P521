@@ -1084,10 +1084,12 @@ Section~\ref{sec:2} written directly from the four functions.
 Four items remain outside the formal statements. The group
 is not instantiated with secp521r1. The four functions are fixed
 in advance in both experiments, and drawing their values on demand
-is not modelled. The AOMDL experiment is not a separate formal
-object. The development proves that the solver outputs every
-challenger logarithm and that at most $s$ shares are delivered,
-each with one logarithm call. Finally, the byte encoding of
+is not modelled. For the AOMDL experiment the development states
+the success event, namely that every challenger logarithm is output
+after at most $s$ logarithm calls, and proves the inequality for
+it. It also proves that the logarithm oracle is consulted only on a
+step that delivers a share. The oracle is not a separately
+instrumented object. Finally, the byte encoding of
 Appendix~\ref{sec:D} is not modelled, and the machine charges do
 not describe a compiled binary.
 

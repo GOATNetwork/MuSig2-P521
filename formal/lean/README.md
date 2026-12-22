@@ -475,7 +475,12 @@ recomputation, and that it keeps them so. `realPlain` concludes that
 the real experiment used in the proofs gives every adversary policy the
 same requests, answers and win bit as the direct one. `plainSecurity`
 restates `boundedSecurity` with the win event of the direct experiment.
-The oracles are
+`oneMoreWin` is success in the one-more experiment: every challenger
+logarithm is output after fewer deliveries than challenger points.
+`shareOnly` shows that the share function, which stands for the
+logarithm oracle, is consulted only on a step that delivers a share.
+`oneMoreSecurity` is the inequality between the direct win event and
+`oneMoreWin`. The oracles are
 functions fixed in advance in both. Sampling them on demand is not
 modelled.
 
