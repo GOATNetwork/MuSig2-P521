@@ -501,8 +501,8 @@ key and for the negation of the signer's own.
 
 **Status** fixed, ported from upstream musig2 0.1.2 (`d2870d2f`). The secnonce
 carries the signer's public key, 97 bytes on secp256k1, 145 on P-384 and 199 on
-P-521. Building one requires a key (`SecNonceBuilder::from_pubkey`,
-`from_seckey`), `sign_partial` returns `SigningError::SecNoncePubkeyMismatch` on
+P-521. Building one requires the secret key (`SecNonceBuilder::from_seckey`),
+`sign_partial` returns `SigningError::SecNoncePubkeyMismatch` on
 a mismatch, and `FirstRound::new` rejects spices whose secret key is not the
 signer's.
 

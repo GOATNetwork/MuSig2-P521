@@ -137,8 +137,9 @@ implemented.
 These come from keeping BIP-327's API. None affects an honest session.
 
 - **No secret key, no nonce.** libp521 derives nonces from `S(d)`.
-  `SecNonceBuilder::build` panics on P-521 without a secret key, and
-  `FirstRound::new` returns `RoundSetupError::MissingSecretKey` if the
+  `SecNonceBuilder` therefore starts only from a secret key
+  (`from_seckey`; BIP-327's `from_pubkey` and `SecNonce::build_with_pubkey`
+  are removed), and `FirstRound::new` returns `RoundSetupError::MissingSecretKey` if the
   spices carry none.
 - **Extra inputs are salted into `fresh`.** libp521's NonceGen has no slot
   for them, or for an aggregate key given without the roster

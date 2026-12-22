@@ -151,13 +151,13 @@ impl FirstRound {
 
         // libp521 derives nonces from the secret key.
 
-        if spices.seckey.is_none() {
+        let Some(keypair) = spices.seckey else {
             return Err(RoundSetupError::MissingSecretKey);
-        }
+        };
 
         let bound_message = spices.message.map(|m| m.as_ref().to_vec());
 
-        let secnonce = SecNonce::build_with_pubkey(nonce_seed, signer_pubkey)
+        let secnonce = SecNonce::build_with_seckey(nonce_seed, keypair)
             .with_key_agg_ctx(&key_agg_ctx)
             .with_extra_input(&(signer_index as u32).to_be_bytes())
             .with_spices(spices)

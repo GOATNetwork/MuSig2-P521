@@ -142,22 +142,19 @@ impl<'ns> SecNonceSpices<'ns> {
 /// session-specific data, such as the message being signed, or the
 /// public/secret key which will be used for signing.
 ///
-/// At bare minimum, [`SecNonceBuilder::from_pubkey`] requires 32 random input bytes
-/// and the public key which will be used for signing. Chainable methods
+/// At bare minimum, [`SecNonceBuilder::from_seckey`] requires 32 random input bytes
+/// and the secret key which will be used for signing. Chainable methods
 /// can be used thereafter to salt the resulting nonce with additional data. The
 /// nonce can be finalized and returned by [`SecNonceBuilder::build`].
 ///
 /// # Example
 ///
-/// Here we construct a nonce which we intend to use to sign the byte string
-/// `b"hello world"` with a specific public key.
-///
-/// On P-521, libp521 derives nonces from the secret key, so use
-/// [`SecNonceBuilder::from_seckey`] there.
-///
+/// libp521 derives nonces from the secret key, so there is no constructor
+/// from a public key alone. See [`SecNonceBuilder::from_seckey`] for an
+/// example.
 pub struct SecNonceBuilder<'snb> {
     nonce_seed_bytes: [u8; crate::widths::NONCE_SEED],
-    seckey: Option<Scalar>,
+    seckey: Scalar,
     pubkey: Point,
     aggregated_pubkey: Option<Point>,
     message: Option<&'snb [u8]>,
@@ -166,43 +163,6 @@ pub struct SecNonceBuilder<'snb> {
 }
 
 impl<'snb> SecNonceBuilder<'snb> {
-    /// Start building a nonce, seeded with the given random data
-    /// source `nonce_seed` and the participant's `pubkey`.
-    ///
-    /// The `nonce_seed` should be either:
-    ///
-    /// - 32 bytes drawn from a cryptographically secure RNG, OR
-    /// - a mutable reference to a secure RNG.
-    ///
-    ///
-    /// The returned `SecNonce` is bound to the given `pubkey`. Signing with
-    /// a secret key that does not correspond to this public key will fail with
-    /// [`SigningError::SecNoncePubkeyMismatch`][crate::errors::SigningError::SecNoncePubkeyMismatch].
-    ///
-    /// # WARNING
-    ///
-    /// It is critical for the `nonce_seed` to be **sampled randomly,** and NOT
-    /// constructed deterministically based on signing session data. Otherwise,
-    /// the signer can be [tricked into reusing the same nonce for concurrent
-    /// signing sessions, thus exposing their secret key.](
-    #[doc = "https://medium.com/blockstream/musig-dn-schnorr-multisignatures\
-             -with-verifiably-deterministic-nonces-27424b5df9d6#e3b6)"]
-    pub fn from_pubkey(
-        nonce_seed: impl Into<NonceSeed>,
-        pubkey: impl Into<Point>,
-    ) -> SecNonceBuilder<'snb> {
-        let NonceSeed(nonce_seed_bytes) = nonce_seed.into();
-        SecNonceBuilder {
-            nonce_seed_bytes,
-            pubkey: pubkey.into(),
-            seckey: None,
-            aggregated_pubkey: None,
-            message: None,
-            extra_inputs: Vec::new(),
-            key_list: None,
-        }
-    }
-
     /// Start building a nonce, seeded with the given random data
     /// source `nonce_seed` and the participant's secret key `seckey`.
     ///
@@ -252,7 +212,7 @@ impl<'snb> SecNonceBuilder<'snb> {
         SecNonceBuilder {
             nonce_seed_bytes,
             pubkey: keypair.pubkey(),
-            seckey: Some(keypair.seckey()),
+            seckey: keypair.seckey(),
             aggregated_pubkey: None,
             message: None,
             extra_inputs: Vec::new(),
@@ -329,11 +289,11 @@ impl<'snb> SecNonceBuilder<'snb> {
     /// `spices` are appended to the builder (see [`SecNonceBuilder::with_extra_input`]).
     /// The secret key and message will be merged with those in `spices`, preferring
     /// parameters in `spices` if they are present. If a secret key is present in
-    /// `spices`, it will also derive the signing public key and override the public
-    /// key given in [`SecNonceBuilder::from_pubkey`] or derived in [`SecNonceBuilder::from_seckey`].
+    /// `spices`, it replaces the secret key given to [`SecNonceBuilder::from_seckey`],
+    /// and the signing public key derived from it.
     pub fn with_spices(mut self, spices: SecNonceSpices<'snb>) -> SecNonceBuilder<'snb> {
         if let Some(keypair) = spices.seckey {
-            self.seckey = Some(keypair.seckey());
+            self.seckey = keypair.seckey();
             self.pubkey = keypair.pubkey();
         }
 
@@ -385,17 +345,12 @@ impl<'snb> SecNonceBuilder<'snb> {
     ///
     /// With none of these, `fresh` is the seed itself, as libp521 specifies.
     ///
-    /// # Panics
-    ///
-    /// If no secret key was given: libp521 derives nonces from `S(d)`. Use
-    /// [`from_seckey`][Self::from_seckey] or spices with a secret key.
-
+    /// The builder always holds a secret key: libp521 derives nonces from
+    /// `S(d)`, so [`from_seckey`][Self::from_seckey] is the only way to
+    /// start one.
     fn build_libp521(self) -> SecNonce {
         use crate::ciphersuite::TaggedHash;
-        let seckey = self
-            .seckey
-            .expect("P-521 (libp521) nonce generation needs the signer's secret key");
-        let secret = zeroize::Zeroizing::new(seckey.serialize());
+        let secret = zeroize::Zeroizing::new(self.seckey.serialize());
         let pubkey = self.pubkey.serialize();
         let aggregated = self.aggregated_pubkey.map(|q| q.serialize());
 
@@ -485,7 +440,7 @@ impl<'snb> SecNonceBuilder<'snb> {
 ///
 /// `SecNonce`s can be constructed in a variety of ways using different
 /// input sources to increase their entropy. See [`SecNonceBuilder`] and
-/// [`SecNonce::build_with_pubkey`] to explore secure nonce generation using
+/// [`SecNonce::build_with_seckey`] to explore secure nonce generation using
 /// contextual entropy sources.
 ///
 /// Ideally, `SecNonce`s should be generated with a cryptographically secure
@@ -554,16 +509,6 @@ impl SecNonce {
             k2: k2.into(),
             pubkey: pubkey.into(),
         }
-    }
-
-    /// Constructs a new [`SecNonceBuilder`] from the given nonce seed and public key.
-    ///
-    /// See [`SecNonceBuilder::from_pubkey`].
-    pub fn build_with_pubkey<'snb>(
-        nonce_seed: impl Into<NonceSeed>,
-        pubkey: impl Into<Point>,
-    ) -> SecNonceBuilder<'snb> {
-        SecNonceBuilder::from_pubkey(nonce_seed, pubkey)
     }
 
     /// Constructs a new [`SecNonceBuilder`] from the given nonce seed and secret key.
