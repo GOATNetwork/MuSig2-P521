@@ -540,6 +540,19 @@ with no hypothesis on the group left. This shows the group laws are
 satisfiable at the stated size. It is not secp521r1, whose order is a
 different prime.
 
+P521.lean does the same for the group order n of secp521r1.
+`Modular.group` is the integers modulo any prime n with 2^528 ≤ 129 n,
+and `Modular.security` is the general endpoint for it when 2^512 ≤ n.
+`p521` is the order of secp521r1, with the two size conditions checked
+by the kernel. `p521Security` is the reduction inequality for this
+group. It takes the primality of `p521` as a hypothesis, and that is not
+proved here: n − 1 is 2^3 · 7 · 11 · 1283 times a 502-bit composite and
+n + 1 is 2 · 3^2 · 5^2 times a 513-bit composite, so neither supports a
+proof of the kind used for the Proth prime, and a certificate by
+elliptic curves needs their group law and Hasse's bound. The curve's
+point arithmetic is not modelled either. A point is an opaque name with
+a logarithm, as everywhere in the model.
+
 The hypotheses that remain describe the group and the adversary class.
 A prime-order group gives the `Group` laws. `Admissible` is the typed
 algebraic adversary with reduced coefficients and a nonidentity first
