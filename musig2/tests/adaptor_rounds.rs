@@ -1,6 +1,7 @@
 //! The state-machine API fixes the adaptor point when a session starts
 //! (ADVERSARIAL.md, defect 16). Runs on every backend.
 
+use musig2::errors::{RoundFinalizeError, VerifyError};
 use musig2::secp::{MaybeScalar, Point, Scalar};
 use musig2::{
     AdaptorSignature, FirstRound, KeyAggContext, LiftedSignature, PartialSignature, SecNonceSpices,
@@ -52,12 +53,23 @@ fn session(n: usize, adaptor_point: Point, message: &'static [u8]) -> (Point, Ad
         }
     }
 
+    let mut second_rounds = second_rounds.into_iter();
     let sig = second_rounds
-        .into_iter()
         .next()
         .unwrap()
         .finalize_adaptor::<AdaptorSignature>()
         .unwrap();
+
+    // `finalize` has no adaptor secret, so it must not return a signature
+    // for an adaptor session.
+    let plain: Result<LiftedSignature, _> = second_rounds.next().unwrap().finalize();
+    assert_eq!(
+        plain,
+        Err(RoundFinalizeError::InvalidAggregatedSignature(
+            VerifyError::BadSignature
+        ))
+    );
+
     (key_agg_ctx.aggregated_pubkey(), sig)
 }
 
