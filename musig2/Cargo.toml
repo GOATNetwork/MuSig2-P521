@@ -54,6 +54,10 @@ name = "adaptor_infinity"
 required-features = ["rand"]
 
 [[test]]
+name = "api_coverage"
+required-features = ["rand"]
+
+[[test]]
 name = "wire_roundtrip"
 required-features = ["rand"]
 
