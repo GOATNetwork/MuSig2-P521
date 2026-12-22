@@ -1,0 +1,35 @@
+name: Lean
+on:
+  push:
+    branches: [main]
+    paths:
+      - formal/lean/**
+      - .github/workflows/lean.yml
+  pull_request:
+    paths:
+      - formal/lean/**
+      - .github/workflows/lean.yml
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install elan
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+            | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Every module is in check.sh
+        working-directory: formal/lean
+        run: |
+          listed=$(sed -n 's/^for f in \(.*\); do$/\1/p' check.sh | tr ' ' '\n' | sort)
+          present=$(ls *.lean | sed 's/\.lean$//' | sort)
+          test -n "$listed"
+          diff <(echo "$listed") <(echo "$present")
+      - name: No sorry and no added axioms
+        working-directory: formal/lean
+        run: |
+          ! grep -nwE 'sorry|admit' *.lean
+          ! grep -nE '^\s*(private\s+|protected\s+)?axiom\s' *.lean
+      - run: bash formal/lean/check.sh
