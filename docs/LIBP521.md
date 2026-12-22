@@ -147,6 +147,12 @@ These come from keeping BIP-327's API. None affects an honest session.
   either is present, `fresh = D(32, "pqmusig2/nonce/salt", seed, [C(Q)],
   extra...)`. With neither, `fresh` is the seed and the output is libp521's.
   `FirstRound` always adds the signer index, so its nonces are salted too.
+- **A message given without the roster is salted into `fresh` too.** libp521
+  hashes the message only in the known-roster mode (`with_key_agg_ctx`).
+  `SecNonce::generate` and a builder with `with_message` alone run the early
+  mode, which has no message field, so the message used to be dropped. Now
+  `fresh = D(32, "pqmusig2/nonce/salt/message", seed, C(Q), m, extra...)`,
+  with an empty `C(Q)` field when no aggregate key was given.
 - **Message binding is enforced by `FirstRound` only.** A `FirstRound` whose
   spices carry a message refuses to sign another (`SigningError::MessageMismatch`),
   as libp521 does. The functional API cannot check: a `SecNonce` does not

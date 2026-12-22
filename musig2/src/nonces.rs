@@ -261,7 +261,9 @@ impl<'snb> SecNonceBuilder<'snb> {
     }
 
     /// Salt the resulting nonce with the message which we expect to be signing with
-    /// the nonce.
+    /// the nonce. With [`with_key_agg_ctx`][Self::with_key_agg_ctx] the
+    /// message is a field of libp521's NonceGen; without it, the message is
+    /// hashed into the fresh randomness, so it always changes the nonce.
     pub fn with_message<M: AsRef<[u8]>>(self, msg: &'snb M) -> SecNonceBuilder<'snb> {
         SecNonceBuilder {
             message: Some(msg.as_ref()),
@@ -366,15 +368,22 @@ impl<'snb> SecNonceBuilder<'snb> {
     ///   and tags `musig/nonce1`/`musig/nonce2` if a message was given, or
     ///   tags `musig/pre/nonce1`/`musig/pre/nonce2` if not;
     /// - otherwise early reservation, over `fresh, S(d), C(P)` with tags
-    ///   `musig/early/nonce1`/`musig/early/nonce2`. An aggregated key given
-    ///   alone, without the roster, is salted into `fresh` (see below).
+    ///   `musig/early/nonce1`/`musig/early/nonce2`. An aggregated key or a
+    ///   message given without the roster is salted into `fresh` (see below).
     ///
     /// libp521's NonceGen has no slot for extra inputs, or for an aggregated
-    /// key given without its roster. So that they still separate sessions,
-    /// as they do under BIP-327, they are hashed into `fresh`:
-    /// `fresh = D(32, "pqmusig2/nonce/salt", seed, [C(Q)], extra...)`, with
-    /// `C(Q)` only for a lone aggregated key. With neither, `fresh` is the
-    /// seed itself, as libp521 specifies.
+    /// key or a message given without the roster. So that they still
+    /// separate sessions, as they do under BIP-327, they are hashed into
+    /// `fresh`:
+    ///
+    /// - without a message,
+    ///   `fresh = D(32, "pqmusig2/nonce/salt", seed, [C(Q)], extra...)`,
+    ///   with `C(Q)` only for a lone aggregated key;
+    /// - with a message and no roster,
+    ///   `fresh = D(32, "pqmusig2/nonce/salt/message", seed, C(Q), m, extra...)`,
+    ///   where the `C(Q)` field is empty if no aggregated key was given.
+    ///
+    /// With none of these, `fresh` is the seed itself, as libp521 specifies.
     ///
     /// # Panics
     ///
@@ -394,14 +403,36 @@ impl<'snb> SecNonceBuilder<'snb> {
             (None, Some(q)) => Some(q),
             _ => None,
         };
-        let fresh = if lone_aggregated.is_none() && self.extra_inputs.is_empty() {
+        // Only the known-roster mode hashes the message itself.
+        let unbound_message = match self.key_list {
+            None => self.message,
+            Some(_) => None,
+        };
+        let fresh = if lone_aggregated.is_none()
+            && unbound_message.is_none()
+            && self.extra_inputs.is_empty()
+        {
             zeroize::Zeroizing::new(self.nonce_seed_bytes)
         } else {
-            let mut h = TaggedHash::new(b"pqmusig2/nonce/salt");
-            h.update(&self.nonce_seed_bytes);
-            if let Some(q) = lone_aggregated {
-                h.update(q);
-            }
+            let mut h = match unbound_message {
+                None => {
+                    let mut h = TaggedHash::new(b"pqmusig2/nonce/salt");
+                    h.update(&self.nonce_seed_bytes);
+                    if let Some(q) = lone_aggregated {
+                        h.update(q);
+                    }
+                    h
+                }
+                // Its own tag, and a `C(Q)` field that is empty when there
+                // is no key, so the message cannot be read as an extra input.
+                Some(message) => {
+                    let mut h = TaggedHash::new(b"pqmusig2/nonce/salt/message");
+                    h.update(&self.nonce_seed_bytes);
+                    h.update(lone_aggregated.map_or(&[][..], |q| &q[..]));
+                    h.update(message);
+                    h
+                }
+            };
             for extra in &self.extra_inputs {
                 h.update(extra.as_ref());
             }
