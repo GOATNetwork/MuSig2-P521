@@ -307,14 +307,8 @@ private theorem activeOrder : Rows.Sessions.Order activeWin activeCut registered
   change j < 1 at hj
   obtain rfl : j = 0 := by omega
   intro _ _
-  refine ⟨?_,?_,?_⟩
-  · unfold Rows.Anchor
-    rw [if_neg (by decide +kernel)]
-    decide +kernel
-  · rw [if_neg (by decide +kernel)]
-    decide +kernel
-  · intro w r del h
-    exact False.elim ((by decide +kernel : ¬ Challenge.inK registered 2) h)
+  rw [if_neg (by decide +kernel)]
+  decide +kernel
 
 private theorem activeTiming : Rows.Sessions.Timing activeWin activeFits smallField.one := by
   intro _ xs ys i r _ _ part live fresh out _ l known _

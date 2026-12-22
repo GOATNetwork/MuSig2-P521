@@ -352,8 +352,72 @@ and the clean logs. The proof uses the existing Secrets laws of Source.
   point differences, and a clean roster log then makes each point
   difference vanish. The tests compare raw coordinates, so equality
   needs the second coordinate to be reduced modulo the order.
+* ListCut proves that the binding of a delivery in a roster-supported
+  slot was drawn before the registration of the winning roster. The
+  aggregate slope difference from SlopeCut vanishes, and the first
+  coordinate of the roster vector is nonzero by the pivot and the clean
+  roster log. A binding drawn at or after the registration would equal
+  the quotient of the two roster coordinates, which the binding log
+  lists for every registered list, including one registered by the
+  drawing request itself.
 
-### Remaining protocol obligations
+### Admissible adversaries
+
+Admissible.lean states the conditions on a live request that the
+interpreter does not check. `AdmissibleAt` requires correct point
+representations with coefficients reduced modulo the order in columns
+1 through d, and for a fresh eligible roster distinct key names and a
+nonzero logarithm modulo the order for the first key. `Admissible` asks
+this of every live request of an execution. From it `factsOf` derives
+all four fields of ReplayFacts, given the group laws of the tape.
+`Source.admissibleEvidence` builds the product evidence from the product
+model, Model.Distinct, the group laws and admissibility on the sampled
+worlds. It takes no fact about a clean winning trace. The section on
+protocol facts below describes the four fields, which are consequences
+and no longer inputs of this endpoint.
+
+### The instantiated endpoint
+
+Instance.lean builds the game instead of assuming it. Its inputs are a
+`Group` (order, generator, sampled points, the group operations and a
+logarithm with the laws ReplayFacts.group uses), a deterministic policy
+with a fuel and time bound for each adversary, an output function and a
+list of oracle addresses. A world is a vector of point logarithms with a
+table of oracle answers on the declared addresses. Addresses outside
+the list answer zero. The file proves the source law, constructs
+Selection.Model with its support, reserves, independent coins and
+simulation equation, and proves the group laws on every tape.
+
+`Instance.security` is the reduction inequality and `Instance.corollary`
+the threshold statement of Corollary 1. Besides the group they take four
+hypotheses on the adversary, and nothing about the reduction:
+
+- `within`: every trial stays within the budget.
+- `Covered`: on each sampled world the comparisons charge only declared
+  addresses.
+- `DistinctNames`: a fresh eligible roster has distinct key names, on
+  every table with sampled points.
+- `Admissible` on each sampled world.
+
+Domain.lean removes two of the four. `Bounded` says every request the
+policy can make has fields below a bound B and a message of length at
+most M. With B at least 2^512 and above every encoded group sum, each
+address charged by the four logs has fields below B, so `coveredOf`
+derives `Covered` for the list `smallKeys` of all such addresses.
+`distinctNamesOf` derives `DistinctNames` from distinct key names in
+every request the policy can make. `boundedSecurity` and
+`boundedCorollary` are the two endpoints with these replacements. Their
+hypotheses on the adversary are `within`, `Bounded`, `Distinct` and
+`Admissible`.
+
+The hypotheses are satisfiable. `idleSecurity` applies the theorem to
+the adversary that makes no request, for every group and budget.
+
+For this endpoint `Rule.mem` and `Model.support` range over the sampled
+tables only. Over all tables the weight address of a registration is
+unbounded, so no finite address list could satisfy them.
+
+### Protocol facts behind the endpoint
 
 ReplayFacts.group requires field arithmetic, canonical logs of the sampled
 points, and the generator and identity log laws. ReplayFacts.typed requires
@@ -368,16 +432,17 @@ membership test alone does not imply it. This point has a random weight
 even when the honest point occupies the fixed second column.
 
 ReplayFacts.timing concerns a winning first read with zero nonce residuals.
-For each relevant session it requires a nonzero pivot modulo the order.
-It requires the second nonce coordinate of the session to be reduced
-modulo the order, in every roster point for a roster-supported slot and
-in the challenge nonce otherwise. A nested challenge has a reduced nonce
-by construction. A direct challenge and a roster point carry the vector
-the request supplied. For every actual delivery in a roster-supported
-slot it requires membership before registration. The distinct challenge
-key, prior membership at the cut and proportional coordinates are no
-longer obligations. FreshKey, PriorCut and SlopeCut derive them.
-Deriving these conditions for arbitrary protocol executions remains open.
+A session is relevant when its first nonce coordinate is nonzero in some
+roster point or in the challenge nonce. For each relevant session it
+requires both nonce coordinates to be reduced modulo the order, in every
+roster point for a roster-supported slot and in the challenge nonce
+otherwise. A nested challenge has a reduced nonce by construction. A
+direct challenge and a roster point carry the vector the request
+supplied. Nothing else remains in this condition. The nonzero pivot
+modulo the order follows in ReadTiming from the reduced first coordinate.
+FreshKey, PriorCut, SlopeCut and ListCut derive the distinct challenge
+key, prior membership at the cut, proportional coordinates and membership
+before registration.
 
 Model.Distinct quantifies over all product tapes and live fresh roster
 registrations. It requires distinct public key names within each such
@@ -385,15 +450,28 @@ registration. The interpreter's eligibility test checks membership of
 the honest key only. An instantiation must therefore justify distinctness
 separately. Repeated keys can share a weight address across columns.
 
-| Paper | Still required for an end-to-end theorem |
+| Paper | What `Instance.security` still takes as a hypothesis |
 | --- | --- |
-| Lemma 1 | Instantiate the product model, finite support including reserves, independent coins and simulation equation for admissible adversaries. Justify the instrumented real game. |
-| Lemmas 2–3 | Relate the recorded comparisons and all constant cases to field rejection predicates. |
-| Lemma 4 | Connect book membership and first assignments to the ledger and derive the time premises for completed transactions. |
-| Lemma 5 | Derive support and qualifying-record existence from the earlier checks, including the zero and slope comparisons. |
-| Lemma 6 | Instantiate the arithmetic and typed-input laws and discharge first-key validity and the remaining timing conditions on arbitrary clean winning traces. |
+| Lemma 1 | `within` and `Covered`. The source law, product model, reserves, independent coins and simulation equation are proved. |
+| Lemmas 2–3 | Nothing. The rejection events are the recorded comparisons of the three logs. |
+| Lemma 4 | Nothing. |
+| Lemma 5 | Nothing. |
+| Lemma 6 | `Group`, `DistinctNames` and `Admissible`. |
+
+The hypotheses that remain describe the group and the adversary class.
+A prime-order group gives the `Group` laws. `Admissible` is the typed
+algebraic adversary with reduced coefficients and a nonidentity first
+key. `Covered` and `DistinctNames` follow from `Bounded` and `Distinct`
+in Domain.lean. Three instances of the hypotheses are worked out: the
+adversary that makes no request, and `probeSecurity` for the adversary
+that makes one direct challenge query on the generator, given room for
+one challenge query in the budget. Session.lean adds `sessionSecurity`
+for the adversary that opens one signing session and then sends its
+finish request on the honest key alone, with the nonce points the
+challenger returned. It needs one more group law, that only the
+identity encoding has logarithm zero. The hardness assumption enters `Instance.corollary`
+as the work bound on the solver.
 
 Source.Remaining is the lower-level layout interface. The product
-endpoint constructs it without per-index witnesses. Neither endpoint
-yet proves security for every typed AGM adversary. The byte interface
+endpoint constructs it without per-index witnesses. The byte interface
 and physical timing are outside this model.

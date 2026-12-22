@@ -40,7 +40,7 @@ private theorem groupByKey (xs : List W) (key : W → K) (ks : List K)
 structure Rule (width : K → Nat) (ks : List K) (m : Nat) where
   key : Table K → K
   rhs : Table K → Nat
-  mem : ∀ t, key t ∈ ks
+  mem : ∀ t ∈ tables width ks, key t ∈ ks
   size : ∀ t, width (key t) = m
   fixed : ∀ t v, key (put t (key t) v) = key t ∧ rhs (put t (key t) v) = rhs t
 
@@ -113,7 +113,7 @@ theorem slices (qs : List K) (sub : ∀ q ∈ qs, q ∈ ks) :
 theorem blocks (nd : ks.Nodup) :
     ∃ bs : List (Table K), (bs.flatMap (fun t => (r.block t).rows)).Perm (tables width ks) := by
   obtain ⟨xs,h⟩ := r.slices ks (fun _ hx => hx)
-  exact ⟨xs,h.trans (groupByKey _ _ _ nd (fun t _ => r.mem t))⟩
+  exact ⟨xs,h.trans (groupByKey _ _ _ nd (fun t ht => r.mem t ht))⟩
 
 def imageBlock (embed : Table K → W) (read : W → Table K) (t : Table K) : Block W :=
   ⟨(r.block t).rows.map embed,fun w => read w (r.key (read w)),r.rhs t⟩
@@ -211,7 +211,7 @@ variable {K : Type} [DecidableEq K]
 def fromPolicy {width : K → Nat} {ks : List K} {m : Nat}
     (ask : Policy K) (fuel : Nat) (select : History K → K) (target : History K → Nat)
     (freshAt : ∀ t, fresh (select (run ask t fuel)) (run ask t fuel))
-    (domain : ∀ t, select (run ask t fuel) ∈ ks)
+    (domain : ∀ t ∈ tables width ks, select (run ask t fuel) ∈ ks)
     (size : ∀ t, width (select (run ask t fuel)) = m) : Rule width ks m where
   key := fun t => select (run ask t fuel)
   rhs := fun t => target (run ask t fuel)

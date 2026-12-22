@@ -42,7 +42,8 @@ structure Model (g : Games A W) (a : A) (C : Type) where
   fuel : Nat
   simulation : ∀ c t, g.run a (source.embed c t) =
     execute (withOracles (base c) t) (policy c) fuel (g.time a)
-  support : ∀ c t k, ∀ z ∈ Provenance.rows k (g.run a (source.embed c t)), z.address ∈ source.keys
+  support : ∀ c, ∀ t ∈ tables source.width source.keys, ∀ k,
+    ∀ z ∈ Provenance.rows k (g.run a (source.embed c t)), z.address ∈ source.keys
   unused : ∀ k, Address.reserve (width k) ∈ source.keys
 
 namespace Model
@@ -77,11 +78,11 @@ def rule (h : p.Consistent) (c : C) (k : Kind) (i : Nat) :
   key := p.key c k i
   rhs := p.rhs c k i
   mem := by
-    intro t
+    intro t ht
     unfold key
     cases e : (p.journal c k t)[i]? with
     | none => exact p.unused k
-    | some z => exact p.support c t k z (List.mem_iff_getElem?.mpr ⟨i,e⟩)
+    | some z => exact p.support c t ht k z (List.mem_iff_getElem?.mpr ⟨i,e⟩)
   size := by
     intro t
     unfold key
