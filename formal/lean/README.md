@@ -460,6 +460,12 @@ separately. Repeated keys can share a weight address across columns.
 | Lemma 5 | Nothing. |
 | Lemma 6 | `Group`, `DistinctNames` and `Admissible`. |
 
+OneMore.lean proves the call bound of the one-more experiment. The
+logarithm is applied to a request-dependent point only when a share is
+delivered. `logCalls` shows that an accepted path delivers at most s
+shares, fewer than the 2s+1 challenger points. The experiment itself is
+still not a separate object with its own oracle.
+
 The hypotheses that remain describe the group and the adversary class.
 A prime-order group gives the `Group` laws. `Admissible` is the typed
 algebraic adversary with reduced coefficients and a nonidentity first
