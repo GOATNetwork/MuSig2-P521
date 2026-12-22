@@ -466,6 +466,36 @@ delivered. `logCalls` shows that an accepted path delivers at most s
 shares, fewer than the 2s+1 challenger points. The experiment itself is
 still not a separate object with its own oracle.
 
+Plain.lean writes the experiment of the paper directly: each request is
+answered from the four oracle functions, the live sessions and the set
+of delivered pairs, with no table of earlier results. `dispatchPlain`
+shows that the ledger-based handler returns the same tag, answer and
+delivered set whenever its stored lists and bindings equal their
+recomputation, and that it keeps them so. `realPlain` concludes that
+the real experiment used in the proofs gives every adversary policy the
+same requests, answers and win bit as the direct one. `plainSecurity`
+restates `boundedSecurity` with the win event of the direct experiment.
+`oneMoreWin` is success in the one-more experiment: every challenger
+logarithm is output after fewer deliveries than challenger points.
+`shareOnly` shows that the share function, which stands for the
+logarithm oracle, is consulted only on a step that delivers a share.
+`oneMoreSecurity` is the inequality between the direct win event and
+`oneMoreWin`. The oracles are
+functions fixed in advance in both. Sampling them on demand is not
+modelled.
+
+Proth.lean and Scalars.lean give a concrete group. Proth.lean proves
+Proth's criterion from a pigeonhole lemma and modular squaring, with no
+library, and applies it to the 521-bit number 65315 · 2^505 + 1 with
+witness 3. The kernel checks the 504 squarings. It also proves that
+every nonzero residue modulo a prime has an inverse. Scalars.lean takes
+the integers modulo this prime, with a point encoded by its logarithm,
+and proves every law of `Group`. `scalarsSecurity` is `boundedSecurity`
+for this group, and `scalarsSession` is the signing-session instance
+with no hypothesis on the group left. This shows the group laws are
+satisfiable at the stated size. It is not secp521r1, whose order is a
+different prime.
+
 The hypotheses that remain describe the group and the adversary class.
 A prime-order group gives the `Group` laws. `Admissible` is the typed
 algebraic adversary with reduced coefficients and a nonidentity first

@@ -1076,16 +1076,23 @@ coins, which is not part of the formal statement.
 
 Third, it proves Corollary~\ref{cor:bits} for this instance.
 
+It also proves that the real experiment used in these statements,
+which keeps a ledger of earlier results, gives every adversary the
+same requests, answers and win bit as the experiment of
+Section~\ref{sec:2} written directly from the four functions.
+
 Four items remain outside the formal statements. The group
-is not instantiated with secp521r1. The real experiment in the
-development shares the typed request handler of the simulator,
-including its private table reads. Its equivalence with the
-experiment of Section~\ref{sec:2}, in which tables are read only
-on demand, is the argument of Lemma~\ref{lem:views}. The AOMDL
-experiment is not a separate formal object. The development proves
-that the solver outputs every challenger logarithm. That it makes
-at most $2s$ logarithm calls on represented points rests on the
-session invariants above. Finally, the byte encoding of
+is not instantiated with secp521r1. The development does construct
+one concrete group satisfying all the laws it uses, the integers
+modulo the 521-bit prime $65315\cdot2^{505}+1$, whose primality it
+proves by Proth's criterion. The four functions are fixed
+in advance in both experiments, and drawing their values on demand
+is not modelled. For the AOMDL experiment the development states
+the success event, namely that every challenger logarithm is output
+after at most $s$ logarithm calls, and proves the inequality for
+it. It also proves that the logarithm oracle is consulted only on a
+step that delivers a share. The oracle is not a separately
+instrumented object. Finally, the byte encoding of
 Appendix~\ref{sec:D} is not modelled, and the machine charges do
 not describe a compiled binary.
 
