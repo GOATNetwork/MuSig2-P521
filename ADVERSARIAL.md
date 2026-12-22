@@ -12,6 +12,29 @@ ugly the code is. A defect that breaks interoperability is not a security hole,
 and calling it one trains readers to ignore the record. A defect that narrows a
 nonce range is.
 
+## Scope today
+
+The repository now builds one scheme: MuSig2 over P-521 as libp521 specifies it
+(draft 4 by default, draft 5 with `p521-short-challenge`). Entries 1 to 18 were
+written while the fork had four backends: secp256k1 through `secp256k1` and
+`k256`, P-384 and P-521. The other three backends were removed on 2026-12-20,
+and with them the code several entries point at:
+
+- `hasher_for_order`, the `Hasher` types and `sufficient_for` (entries 1, 3
+  and 10). Every hash is now libp521's framed SHAKE256, in
+  `musig2/src/ciphersuite.rs`.
+- the taproot tweaks (entry 4) and the `deterministic` module (entry 17).
+- the BIP-327 and BIP-340 vectors, the P-384 suite vectors and the Python
+  reference that produced them.
+- the per-backend files `secp/src/backend/*.rs`; the P-521 backend is
+  `secp/src/backend.rs`.
+
+Those entries are kept as the history of how the code got here. Each ends with
+a **Today** line where its status names something that no longer exists. A
+status of "fixed" on such an entry means the defect was fixed while the code
+existed, not that the fix can be found in the tree. Entries 19 to 25 were found
+in the P-521-only code and describe it as it is.
+
 ---
 
 ## Summary
@@ -24,8 +47,8 @@ nonce range is.
 | 4 | taproot tweak exposed on wide curves | API hazard | no | **fixed** |
 | 5 | hardcoded widths in wire serialization | correctness | no | **fixed** |
 | 6 | P-521 points serialized uncompressed | correctness | no | **fixed** |
-| 7 | P-521 reduction not constant-time-audited | assurance | reductions: none found; P-384 `dG` difference seen on p384 0.13, gone on 0.14 | measured; needs a code audit |
-| 8 | No adversarial testing beyond happy path | assurance | unknown | open |
+| 7 | P-521 reduction not constant-time-audited | assurance | none found in measurement | measured; needs a code audit |
+| 8 | No adversarial testing beyond happy path | assurance | unknown | partly addressed; rogue-key, invalid-curve and fuzz tests still missing |
 | 9 | `Scalar::reduce_from` panics on wide curves | correctness | panic on a chosen input | **fixed** |
 | 10 | `sufficient_for` ignored a fixed hasher's width | API hazard | no | **fixed** |
 | 11 | secret nonce not bound to the signer's key | protocol | forgery, under conditions | **fixed** |
@@ -37,10 +60,18 @@ nonce range is.
 | 17 | RFC 6979 signing panicked on wide curves | correctness | no | **fixed** |
 | 18 | `secp` formatting and encodings fixed at secp256k1 widths | correctness | no | **fixed** |
 | 19 | binding hash read before rejecting an infinite nonce column | conformance | no | **fixed** |
+| 20 | adapted nonce at infinity reached the challenge hash | protocol | forged adaptor pre-signature, without the key | **fixed** |
+| 21 | message dropped from the nonce outside the known-roster mode | protocol | key recovery, if a nonce seed repeats | **fixed** |
+| 22 | `SecondRound::finalize` returned an invalid signature on an adaptor session | correctness | no | **fixed** |
+| 23 | nonce builder constructors panicked without a secret key | correctness | panic on a caller's input | **fixed** |
+| 24 | `reveal_secret` returned a value for an unrelated adaptor signature | correctness | no | **fixed** |
+| 25 | decoders accepted or produced a different object: `KeyAggContext` parity bit, `AggNonce` infinity | correctness | no | **fixed** |
 
-None of 1–6, 9, 10, 12–15, 17, 18 or 19 is a key-recovery or nonce-leak defect. That is a
-claim, not a hope, and each entry below states the reasoning. Defects 11 and 16
-are forgery-class under the conditions their entries state.
+None of 1–6, 9, 10, 12–15, 17–19 or 22–25 is a key-recovery or nonce-leak
+defect. That is a claim, not a hope, and each entry below states the
+reasoning. Defects 11, 16 and 20 are forgery-class under the conditions their
+entries state, and 21 is a nonce-reuse hazard under the condition its entry
+states.
 
 Defects 5 and 6 were found *after* the first draft of this record, by writing
 tests rather than by reading code. That is worth stating plainly: the record
@@ -60,6 +91,13 @@ ciphersuites.
 
 Defect 18 was found the same day, when a test that formats a public key with
 `{:?}` panicked on P-384.
+
+Defect 19 was found on 2026-12-21, checking the code against the paper's
+security experiment. Defects 20 to 25 were found in a review of the
+P-521-only tree and fixed on 2026-12-22, each confirmed with a failing test
+before it was fixed.
+Five of the six are BIP-340 or BIP-327 behaviour that libp521 does not have and
+the port left in place.
 
 ---
 
@@ -107,6 +145,9 @@ BIP-327-shaped in a way that can be stated precisely. Two implementations of
 routes through `hasher_for_order`. Every aggregate key on P-384 and P-521
 changes as a result; secp256k1 is unchanged.
 
+**Today** `hash_pubkeys` is libp521's list hash: 64 bytes of framed SHAKE256
+over the concatenated packed keys, under the tag `musig/list`.
+
 ---
 
 ## 2. Nonce length prefixes are hardcoded
@@ -145,6 +186,10 @@ encode different bytes and derive different nonces.
 **Status** fixed. Both prefixes now derive from the serialized length. Nonce
 derivation on P-384 and P-521 changes; secp256k1 is unchanged, because its
 point widths already matched the constants.
+
+**Today** nonce generation is libp521's NonceGen. Its framing writes every
+field's length as a 64-bit prefix taken from the field itself, so there is no
+width constant left to get wrong.
 
 ---
 
@@ -192,6 +237,10 @@ in `docs/CIPHERSUITES.md`. P-384 still hashes with SHA-384, now as RFC 9380
 RFC 9380 the 64-byte argument against SHA-512 no longer applies, because the
 expander reaches any length; the P-521 choice is recorded there as a choice.
 
+**Today** there is nothing to select: P-521 is the only curve and every hash is
+libp521's framed SHAKE256. `hasher_for_order` and the tests named above are
+gone. `docs/CIPHERSUITES.md` is kept as a record of the multi-curve suites.
+
 ---
 
 ## 4. The taproot tweak is exposed on wide curves
@@ -215,6 +264,9 @@ build's own unit tests stopped compiling. They are now gated on
 `not(any(feature = "p384", feature = "p521"))`: both secp256k1 backends keep
 them, and a port to a wide curve fails to compile rather than succeeding into a
 void tweak.
+
+**Today** the taproot tweaks are removed. libp521 has plain additive tweaks
+only: `with_tweak(t, true)`, the x-only form, returns `TweakError`.
 
 ---
 
@@ -254,6 +306,9 @@ wrong output rather than panicking, and these all panicked.
 **Status** fixed. `tests/wire_roundtrip.rs` now asserts the invariant
 `serialize().len() == 1 + SCALAR` for points, and round-trips every type.
 
+**Today** the invariant is `serialize().len() == widths::POINT`, 66 bytes, the
+same as a scalar: libp521's packed form has no separate tag byte.
+
 ---
 
 ## 6. P-521 points serialized uncompressed
@@ -278,18 +333,18 @@ A false belief about a curve is not a harmless error. It propagated into a
 design decision, and the design decision broke something.
 
 **Status** fixed. P-521 serialized compressed at 67 bytes, and now serializes in
-libp521's packed form at 66 bytes (docs/LIBP521.md).
-`point_serialization_is_compressed_67_bytes` asserts both the width and that
-the first byte is a SEC1 compressed marker.
+libp521's packed form at 66 bytes (docs/LIBP521.md). The test of the 67-byte
+form went with it; `point_serializes_to_point_width` and `packed_points` check
+the packed form.
 
 ---
 
 ## 7. P-384 and P-521 reduction is not constant-time audited
 
-**Location** `secp/src/backend/p384.rs` and `p521.rs`, the
-`reduce_from_p384` and `reduce_from_p521` paths; and on P-521 the libp521
-hash reduction, `reduce` in `musig2/src/ciphersuite.rs`, which reduces every
-libp521 hash, the nonce hashes over the secret key among them.
+**Location** `secp/src/backend.rs`, the `reduce_from_p521` path (and, while it
+existed, `reduce_from_p384`); and the libp521 hash reduction, `reduce` in
+`musig2/src/ciphersuite.rs`, which reduces every libp521 hash, the nonce
+hashes over the secret key among them.
 
 The original `secp` crate hand-rolls a constant-time reduction circuit. This
 fork defers to `elliptic-curve`'s `Reduce` and to `crypto-bigint`'s `rem`
@@ -335,6 +390,10 @@ The same tests on `p521` 0.13.3 and `crypto-bigint` 0.5.5 also stayed below
 The control is caught at once; no P-521 target comes near the threshold,
 including `dG` with the sparse key 1 that showed a difference on P-384 0.13 below.
 
+The P-384 backend has since been removed, so the P-384 figures below cannot be
+rerun from this tree. They are kept because the `p384` 0.13 finding was real,
+and it was in the dependency, not in this fork.
+
 P-384, same machine and setup, `--features p384,rand`; the P-384 suite's
 hash to scalar is RFC 9380 `hash_to_field` over a 72-byte
 `expand_message_xmd(SHA-384)` output. On `p384` 0.14.0, 2026-12-18:
@@ -360,7 +419,7 @@ for projective `G * k` and 10.55 with the affine conversion, and nothing
 distribution, a few cycles out of 1.85 million. The same reproduction on
 `p384` 0.14.0 stays below 2.2 for all four targets, and the in-crate tests
 above find nothing. The multiplication is RustCrypto's `primeorder` code, not
-this fork's; the fork now depends on 0.14.
+this fork's.
 
 **With precomputed generator tables.** `secp` now enables the curves'
 `precomputed-tables` feature, so the constant-time `dG` used for keys,
@@ -400,29 +459,56 @@ inspected.
 
 **Status** reductions measured on P-384 and P-521, no leak found on x86-64.
 The key-dependent `dG` timing seen with `p384` 0.13.1 does not appear with
-0.14.0, which this fork now uses. Closing the item fully needs an audit of the
-generated code.
+0.14.0. Closing the item fully needs an audit of the generated code. The P-521
+tests remain in `musig2/src/ct_tests.rs`, ignored by default; the figures
+above are from 2026-12-18 and have not been rerun since the other backends
+were removed.
 
 ---
 
 ## 8. Testing is happy-path only
 
-The fork tests correctness, not adversarial behaviour. What exists:
+When this entry was written the fork tested correctness, not adversarial
+behaviour: full sessions at several party counts, a wrong message and a wrong
+key rejected, and constants pinned. Nonce reuse, rogue keys, invalid-curve
+points, faults and fuzzing were all untested.
 
-- full protocol sessions at 2, 3, 5, 7, 11, 13, 17, 21 parties on four curves
-- wrong message and wrong key rejected
-- aggregate key depends on party set and party order
-- hash selection covers the backend order
-- the P-521 order constant pinned against its hex
+**What exists now.**
 
-What does not exist:
+- **libp521's own vectors** (`tests/libp521_vectors.rs`): single-signer,
+  adaptor, session, preprocessing and tweaked-key vectors, the packed point
+  and 131-byte signature codecs over their whole header space, and a check
+  that draft 4 and draft 5 signatures do not verify under each other.
+- **Malformed and hostile input:** non-canonical point and signature headers,
+  an infinite aggregate nonce, an adaptor point that cancels the final nonce,
+  duplicate nonce pairs, a keyless adaptor pre-signature, every header byte of
+  a serialized `KeyAggContext`.
+- **Misuse of the signing API:** a secret nonce used with another key, a
+  message other than the one bound at the first round, a first round without a
+  secret key, `finalize` on an adaptor session, and the setup, contribution
+  and incomplete-round errors of both rounds (`tests/api_coverage.rs`).
+- **Bad shares:** partial verification, batch verification, the committee
+  check and cross-session verification each reject a wrong share, a share
+  moved between sessions and nonces from another session, and the fault search
+  names every bad share (`tests/session_verification.rs`).
+- **Nonce separation:** distinct messages, rosters and extra inputs give
+  distinct nonces in every NonceGen mode.
+- **Timing:** the dudect-style tests of entry 7.
+- **The proofs:** the Lean development under `formal/lean/` is checked in CI.
 
-- **nonce reuse**, which is the classic MuSig2 key-recovery attack
+**What still does not exist.**
+
+- **nonce reuse as an attack.** The tests show nonces differ where they
+  should; none extracts a key from a repeated nonce, and `SecNonce` can still
+  be serialized and read back, so the type does not prevent reuse.
 - **rogue-key attacks**, where a signer chooses a key to cancel another's
-  coefficient
-- **invalid-curve and point-compression attacks** on the decompression paths
-- **fault and side-channel** analysis
-- **fuzzing** of the decode paths
+  coefficient. Key aggregation is tested for conformance, not against a chosen
+  key.
+- **invalid-curve and decompression attacks** beyond the canonical-encoding
+  tests above.
+- **fault analysis.** `sign_partial` verifies its own share before releasing
+  it; no test injects a fault.
+- **fuzzing** of the decode paths.
 
 The absence is recorded rather than excused. A fork that has not been tested
 against these says nothing about whether it is vulnerable, and publishing it
@@ -432,7 +518,8 @@ without saying so would misrepresent the risk.
 
 ## 9. `Scalar::reduce_from` panics on the wide curves
 
-**Location** `secp/src/backend/p384.rs` and `p521.rs`, `Scalar::reduce_from`
+**Location** `secp/src/backend.rs` (then `secp/src/backend/p384.rs` and
+`p521.rs`), `Scalar::reduce_from`
 
 The documented contract, inherited from upstream, is `(z mod (n-1)) + 1`: a
 non-zero scalar for every input. The secp256k1 path does that. The P-384 and
@@ -450,8 +537,8 @@ secp256k1 one, then confirmed by feeding `n-1` to the P-521 build.
 hits the bad class with probability about `1/n`.
 
 **Status** fixed. Both paths now compute `z mod (n-1)` with `crypto-bigint`'s
-`rem` and add one. `reduce_from_matches_exact_vectors`, in `p384_tests` and
-`p521_tests`, pins `MaybeScalar::reduce_from` and `Scalar::reduce_from` against
+`rem` and add one. `reduce_from_matches_exact_vectors`, in `p521_tests` (and
+in `p384_tests` while that backend existed), pins `MaybeScalar::reduce_from` and `Scalar::reduce_from` against
 values computed independently: `0`, `1`, `n-2`, `n-1`, `n`, `n+1` and the
 all-ones input on both curves, plus `2n+1` and `127n+3` on P-521, which check
 that the 528-bit input is reduced fully.
@@ -475,6 +562,9 @@ hasher of its own choosing.
 **Status** fixed. A fixed-output hasher is now sufficient only when `out_len` is
 within its width. `sufficiency_table` asserts that SHA-256 and SHA-512 are
 refused for a 521-bit order at 66 bytes.
+
+**Today** `sufficient_for`, the hashers and the test are removed with
+`hasher_for_order`.
 
 ---
 
@@ -500,11 +590,13 @@ on `sign_error_test_cases` 7 and 10, a secnonce generated for another signer's
 key and for the negation of the signer's own.
 
 **Status** fixed, ported from upstream musig2 0.1.2 (`d2870d2f`). The secnonce
-carries the signer's public key, 97 bytes on secp256k1, 145 on P-384 and 199 on
-P-521. Building one requires the secret key (`SecNonceBuilder::from_seckey`),
-`sign_partial` returns `SigningError::SecNoncePubkeyMismatch` on
-a mismatch, and `FirstRound::new` rejects spices whose secret key is not the
-signer's.
+carries the signer's public key: 198 bytes on P-521, two 66-byte scalars and a
+66-byte packed key. Building one requires the secret key
+(`SecNonceBuilder::from_seckey`), `sign_partial` returns
+`SigningError::SecNoncePubkeyMismatch` on a mismatch, and `FirstRound::new`
+rejects spices whose secret key is not the signer's. The BIP-327 vectors that
+found it are gone; `sign_for_aggregator_checks_the_message_and_the_key` covers
+the mismatch.
 
 ---
 
@@ -522,6 +614,9 @@ It made nonces differ from other BIP-327 implementations, and official
 
 **Status** fixed, ported from upstream musig2 0.1.2.
 
+**Today** BIP-327's NonceGen is replaced by libp521's, checked against
+libp521's session and preprocessing vectors.
+
 ---
 
 ## 13. A zero `secp256k1::Scalar` panicked on conversion
@@ -537,6 +632,8 @@ panicked.
 **Status** fixed, ported from upstream secp 0.7.0 (`84a9c4c1`). `Scalar` takes it
 by `TryFrom`; `MaybeScalar` maps zero to `Zero`.
 
+**Today** the secp256k1 backends, and this conversion, are removed.
+
 ---
 
 ## 14. Zero tweaks were refused
@@ -550,6 +647,9 @@ x-only zero tweak is not a no-op: it negates an aggregate key with odd Y.
 
 **Status** fixed, ported from upstream musig2 0.4.1 (PR #16). The tweak methods
 take `MaybeScalar`.
+
+**Today** a zero plain tweak is still accepted and leaves the key unchanged.
+The x-only case no longer exists: libp521 never negates a key.
 
 ---
 
@@ -567,10 +667,11 @@ The constructor asserted that the key set was not empty.
 
 ## 16. The adaptor point is not bound into the nonce coefficient
 
-**Location** `musig2/src/signing.rs`, `sign_partial_adaptor` and
-`verify_partial_adaptor`
+**Location** `musig2/src/signing.rs`, `sign_partial_adaptor`, and
+`musig2/src/verification`, `verify_partial_adaptor`
 
-The nonce coefficient is `b = H(R1 || R2 || Q || m)`. The adaptor point `T` only
+The nonce coefficient is `b = H(R1 || R2 || Q || m)`; in libp521's terms,
+`b = H("musig/binding", C(U), C(V), C(Q), m)`. The adaptor point `T` only
 enters the challenge, through `R + T`. libsecp256k1-zkp adds `T` to `R1` before
 computing `b`.
 
@@ -595,6 +696,10 @@ can no longer choose `T` late. The free functions `adaptor::sign_partial` and
 `adaptor::verify_partial` still take `T` at signing time, so a caller using
 them directly must still fix `T` before exchanging nonces. The coefficient
 `b` is unchanged, so signatures are the same as before.
+
+A session whose `T` cancels the final nonce is now rejected (entry 20), and
+`SecondRound::finalize` refuses an adaptor session (entry 22). Neither binds
+`T` into `b`; this entry stays open.
 
 ---
 
@@ -625,6 +730,10 @@ order is the PuTTY condition.
 port to a wide curve fails to compile rather than panicking at run time. A
 wide-curve RFC 6979 would need the curve's own hash and a `qlen`-wide
 `bits2octets`, and is not attempted.
+
+**Today** the module is removed with the secp256k1 backends. Single-signer
+nonces follow libp521: a hash of the secret key, the public key, the message
+and the caller's 32-byte seed.
 
 ---
 
@@ -694,6 +803,10 @@ widths they never succeeded there. `secp/src/width_tests.rs` and the
 backends, without vectors. The `musig2` ones fail on P-384 and P-521 against
 the unfixed `secp`.
 
+**Today** the width tests run on P-521 alone. One row of the probe has changed
+meaning: on P-521 infinity has no point encoding at all, because 66 zero bytes
+are the finite point `x = 0`. Entries 19 and 25 follow from that.
+
 ---
 
 ## 19. Binding hash read before rejecting an infinite nonce column
@@ -726,28 +839,165 @@ infinite column that way, but as a marker no point decoder accepts.
 
 ---
 
+## 20. An adapted nonce at infinity reached the challenge hash
+
+**Location** `musig2/src/bip340.rs`, `musig2/src/signing.rs`,
+`musig2/src/sig_agg.rs`, `musig2/src/verification/context.rs`
+
+An adaptor signature commits to the adapted nonce `R + T`. Nothing rejected
+`R + T` at infinity, and infinity serializes as 66 zero bytes, the encoding of
+the finite point `x = 0`. The challenge was then computed over those bytes and
+no longer depended on `T`.
+
+**What it enables.**
+
+- **A forged pre-signature.** Pick any `s`, compute `e` over the zero bytes,
+  and set `T = e*P - s*G` and `R = -T`. `adaptor::verify_single` accepted
+  `(R, s)` under `T` for any public key `P`, with no secret key. No secret
+  completes it: adapting gives a nonce at infinity. A party that treats a
+  verified pre-signature as proof that the signer is committed was deceived.
+- **A session that cannot finish.** With `T` equal to the negated final nonce,
+  a MuSig2 session signed, verified and aggregated into an adaptor signature
+  that no secret adapts. `T` has to be chosen after the nonces are known, the
+  condition of entry 16.
+
+**How it was found.** Asking what entry 19's encoding overlap does where a sum
+of points, not a decoded point, is hashed.
+
+**Status** fixed. All four paths reject an adapted nonce at infinity before
+hashing: `SigningError::InfiniteAdaptedNonce` when signing,
+`VerifyError::BadSignature` elsewhere, and `verify_batch` refuses a batch
+holding such a row. `tests/adaptor_infinity.rs` builds both cases.
+
+---
+
+## 21. The message was dropped from the nonce outside the known-roster mode
+
+**Location** `musig2/src/nonces.rs`, `SecNonceBuilder::build_libp521`
+
+libp521's NonceGen hashes the message only when the roster is known. Called
+without the roster, `SecNonce::generate(seed, seckey, Q, message, extra)` and
+a builder with `with_message` ran the early mode, which has no message field,
+and the message was silently left out. The documentation said it salted the
+nonce.
+
+**What it enables.** With a fresh random seed, nothing. If a seed repeats, by
+a broken generator, a restored snapshot or a caller that relies on the message
+for separation, one key signs two messages with one nonce, and two partial
+signatures on one nonce give the secret key. The caller had asked for the
+protection and did not get it.
+
+**Status** fixed. When the mode has no slot for the message it is hashed into
+the fresh randomness, under its own tag:
+`fresh = D(32, "pqmusig2/nonce/salt/message", seed, C(Q), m, extra...)`. The
+known-roster mode, which `FirstRound` uses, and the libp521 vectors are
+unchanged. `message_changes_the_nonce_in_every_mode` checks every mode.
+
+---
+
+## 22. `SecondRound::finalize` returned an invalid signature on an adaptor session
+
+**Location** `musig2/src/rounds.rs`
+
+On a session started with `FirstRound::new_adaptor`, `SecondRound::finalize`
+adapted the aggregate with a zero secret and returned `Ok` with a signature
+that does not verify. Its documentation said it returned an error there.
+
+**What it enables.** Nothing for an attacker. A caller who did not verify the
+result would hold, and perhaps publish, an invalid signature.
+
+**Status** fixed. It returns
+`RoundFinalizeError::InvalidAggregatedSignature`; `finalize_adaptor` is the
+call for an adaptor session. The `adaptor_rounds` tests check it on every
+adaptor session they run.
+
+---
+
+## 23. Nonce builder constructors panicked without a secret key
+
+**Location** `musig2/src/nonces.rs`
+
+libp521 derives a nonce from the secret key, so a builder needs one.
+`SecNonceBuilder::from_pubkey` and `SecNonce::build_with_pubkey` built without
+it, and `build` then panicked unless a key had been added through spices in
+between.
+
+**What it enables.** A panic on a caller's input, on a path the API offered.
+
+**Status** fixed by removal. Both constructors are gone, the builder's secret
+key is not optional, and `build` cannot panic. `FirstRound::new` still returns
+`RoundSetupError::MissingSecretKey` without one.
+
+---
+
+## 24. `reveal_secret` returned a value for an unrelated adaptor signature
+
+**Location** `musig2/src/signature.rs`, `AdaptorSignature::reveal_secret`
+
+BIP-340 negates a nonce with odd Y, so recovering the adaptor secret `t` from
+a pre-signature and its completion has two cases: `t*G = R - R'`, returning `t`, and
+`t*G = R + R'`, returning `-t`. libp521 never negates a nonce, but the second
+case was still there. It matched
+only a pre-signature that does not belong to the final signature, and the
+value it returned did not adapt it.
+
+**What it enables.** Nothing found. A caller could be handed a "secret" for a
+pair of signatures that are not related.
+
+**Status** fixed. Only `R' + t*G = R` returns a value.
+`reveal_secret_has_no_negated_nonce_case` checks both.
+
+---
+
+## 25. Decoders accepted or produced a different object
+
+**Location** `musig2/src/key_agg.rs`, `KeyAggContext::from_bytes`;
+`musig2/src/nonces.rs`, the `AggNonce` encoding
+
+Two cases of bytes that did not mean what the sender held.
+
+**The `KeyAggContext` parity bit.** The header byte kept BIP-327's x-only
+parity bit. `to_bytes` never sets it, but `from_bytes` honoured it and negated
+the aggregate key: one flipped bit in a valid context decoded to a context for
+`-Q`, a key the roster does not give.
+
+**`AggNonce` at infinity.** An infinite column was written as 66 zero bytes,
+which read back as the finite point `x = 0`. An aggregator whose sum was
+infinite sent bytes that every signer read as a different, finite nonce.
+
+**What it enables.** Nothing found. Signatures under `-Q` do not verify under
+`Q`, and a session with an infinite column is rejected by whoever holds the
+real nonce. Both are recorded because a decoder that returns something other
+than what was encoded is where the next defect starts; entry 20 is an example.
+
+**Status** fixed. `from_bytes` rejects a header byte with any bit set other
+than the tweak bit, and the round-trip test tries all 256. `AggNonce` writes an
+infinite column as the header byte `0x7E` and 65 zero bytes, which no point
+decoder accepts and only `AggNonce::from_bytes` reads back, as infinity. That
+marker is this crate's, not libp521's, which has no encoding for infinity.
+
+---
+
 ## Test vectors
 
-`musig2/src/test_vectors/` holds the official BIP-327 vectors, from
-bitcoin/bips at commit `83b770777a` (BIP-327 1.0.5), and the BIP-340 CSV.
-`tests/bip327_vectors.rs` runs every case in them through the public API; the
-in-crate tests run a subset. `det_sign_vectors.json` is left out, because the
-crate does not implement DeterministicSign.
+The crate is checked against libp521's own vectors, in
+`tests/libp521_vectors.rs`: single-signer and adaptor signatures, a full
+session, preprocessing, a tweaked key, and the 131-byte packed signature
+against independently computed values. Draft 4 is the default; the draft 5
+tests run under `p521-short-challenge`.
 
-Until 2026-12-09 the directory held a smaller set from a Python harness written
-during the original investigation. It lacked four of the seven nonce-generation
-cases and the sign-error cases that catch defect 11, and the in-crate tests
-skipped error cases by index. That is why a passing suite showed neither defect
-11 nor 12.
+There are no other external vectors. While the fork had a secp256k1 backend it
+ran the official BIP-327 and BIP-340 vectors, which is how defects 11 and 12
+were found, and it carried its own P-384 vectors from a separate Python
+implementation. All of those were removed with their backends. What they
+showed about the shared code, the round state machine, the encodings and the
+key aggregation structure, is no longer re-checked by them; the libp521
+vectors and the tests listed under entry 8 are what cover that code now.
 
-P-521 runs libp521 draft 4 and is checked against libp521's own vectors
-(`tests/libp521_vectors.rs`). P-384 has no external vectors to check against,
-so the fork makes its own. `suite_p384_vectors.json` comes from
-`musig2/reference/suites.py`, a Python implementation written from
-`docs/CIPHERSUITES.md` that shares no code with the crate, and
-`tests/suite_vectors.rs` checks the crate against them. Both implementations
-have the same author; `docs/CIPHERSUITES.md` states what their agreement does
-not show.
+One lesson from that period still applies. Until 2026-12-09 the BIP-327
+directory held a reduced set of cases, and the in-crate tests skipped error
+cases by index, so a passing suite showed neither defect 11 nor 12. A vector
+file proves only the cases it contains.
 
 ## What was found and fixed during development
 
@@ -779,53 +1029,51 @@ the same way — a claim survived because nothing checked it against a source.
 
 ## Recommendations before anyone builds on this
 
-1. **Do not use the P-384 or P-521 backends for anything with value at risk.**
-   They are measurement devices. The secp256k1 path is byte-identical to
-   BIP-327 and is the only one with a claim to production readiness.
+1. **Do not put value at risk on this code.** It implements a draft
+   specification, on curve arithmetic its own authors describe as unaudited
+   (entry 7), and it has had no external review. The earlier advice to use the
+   secp256k1 path for anything real no longer applies: that path is gone.
 
-2. ~~**Fix defects 1, 2 and 4 before any release.**~~ Done, together, as they
-   had to be: all three change behaviour on the wide curves.
+2. **Fix the adaptor point before exchanging nonces** (entry 16). The round
+   API does this for you. The free functions do not.
 
-3. ~~**Decide defect 3 deliberately.**~~ Done: P-384 selects SHA-384, the
-   approved pairing.
+3. **Use a fresh random nonce seed for every session.** Entry 21 is closed,
+   but no fix makes a repeated seed safe in general, and a `SecNonce` can be
+   serialized and read back.
 
-4. **Treat defect 8 as the gating item.** Until nonce-reuse and rogue-key
-   behaviour is tested, no conclusion about safety is available.
+4. **Treat entry 8 as the gating item.** Rogue-key, invalid-curve, fault and
+   fuzz testing do not exist yet.
 
-5. **Do not publish a version number.** This is a working fork with known
-   open defects. A release implies a stability claim the code does not support.
+5. **Do not publish a version number.** This is a working fork with a known
+   open defect (16) and open assurance items (7, 8). A release implies a
+   stability claim the code does not support.
 
 ---
 
 ## What the fixes changed
 
-Defects 1, 2, 3, 5 and 6 change output or behaviour on P-384 and P-521. Any
-signature produced by an earlier build of those backends is incompatible.
-Defect 9 changes `Scalar::reduce_from` on those curves for inputs at or above
-`n-1`; `musig2` does not call it, so signatures are unaffected.
+Defects 1 to 18 were fixed while the fork had four backends. Their effect on
+output is history now: the move to libp521 changed every key, nonce and
+signature on P-521 again, and no build of this repository verifies signatures
+from a build before it. The record of which fix changed what on which curve is
+in the git history of this file.
 
-Defects 11 and 12 change nonce generation and the `SecNonce` encoding on every
-curve, secp256k1 included. Signatures are unaffected: nonces are random per
-session. A `SecNonce` stored by an earlier build needs the signer's public key
-appended before it can be read.
+Since the move to libp521:
 
-The ciphersuites change every hash output on P-384 and P-521 again: keys,
-nonces and signatures from earlier builds of those backends do not verify.
-Defect 17 removes `deterministic` from those builds; it never produced a
-signature there. Defect 18 changes no signature or wire encoding: on P-384 and
-P-521 it changes only paths that panicked, failed, or wrote a zero or infinity
-at the wrong width.
-
-secp256k1 is unchanged throughout, which is the property that matters most: the
-BIP-327 compatibility test still passes, and
-`secp256k1_selects_sha256_and_stays_byte_compatible` asserts the tagged digest
-matches the BIP-340 construction byte for byte.
-
-```
-secp256k1   lib 35   wire 5   bip327 5   parties 11   hash 5
-P-384       lib 20   wire 5   hash 5     fixver 4     e2e 5   protocol 6
-P-521       lib 20   wire 5   hash 5     fixver 4     e2e 6   protocol 4   parties 11
-```
+- **Defect 19** changes no output. It changes the order of two checks.
+- **Defect 20** changes no valid signature. Pre-signatures and sessions whose
+  adapted nonce is at infinity are now refused.
+- **Defect 21** changes nonces from `SecNonce::generate`, and from a builder
+  given a message without the roster. `FirstRound` nonces and the libp521
+  vectors are unchanged. A nonce is used once, so nothing stored depends on
+  the old values.
+- **Defect 22** turns a wrong `Ok` into an error.
+- **Defect 23** removes `SecNonceBuilder::from_pubkey` and
+  `SecNonce::build_with_pubkey`. Callers move to the `from_seckey` forms.
+- **Defect 24** turns a wrong `Some` into `None`.
+- **Defect 25** changes one encoding: an `AggNonce` with a column at infinity.
+  Every finite nonce and every `KeyAggContext` this crate wrote still reads
+  back the same.
 
 ## The pattern, restated
 
@@ -842,3 +1090,11 @@ rather than the literal.
 Two of the six were found by writing tests, and two more by correcting a false
 belief. Reading the code found the other two. A record built only from reading
 would have missed half of them.
+
+Defects 19, 20, 22, 24 and 25 are the same mistake pointed the other way. The
+code was ported from BIP-340 and BIP-327 to libp521, and behaviour that was
+right there survived where libp521 has no counterpart: an encoding for
+infinity, a negated nonce, an x-only parity bit, a signature finalised without
+an adaptor. Each was correct by inheritance and wrong by specification. The
+check that finds them is the same each time: for every branch, ask which
+sentence of the libp521 specification it implements.
