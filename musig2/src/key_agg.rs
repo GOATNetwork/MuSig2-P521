@@ -426,10 +426,12 @@ impl BinaryEncoding for KeyAggContext {
     /// This is a variable-length encoding of the following fields:
     ///
     /// - `header_byte` (1 byte)
-    ///     - Lowest order bit is set if the parity of the aggregated pubkey should
-    ///       be negated upon deserialization (due to use of "x-only" tweaks).
+    ///     - Lowest order bit is always zero: libp521 has no "x-only" tweaks,
+    ///       so the aggregated pubkey is never negated.
     ///     - Second lowest order bit is set if there is an accumulated tweak value
     ///       present in the serialization.
+    ///     - The other bits are zero. Decoding rejects a header byte with any
+    ///       bit set except the second lowest.
     /// - `tweak_acc` \[optional\] ([`widths::SCALAR`](crate::widths::SCALAR) bytes)
     ///     - A non-zero scalar representing the accumulated value of prior tweaks.
     ///     - Present only if `header_byte & 0b10 != 0`.
@@ -482,8 +484,13 @@ impl BinaryEncoding for KeyAggContext {
             return Err(DecodeError::bad_length(bytes.len()));
         }
 
+        // libp521 has no x-only tweaks, so the parity bit is never set by
+        // `to_bytes`. Accepting it would decode a context whose aggregated
+        // key is the negation of the one the roster gives.
         let header_byte = bytes[0];
-        let parity_acc = subtle::Choice::from(header_byte & 1);
+        if header_byte & !0b10 != 0 {
+            return Err(DecodeError::custom("unknown bits in the header byte"));
+        }
         let mut cursor: usize = 1;
 
         // Decode tweak_acc if present.
@@ -515,12 +522,7 @@ impl BinaryEncoding for KeyAggContext {
             .map(Point::from_slice)
             .collect::<Result<_, _>>()?;
 
-        let mut key_agg_ctx = KeyAggContext::new(pubkeys)?;
-        key_agg_ctx.parity_acc = parity_acc;
-
-        if bool::from(parity_acc) {
-            key_agg_ctx.pubkey = -key_agg_ctx.pubkey;
-        }
+        let key_agg_ctx = KeyAggContext::new(pubkeys)?;
 
         match tweak_acc {
             MaybeScalar::Zero => Ok(key_agg_ctx),

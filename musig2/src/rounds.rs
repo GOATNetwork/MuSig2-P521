@@ -151,13 +151,13 @@ impl FirstRound {
 
         // libp521 derives nonces from the secret key.
 
-        if spices.seckey.is_none() {
+        let Some(keypair) = spices.seckey else {
             return Err(RoundSetupError::MissingSecretKey);
-        }
+        };
 
         let bound_message = spices.message.map(|m| m.as_ref().to_vec());
 
-        let secnonce = SecNonce::build_with_pubkey(nonce_seed, signer_pubkey)
+        let secnonce = SecNonce::build_with_seckey(nonce_seed, keypair)
             .with_key_agg_ctx(&key_agg_ctx)
             .with_extra_input(&(signer_index as u32).to_be_bytes())
             .with_spices(spices)
@@ -451,8 +451,19 @@ impl<M: AsRef<[u8]>> SecondRound<M> {
     where
         T: From<LiftedSignature>,
     {
-        let sig = self
-            .finalize_adaptor::<AdaptorSignature>()?
+        let adaptor_point = self.adaptor_point;
+        let adaptor_signature = self.finalize_adaptor::<AdaptorSignature>()?;
+
+        // Without the adaptor secret, an adaptor session's aggregate is not
+        // a valid signature. Adapting it with zero would return one that
+        // does not verify.
+        if !adaptor_point.is_infinity() {
+            return Err(RoundFinalizeError::InvalidAggregatedSignature(
+                crate::errors::VerifyError::BadSignature,
+            ));
+        }
+
+        let sig = adaptor_signature
             .adapt(MaybeScalar::Zero)
             .expect("finalizing with empty adaptor should never result in an adaptor failure");
 

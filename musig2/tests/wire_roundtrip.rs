@@ -111,5 +111,20 @@ fn key_agg_ctx_round_trips() {
         assert_eq!(KeyAggContext::from_bytes(&bytes).unwrap(), ctx);
         assert_eq!(format!("{:x}", ctx).parse::<KeyAggContext>().unwrap(), ctx);
         assert!(KeyAggContext::from_bytes(&bytes[..bytes.len() - 1]).is_err());
+
+        for header in 0u8..=255 {
+            let mut other = bytes.clone();
+            other[0] = header;
+            match KeyAggContext::from_bytes(&other) {
+                Ok(decoded) => {
+                    assert_eq!(header, bytes[0]);
+                    assert_eq!(
+                        decoded.aggregated_pubkey::<Point>(),
+                        ctx.aggregated_pubkey::<Point>()
+                    );
+                }
+                Err(_) => assert_ne!(header, bytes[0]),
+            }
+        }
     }
 }

@@ -142,22 +142,19 @@ impl<'ns> SecNonceSpices<'ns> {
 /// session-specific data, such as the message being signed, or the
 /// public/secret key which will be used for signing.
 ///
-/// At bare minimum, [`SecNonceBuilder::from_pubkey`] requires 32 random input bytes
-/// and the public key which will be used for signing. Chainable methods
+/// At bare minimum, [`SecNonceBuilder::from_seckey`] requires 32 random input bytes
+/// and the secret key which will be used for signing. Chainable methods
 /// can be used thereafter to salt the resulting nonce with additional data. The
 /// nonce can be finalized and returned by [`SecNonceBuilder::build`].
 ///
 /// # Example
 ///
-/// Here we construct a nonce which we intend to use to sign the byte string
-/// `b"hello world"` with a specific public key.
-///
-/// On P-521, libp521 derives nonces from the secret key, so use
-/// [`SecNonceBuilder::from_seckey`] there.
-///
+/// libp521 derives nonces from the secret key, so there is no constructor
+/// from a public key alone. See [`SecNonceBuilder::from_seckey`] for an
+/// example.
 pub struct SecNonceBuilder<'snb> {
     nonce_seed_bytes: [u8; crate::widths::NONCE_SEED],
-    seckey: Option<Scalar>,
+    seckey: Scalar,
     pubkey: Point,
     aggregated_pubkey: Option<Point>,
     message: Option<&'snb [u8]>,
@@ -166,43 +163,6 @@ pub struct SecNonceBuilder<'snb> {
 }
 
 impl<'snb> SecNonceBuilder<'snb> {
-    /// Start building a nonce, seeded with the given random data
-    /// source `nonce_seed` and the participant's `pubkey`.
-    ///
-    /// The `nonce_seed` should be either:
-    ///
-    /// - 32 bytes drawn from a cryptographically secure RNG, OR
-    /// - a mutable reference to a secure RNG.
-    ///
-    ///
-    /// The returned `SecNonce` is bound to the given `pubkey`. Signing with
-    /// a secret key that does not correspond to this public key will fail with
-    /// [`SigningError::SecNoncePubkeyMismatch`][crate::errors::SigningError::SecNoncePubkeyMismatch].
-    ///
-    /// # WARNING
-    ///
-    /// It is critical for the `nonce_seed` to be **sampled randomly,** and NOT
-    /// constructed deterministically based on signing session data. Otherwise,
-    /// the signer can be [tricked into reusing the same nonce for concurrent
-    /// signing sessions, thus exposing their secret key.](
-    #[doc = "https://medium.com/blockstream/musig-dn-schnorr-multisignatures\
-             -with-verifiably-deterministic-nonces-27424b5df9d6#e3b6)"]
-    pub fn from_pubkey(
-        nonce_seed: impl Into<NonceSeed>,
-        pubkey: impl Into<Point>,
-    ) -> SecNonceBuilder<'snb> {
-        let NonceSeed(nonce_seed_bytes) = nonce_seed.into();
-        SecNonceBuilder {
-            nonce_seed_bytes,
-            pubkey: pubkey.into(),
-            seckey: None,
-            aggregated_pubkey: None,
-            message: None,
-            extra_inputs: Vec::new(),
-            key_list: None,
-        }
-    }
-
     /// Start building a nonce, seeded with the given random data
     /// source `nonce_seed` and the participant's secret key `seckey`.
     ///
@@ -252,7 +212,7 @@ impl<'snb> SecNonceBuilder<'snb> {
         SecNonceBuilder {
             nonce_seed_bytes,
             pubkey: keypair.pubkey(),
-            seckey: Some(keypair.seckey()),
+            seckey: keypair.seckey(),
             aggregated_pubkey: None,
             message: None,
             extra_inputs: Vec::new(),
@@ -261,7 +221,9 @@ impl<'snb> SecNonceBuilder<'snb> {
     }
 
     /// Salt the resulting nonce with the message which we expect to be signing with
-    /// the nonce.
+    /// the nonce. With [`with_key_agg_ctx`][Self::with_key_agg_ctx] the
+    /// message is a field of libp521's NonceGen; without it, the message is
+    /// hashed into the fresh randomness, so it always changes the nonce.
     pub fn with_message<M: AsRef<[u8]>>(self, msg: &'snb M) -> SecNonceBuilder<'snb> {
         SecNonceBuilder {
             message: Some(msg.as_ref()),
@@ -327,11 +289,11 @@ impl<'snb> SecNonceBuilder<'snb> {
     /// `spices` are appended to the builder (see [`SecNonceBuilder::with_extra_input`]).
     /// The secret key and message will be merged with those in `spices`, preferring
     /// parameters in `spices` if they are present. If a secret key is present in
-    /// `spices`, it will also derive the signing public key and override the public
-    /// key given in [`SecNonceBuilder::from_pubkey`] or derived in [`SecNonceBuilder::from_seckey`].
+    /// `spices`, it replaces the secret key given to [`SecNonceBuilder::from_seckey`],
+    /// and the signing public key derived from it.
     pub fn with_spices(mut self, spices: SecNonceSpices<'snb>) -> SecNonceBuilder<'snb> {
         if let Some(keypair) = spices.seckey {
-            self.seckey = Some(keypair.seckey());
+            self.seckey = keypair.seckey();
             self.pubkey = keypair.pubkey();
         }
 
@@ -366,27 +328,29 @@ impl<'snb> SecNonceBuilder<'snb> {
     ///   and tags `musig/nonce1`/`musig/nonce2` if a message was given, or
     ///   tags `musig/pre/nonce1`/`musig/pre/nonce2` if not;
     /// - otherwise early reservation, over `fresh, S(d), C(P)` with tags
-    ///   `musig/early/nonce1`/`musig/early/nonce2`. An aggregated key given
-    ///   alone, without the roster, is salted into `fresh` (see below).
+    ///   `musig/early/nonce1`/`musig/early/nonce2`. An aggregated key or a
+    ///   message given without the roster is salted into `fresh` (see below).
     ///
     /// libp521's NonceGen has no slot for extra inputs, or for an aggregated
-    /// key given without its roster. So that they still separate sessions,
-    /// as they do under BIP-327, they are hashed into `fresh`:
-    /// `fresh = D(32, "pqmusig2/nonce/salt", seed, [C(Q)], extra...)`, with
-    /// `C(Q)` only for a lone aggregated key. With neither, `fresh` is the
-    /// seed itself, as libp521 specifies.
+    /// key or a message given without the roster. So that they still
+    /// separate sessions, as they do under BIP-327, they are hashed into
+    /// `fresh`:
     ///
-    /// # Panics
+    /// - without a message,
+    ///   `fresh = D(32, "pqmusig2/nonce/salt", seed, [C(Q)], extra...)`,
+    ///   with `C(Q)` only for a lone aggregated key;
+    /// - with a message and no roster,
+    ///   `fresh = D(32, "pqmusig2/nonce/salt/message", seed, C(Q), m, extra...)`,
+    ///   where the `C(Q)` field is empty if no aggregated key was given.
     ///
-    /// If no secret key was given: libp521 derives nonces from `S(d)`. Use
-    /// [`from_seckey`][Self::from_seckey] or spices with a secret key.
-
+    /// With none of these, `fresh` is the seed itself, as libp521 specifies.
+    ///
+    /// The builder always holds a secret key: libp521 derives nonces from
+    /// `S(d)`, so [`from_seckey`][Self::from_seckey] is the only way to
+    /// start one.
     fn build_libp521(self) -> SecNonce {
         use crate::ciphersuite::TaggedHash;
-        let seckey = self
-            .seckey
-            .expect("P-521 (libp521) nonce generation needs the signer's secret key");
-        let secret = zeroize::Zeroizing::new(seckey.serialize());
+        let secret = zeroize::Zeroizing::new(self.seckey.serialize());
         let pubkey = self.pubkey.serialize();
         let aggregated = self.aggregated_pubkey.map(|q| q.serialize());
 
@@ -394,14 +358,36 @@ impl<'snb> SecNonceBuilder<'snb> {
             (None, Some(q)) => Some(q),
             _ => None,
         };
-        let fresh = if lone_aggregated.is_none() && self.extra_inputs.is_empty() {
+        // Only the known-roster mode hashes the message itself.
+        let unbound_message = match self.key_list {
+            None => self.message,
+            Some(_) => None,
+        };
+        let fresh = if lone_aggregated.is_none()
+            && unbound_message.is_none()
+            && self.extra_inputs.is_empty()
+        {
             zeroize::Zeroizing::new(self.nonce_seed_bytes)
         } else {
-            let mut h = TaggedHash::new(b"pqmusig2/nonce/salt");
-            h.update(&self.nonce_seed_bytes);
-            if let Some(q) = lone_aggregated {
-                h.update(q);
-            }
+            let mut h = match unbound_message {
+                None => {
+                    let mut h = TaggedHash::new(b"pqmusig2/nonce/salt");
+                    h.update(&self.nonce_seed_bytes);
+                    if let Some(q) = lone_aggregated {
+                        h.update(q);
+                    }
+                    h
+                }
+                // Its own tag, and a `C(Q)` field that is empty when there
+                // is no key, so the message cannot be read as an extra input.
+                Some(message) => {
+                    let mut h = TaggedHash::new(b"pqmusig2/nonce/salt/message");
+                    h.update(&self.nonce_seed_bytes);
+                    h.update(lone_aggregated.map_or(&[][..], |q| &q[..]));
+                    h.update(message);
+                    h
+                }
+            };
             for extra in &self.extra_inputs {
                 h.update(extra.as_ref());
             }
@@ -454,7 +440,7 @@ impl<'snb> SecNonceBuilder<'snb> {
 ///
 /// `SecNonce`s can be constructed in a variety of ways using different
 /// input sources to increase their entropy. See [`SecNonceBuilder`] and
-/// [`SecNonce::build_with_pubkey`] to explore secure nonce generation using
+/// [`SecNonce::build_with_seckey`] to explore secure nonce generation using
 /// contextual entropy sources.
 ///
 /// Ideally, `SecNonce`s should be generated with a cryptographically secure
@@ -523,16 +509,6 @@ impl SecNonce {
             k2: k2.into(),
             pubkey: pubkey.into(),
         }
-    }
-
-    /// Constructs a new [`SecNonceBuilder`] from the given nonce seed and public key.
-    ///
-    /// See [`SecNonceBuilder::from_pubkey`].
-    pub fn build_with_pubkey<'snb>(
-        nonce_seed: impl Into<NonceSeed>,
-        pubkey: impl Into<Point>,
-    ) -> SecNonceBuilder<'snb> {
-        SecNonceBuilder::from_pubkey(nonce_seed, pubkey)
     }
 
     /// Constructs a new [`SecNonceBuilder`] from the given nonce seed and secret key.
@@ -848,24 +824,51 @@ mod encodings {
         /// Returns the binary serialization of `AggNonce`, which serializes
         /// both inner points into a fixed-length array.
         ///
+        /// libp521 has no encoding for infinity, and 66 zero bytes are the
+        /// finite point with `x = 0`. A point at infinity is written as the
+        /// header byte `0x7E` followed by zero bytes instead: all six reserved
+        /// bits set, which no point decoder accepts. Only
+        /// [`AggNonce::from_bytes`] reads it back, as infinity, and signing
+        /// then rejects the nonce.
         fn to_bytes(&self) -> Self::Serialized {
             let half = PUB_NONCE_SIZE / 2;
             let mut serialized = [0u8; PUB_NONCE_SIZE];
-            serialized[..half].clone_from_slice(&self.R1.serialize());
-            serialized[half..].clone_from_slice(&self.R2.serialize());
+            serialized[..half].clone_from_slice(&encode_column(&self.R1));
+            serialized[half..].clone_from_slice(&encode_column(&self.R2));
             serialized
         }
 
-        /// Parses an `AggNonce` from a serialized byte slice. This byte slice should
-        /// be 66 bytes long, and encode two compressed (possibly infinity) curve points.
+        /// Parses an `AggNonce` from a serialized byte slice: two packed
+        /// curve points, each possibly the infinity marker that
+        /// [`AggNonce::to_bytes`] writes.
         fn from_bytes(bytes: &[u8]) -> Result<Self, DecodeError<Self>> {
             if bytes.len() != PUB_NONCE_SIZE {
                 return Err(DecodeError::bad_length(bytes.len()));
             }
-            let R1 = MaybePoint::from_slice(&bytes[..PUB_NONCE_SIZE / 2])?;
-            let R2 = MaybePoint::from_slice(&bytes[PUB_NONCE_SIZE / 2..])?;
+            let R1 = decode_column(&bytes[..PUB_NONCE_SIZE / 2])?;
+            let R2 = decode_column(&bytes[PUB_NONCE_SIZE / 2..])?;
             Ok(AggNonce { R1, R2 })
         }
+    }
+
+    const INFINITY_HEADER: u8 = 0x7E;
+
+    fn encode_column(column: &MaybePoint) -> [u8; PUB_NONCE_SIZE / 2] {
+        match column {
+            MaybePoint::Valid(point) => point.serialize(),
+            MaybePoint::Infinity => {
+                let mut bytes = [0u8; PUB_NONCE_SIZE / 2];
+                bytes[0] = INFINITY_HEADER;
+                bytes
+            }
+        }
+    }
+
+    fn decode_column(bytes: &[u8]) -> Result<MaybePoint, secp::errors::InvalidPointBytes> {
+        if bytes[0] == INFINITY_HEADER && bytes[1..].iter().all(|&byte| byte == 0) {
+            return Ok(MaybePoint::Infinity);
+        }
+        Point::from_slice(bytes).map(MaybePoint::Valid)
     }
 
     impl_encoding_traits!(SecNonce, SEC_NONCE_SIZE);
@@ -952,24 +955,29 @@ mod width_tests {
             AggNonce::new(generator, MaybePoint::Infinity),
             AggNonce::new(MaybePoint::Infinity, MaybePoint::Infinity),
         ] {
-            // libp521 gives infinity no encoding: on P-521 its zero bytes are
-            // the finite point x = 0, and signing rejects an infinite column.
+            let bytes = agg.to_bytes();
+            assert_eq!(AggNonce::from_bytes(&bytes).unwrap(), agg);
+            assert_eq!(agg.to_string().parse::<AggNonce>().unwrap(), agg);
+            assert_eq!(agg.to_string().len(), 2 * PUB_NONCE_SIZE);
+            assert!(format!("{:?}", agg).contains("Infinity"));
 
-            {
-                let decoded = AggNonce::from_bytes(&agg.to_bytes()).unwrap();
-                assert!(matches!(decoded.R1, MaybePoint::Valid(_)));
-                assert!(matches!(decoded.R2, MaybePoint::Valid(_)));
-                assert_eq!(agg.to_string().len(), 2 * PUB_NONCE_SIZE);
-                continue;
-            }
-            #[allow(unreachable_code)]
-            {
-                assert_eq!(AggNonce::from_bytes(&agg.to_bytes()).unwrap(), agg);
-                assert_eq!(agg.to_string().parse::<AggNonce>().unwrap(), agg);
-                assert_eq!(agg.to_string().len(), 2 * PUB_NONCE_SIZE);
-                assert!(format!("{:?}", agg).contains("Infinity"));
+            let half = PUB_NONCE_SIZE / 2;
+            for (column, bytes) in [(agg.R1, &bytes[..half]), (agg.R2, &bytes[half..])] {
+                if column.is_infinity() {
+                    assert!(Point::from_slice(bytes).is_err());
+                    assert!(MaybePoint::from_slice(bytes).is_err());
+                }
             }
         }
+
+        let zeros = AggNonce::from_bytes(&[0u8; PUB_NONCE_SIZE]).unwrap();
+        assert!(matches!(zeros.R1, MaybePoint::Valid(_)));
+        assert!(matches!(zeros.R2, MaybePoint::Valid(_)));
+        assert_eq!(zeros.to_bytes(), [0u8; PUB_NONCE_SIZE]);
+
+        let mut marker_with_tail = AggNonce::new(MaybePoint::Infinity, generator).to_bytes();
+        marker_with_tail[1] = 1;
+        assert!(AggNonce::from_bytes(&marker_with_tail).is_err());
     }
 
     #[test]
@@ -981,8 +989,9 @@ mod width_tests {
         let q = Point::generator();
         let m = b"x = 0";
 
-        // The two nonces serialize alike, so they share a binding coefficient.
-        assert_eq!(infinite.to_bytes(), finite.to_bytes());
+        // The binding hash reads both columns as 66 zero bytes, so the two
+        // nonces share a coefficient, though they no longer serialize alike.
+        assert_ne!(infinite.to_bytes(), finite.to_bytes());
         let b_inf: MaybeScalar = infinite.nonce_coefficient(q, m);
         let b_fin: MaybeScalar = finite.nonce_coefficient(q, m);
         assert_eq!(b_inf, b_fin);

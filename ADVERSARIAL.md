@@ -501,8 +501,8 @@ key and for the negation of the signer's own.
 
 **Status** fixed, ported from upstream musig2 0.1.2 (`d2870d2f`). The secnonce
 carries the signer's public key, 97 bytes on secp256k1, 145 on P-384 and 199 on
-P-521. Building one requires a key (`SecNonceBuilder::from_pubkey`,
-`from_seckey`), `sign_partial` returns `SigningError::SecNoncePubkeyMismatch` on
+P-521. Building one requires the secret key (`SecNonceBuilder::from_seckey`),
+`sign_partial` returns `SigningError::SecNoncePubkeyMismatch` on
 a mismatch, and `FirstRound::new` rejects spices whose secret key is not the
 signer's.
 
@@ -720,8 +720,9 @@ proof says is not read, and because the encoding overlap is real.
 **Status** fixed. `AggNonce::checked_session_nonce` rejects an infinite `R1`
 or `R2` before hashing, and all three paths use it.
 `infinite_column_is_rejected_before_the_binding_hash` shows the two nonces
-encode alike and share `b`, and that only the finite one is accepted. The
-encoding overlap itself is libp521's and is unchanged here.
+share `b`, and that only the finite one is accepted. The overlap in the point
+encoding is libp521's and is unchanged; `AggNonce` no longer serializes an
+infinite column that way, but as a marker no point decoder accepts.
 
 ---
 
