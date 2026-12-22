@@ -342,6 +342,16 @@ and the clean logs. The proof uses the existing Secrets laws of Source.
   anchor and the clean challenge log. The binding log lists that quotient
   for every earlier challenge row, so the draw would be a recorded match.
   This step uses the clean binding log.
+* SlopeCut proves the proportional coordinates. The binding of the
+  delivery is in the history at the cut, so the challenge log holds its
+  slope comparison. With the zero residual in the second nonce column, a
+  clean challenge log forces both slope differences to vanish, of the
+  aggregate roster vector and of the nonce vector. For a roster-supported
+  slot the binding precedes the registration, so it is a frozen slope of
+  the roster log. The aggregate difference is the weighted sum of the
+  point differences, and a clean roster log then makes each point
+  difference vanish. The tests compare raw coordinates, so equality
+  needs the second coordinate to be reduced modulo the order.
 
 ### Remaining protocol obligations
 
@@ -359,11 +369,14 @@ even when the honest point occupies the fixed second column.
 
 ReplayFacts.timing concerns a winning first read with zero nonce residuals.
 For each relevant session it requires a nonzero pivot modulo the order.
-For every actual delivery in that session it requires proportional
-coordinates. The distinct challenge key and prior membership at the cut
-are no longer obligations. FreshKey derives the first from the output
-request. PriorCut derives the second from the clean binding log. For
-roster-supported slots it also requires membership before registration.
+It requires the second nonce coordinate of the session to be reduced
+modulo the order, in every roster point for a roster-supported slot and
+in the challenge nonce otherwise. A nested challenge has a reduced nonce
+by construction. A direct challenge and a roster point carry the vector
+the request supplied. For every actual delivery in a roster-supported
+slot it requires membership before registration. The distinct challenge
+key, prior membership at the cut and proportional coordinates are no
+longer obligations. FreshKey, PriorCut and SlopeCut derive them.
 Deriving these conditions for arbitrary protocol executions remains open.
 
 Model.Distinct quantifies over all product tapes and live fresh roster
