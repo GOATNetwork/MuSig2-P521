@@ -36,9 +36,9 @@ algebraic group and random oracle models. The Lean development checks the
 simulator's state correspondence and step count, the inequality of
 Theorem 1 with the same loss, and Corollary 1, for an abstract prime-order
 group and typed adversaries. It also constructs a concrete 521-bit group
-that meets every group hypothesis. The Lean README lists what stays outside
-the checked statement, including the instantiation at secp521r1 itself and
-the byte encoding.
+that meets every group hypothesis, and proves that the group order of
+secp521r1 is prime. The Lean README lists what stays outside the checked
+statement, including the point arithmetic of secp521r1 and the byte encoding.
 
 The paper quotes the published [verification measurements](docs/BENCHMARK-MATRIX.md).
 The theorem excludes concrete nonce derivation, arbitrary byte-level

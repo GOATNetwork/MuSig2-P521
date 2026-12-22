@@ -545,23 +545,28 @@ P521.lean does the same for the group order n of secp521r1.
 and `Modular.security` is the general endpoint for it when 2^512 ≤ n.
 `p521` is the order of secp521r1, with the two size conditions checked
 by the kernel. `p521Security` is the reduction inequality for this
-group. It takes the primality of `p521` as a hypothesis.
+group, with no hypothesis on the order.
 
-Pocklington.lean and Order.lean reduce that hypothesis. `pocklington` is
+Pocklington.lean and Order.lean prove that n is prime. `pocklington` is
 Pocklington's criterion, proved from the same pigeonhole lemma as
 Proth's: N is prime if some element has order F modulo every divisor of
 N, where F is a product of primes with N < F^2. The modular powers are
 computed by `mpow`, squaring on the bits of the exponent, and checked by
 the kernel. n − 1 is 2^3 · 7 · 11 · 1283 · 1458105463 ·
-1647781915921980690468599 · q391 with q391 a 391-bit number, and
+1647781915921980690468599 · q391 with q391 a 391-bit prime, and
 q391 − 1 is 2 · 3^2 · 11 · 31 · 161969 · q361 with q361 a 361-bit
-number. `orderOf` proves that n is prime if q361 is, by two steps of the
-criterion, and `p521PrimeOf` restates it for `p521`. The primality of
-q361 is not proved: q361 − 1 is 2 · 5 · 19 · 263 · 5449 · 15601 · 370471
-times a 301-bit composite that has not been factored, and the next step
-needs prime factors of q361 − 1 with product above its square root.
+prime. q361 − 1 is 2 · 5 · 19 · 263 · 5449 · 15601 · 370471 ·
+7427946019382605513260578233234962521 ·
+15994076126984618329123851002118749004583184815459808099, and the last
+two factors, of 123 and 184 bits, have product above the square root of
+q361. Order.lean continues the chain below them down to primes under
+100, which `small` checks by trial division: 11 applications of the
+criterion in all. `secpOrderPrime` is the primality of n and
+`p521Prime` restates it for `p521`. The factorizations were found
+outside Lean, with PARI/GP and GMP-ECM. Lean does not trust them: each
+step is checked from its witness alone.
 The curve's
-point arithmetic is not modelled either. A point is an opaque name with
+point arithmetic is not modelled. A point is an opaque name with
 a logarithm, as everywhere in the model.
 
 The hypotheses that remain describe the group and the adversary class.

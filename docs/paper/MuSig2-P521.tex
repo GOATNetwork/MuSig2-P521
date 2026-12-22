@@ -1101,13 +1101,12 @@ Two items remain outside the formal statements. The first concerns
 the group. The development constructs one concrete group satisfying
 all the laws it uses, the integers modulo the 521-bit prime
 $65315\cdot2^{505}+1$, whose primality it proves by Proth's criterion.
-It also states the inequality for the integers modulo the order $n$
-of secp521r1, with the primality of $n$ as a hypothesis. It proves
-Pocklington's criterion and applies it twice: $n$ is prime if a
-certain 361-bit number is, namely the largest prime factor of $q-1$
-for the largest prime factor $q$ of $n-1$. The primality of that
-number is not proved, since the next step needs a factorization we do
-not have. In both cases a point is an
+It also proves the inequality for the integers modulo the order $n$
+of secp521r1. For this it proves Pocklington's criterion and the
+primality of $n$ by a chain of 11 applications, through the 391-bit
+largest prime factor of $n-1$ and a 361-bit prime below it, down to
+primes under 100. The factorizations in the chain were found outside
+Lean; the kernel checks every step from its witness. In both cases a point is an
 opaque name with a logarithm, and the arithmetic of the curve is not
 modelled. The second concerns bytes. The statements are about the
 typed game. For the byte encoding of Appendix~\ref{sec:D} the

@@ -2,12 +2,91 @@ import Pocklington
 set_option exponentiation.threshold 700
 namespace Audit.Finite.Proth
 
--- Two steps of a Pocklington chain for the group order n of secp521r1.
--- n - 1 has the 391-bit prime factor q391, and q391 - 1 has the 361-bit
--- factor q361. Each step names an element of that order and the kernel
--- checks the modular powers. The primality of q361 is the hypothesis.
-def q361 : Nat :=
-  3636410625392624440351547907325502812950802686368714273274221490761556277859337865760708490235892541081304511
+-- A Pocklington chain for the group order n of secp521r1, down to primes
+-- below 100. n - 1 has the 391-bit prime factor q391, q391 - 1 has the
+-- 361-bit prime factor q361, and q361 - 1 has prime factors of 184 and 123
+-- bits. Each step names an element and the kernel checks the modular powers.
+theorem c7_5 : Prime 17 := small 17 (by decide) (by decide)
+
+theorem c9_2 : Prime 3 := small 3 (by decide) (by decide)
+
+theorem c10_3 : Prime 7 := small 7 (by decide) (by decide)
+
+theorem c8_7 : Prime 127 :=
+  pocklington 127
+    21
+    94 6 [7, 3]
+    (allCons c10_3 (allCons c9_2 allNil))
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    (by decide +kernel) (by decide +kernel)
+
+theorem c6_20 : Prime 777241 :=
+  pocklington 777241
+    2159
+    702514 13 [127, 17]
+    (allCons c8_7 (allCons c7_5 allNil))
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    (by decide +kernel) (by decide +kernel)
+
+theorem c13_6 : Prime 41 := small 41 (by decide) (by decide)
+
+theorem c14_7 : Prime 71 := small 71 (by decide) (by decide)
+
+theorem c12_15 : Prime 17467 :=
+  pocklington 17467
+    2911
+    729 13 [71, 41]
+    (allCons c14_7 (allCons c13_6 allNil))
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    (by decide +kernel) (by decide +kernel)
+
+theorem c11_25 : Prime 19353437 :=
+  pocklington 19353437
+    17467
+    15172986 16 [17467]
+    (allCons c12_15 allNil)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    (by decide +kernel) (by decide +kernel)
+
+theorem c5_56 : Prime 60018716061994831 :=
+  pocklington 60018716061994831
+    15042284727317
+    51731333948169809 45 [19353437, 777241]
+    (allCons c11_25 (allCons c6_20 allNil))
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    (by decide +kernel) (by decide +kernel)
+
+theorem c4_72 : Prime 4239602065187190872179 :=
+  pocklington 4239602065187190872179
+    60018716061994831
+    867917962619648636407 57 [60018716061994831]
+    (allCons c5_56 allNil)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    (by decide +kernel) (by decide +kernel)
+
+theorem c3_123 : Prime 7427946019382605513260578233234962521 :=
+  pocklington 7427946019382605513260578233234962521
+    4239602065187190872179
+    596749495903457195305755632492301905 73 [4239602065187190872179]
+    (allCons c4_72 allNil)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    (by decide +kernel) (by decide +kernel)
+
+theorem c2_184 : Prime 15994076126984618329123851002118749004583184815459808099 :=
+  pocklington 15994076126984618329123851002118749004583184815459808099
+    7427946019382605513260578233234962521
+    15807537982628470731943864932802225638928774563942706432 124 [7427946019382605513260578233234962521]
+    (allCons c3_123 allNil)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    (by decide +kernel) (by decide +kernel)
+
+theorem c1_361 : Prime 3636410625392624440351547907325502812950802686368714273274221490761556277859337865760708490235892541081304511 :=
+  pocklington 3636410625392624440351547907325502812950802686368714273274221490761556277859337865760708490235892541081304511
+    15994076126984618329123851002118749004583184815459808099
+    2233437821313906625551116808808940323779177532067356605932428009474922232304875331531201764079907232987712688 185 [15994076126984618329123851002118749004583184815459808099]
+    (allCons c2_184 allNil)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    (by decide +kernel) (by decide +kernel)
 
 theorem stepQ (h : Prime 3636410625392624440351547907325502812950802686368714273274221490761556277859337865760708490235892541081304511) : Prime 3615194794881930010216942559103847593050265703173292383701371712350878926821661243755933835426896058418509759880171943 :=
   pocklington 3615194794881930010216942559103847593050265703173292383701371712350878926821661243755933835426896058418509759880171943
@@ -25,9 +104,9 @@ theorem stepN (h : Prime 3615194794881930010216942559103847593050265703173292383
     (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
     (by decide +kernel) (by decide +kernel)
 
-theorem orderOf (h : Prime q361) :
+theorem secpOrderPrime :
     Prime 6864797660130609714981900799081393217269435300143305409394463459185543183397655394245057746333217197532963996371363321113864768612440380340372808892707005449 :=
-  stepN (stepQ h)
+  stepN (stepQ c1_361)
 
-#print axioms orderOf
+#print axioms secpOrderPrime
 end Audit.Finite.Proth
