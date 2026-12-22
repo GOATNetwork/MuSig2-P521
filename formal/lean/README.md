@@ -352,6 +352,14 @@ and the clean logs. The proof uses the existing Secrets laws of Source.
   point differences, and a clean roster log then makes each point
   difference vanish. The tests compare raw coordinates, so equality
   needs the second coordinate to be reduced modulo the order.
+* ListCut proves that the binding of a delivery in a roster-supported
+  slot was drawn before the registration of the winning roster. The
+  aggregate slope difference from SlopeCut vanishes, and the first
+  coordinate of the roster vector is nonzero by the pivot and the clean
+  roster log. A binding drawn at or after the registration would equal
+  the quotient of the two roster coordinates, which the binding log
+  lists for every registered list, including one registered by the
+  drawing request itself.
 
 ### Remaining protocol obligations
 
@@ -373,11 +381,10 @@ It requires the second nonce coordinate of the session to be reduced
 modulo the order, in every roster point for a roster-supported slot and
 in the challenge nonce otherwise. A nested challenge has a reduced nonce
 by construction. A direct challenge and a roster point carry the vector
-the request supplied. For every actual delivery in a roster-supported
-slot it requires membership before registration. The distinct challenge
-key, prior membership at the cut and proportional coordinates are no
-longer obligations. FreshKey, PriorCut and SlopeCut derive them.
-Deriving these conditions for arbitrary protocol executions remains open.
+the request supplied. No condition on deliveries remains. FreshKey,
+PriorCut, SlopeCut and ListCut derive the distinct challenge key, prior
+membership at the cut, proportional coordinates and membership before
+registration.
 
 Model.Distinct quantifies over all product tapes and live fresh roster
 registrations. It requires distinct public key names within each such
