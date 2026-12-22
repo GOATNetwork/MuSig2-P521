@@ -1093,14 +1093,14 @@ In \emph{CRYPTO 2021}. Cryptology ePrint Archive, Report 2020/1261,
 revision of 20 October 2023. \url{https://eprint.iacr.org/2020/1261}.
 \bibitem{spec} GOAT Network. \emph{MuSig2-P521: libp521 specification}.
 
-\url{https://github.com/GOATNetwork/MuSig2-P521/blob/476b20d/docs/LIBP521.md}.
+\url{https://github.com/GOATNetwork/MuSig2-P521/blob/753f05a/docs/LIBP521.md}.
 \bibitem{nist} National Institute of Standards and Technology.
 \emph{Recommendations for Discrete Logarithm-Based Cryptography:
 Elliptic Curve Domain Parameters}. NIST SP 800-186, 2023.
 \url{https://doi.org/10.6028/NIST.SP.800-186}.
 \bibitem{bench} GOAT Network. \emph{MuSig2-P521 benchmark matrix}.
 
-\url{https://github.com/GOATNetwork/MuSig2-P521/blob/476b20d/docs/BENCHMARK-MATRIX.md}.
+\url{https://github.com/GOATNetwork/MuSig2-P521/blob/753f05a/docs/BENCHMARK-MATRIX.md}.
 
 \bibitem{schnorr} C.-P. Schnorr. Efficient signature generation by smart cards.
 \emph{Journal of Cryptology} 4, 1991.
@@ -1184,10 +1184,21 @@ reads or failed decoding. We claim no transformation of an arbitrary
 byte-level algorithm into a typed algebraic one.
 
 \section{Relation to the implementation}\label{sec:E}
-The implementation studied in the measurements~\cite{bench}
-uses ordinary untweaked signing and a 32-byte challenge. The
-challenge maps injectively into the scalar field. The other scalar
-hashes use 66 bytes followed by reduction. Key aggregation hashes
+The implementation~\cite{spec} has two challenge modes. Its default
+follows libp521 Draft~4, where the challenge is a 66-byte hash
+reduced modulo the group order like every other scalar hash. The
+mode analysed here is libp521 Draft~5, selected at build time by
+the feature \texttt{p521-short-challenge}. It uses a 32-byte
+challenge, which maps injectively into the scalar field, and
+leaves the other scalar hashes at 66 bytes followed by reduction.
+The two modes use different domain identifiers, so a signature
+made in one does not verify in the other. Theorem~\ref{thm:main}
+is stated for the 32-byte challenge and is not claimed for the
+default mode.
+
+The measurements~\cite{bench} cover both modes. The figures quoted
+in Appendix~\ref{sec:F} are those of the 32-byte mode, with
+ordinary untweaked signing. Key aggregation hashes
 the ordered list as one field and assigns unit weight to its
 second member. Signing computes the binding coefficient, validates
 the resulting nonce, and derives the challenge. Verification
@@ -1201,7 +1212,8 @@ nonzero scalars. The reduction makes no claim about that derivation,
 state rollback, or the treatment of malformed byte strings.
 
 \section{Verification measurements}\label{sec:F}
-We report published measurements \cite{bench}
+We report published measurements \cite{bench} of the
+32-byte challenge mode of Appendix~\ref{sec:E},
 using one thread of an Intel Xeon Platinum
 8375C at 2.90 GHz on AWS. The harness used rustc 1.100.0,
 RustCrypto P-521 0.14.1, primeorder 0.14.0 and
