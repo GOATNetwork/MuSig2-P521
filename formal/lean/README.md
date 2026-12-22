@@ -399,6 +399,17 @@ hypotheses on the adversary, and nothing about the reduction:
   every table with sampled points.
 - `Admissible` on each sampled world.
 
+Domain.lean removes two of the four. `Bounded` says every request the
+policy can make has fields below a bound B and a message of length at
+most M. With B at least 2^512 and above every encoded group sum, each
+address charged by the four logs has fields below B, so `coveredOf`
+derives `Covered` for the list `smallKeys` of all such addresses.
+`distinctNamesOf` derives `DistinctNames` from distinct key names in
+every request the policy can make. `boundedSecurity` and
+`boundedCorollary` are the two endpoints with these replacements. Their
+hypotheses on the adversary are `within`, `Bounded`, `Distinct` and
+`Admissible`.
+
 The hypotheses are satisfiable. `idleSecurity` applies the theorem to
 the adversary that makes no request, for every group and budget.
 
@@ -450,9 +461,9 @@ separately. Repeated keys can share a weight address across columns.
 The hypotheses that remain describe the group and the adversary class.
 A prime-order group gives the `Group` laws. `Admissible` is the typed
 algebraic adversary with reduced coefficients and a nonidentity first
-key. `Covered` holds for any adversary whose requests have bounded size,
-with the address list read off that bound. This file does not derive it
-from such a bound. The hardness assumption enters `Instance.corollary`
+key. `Covered` and `DistinctNames` follow from `Bounded` and `Distinct`
+in Domain.lean. The only worked instance of the hypotheses is the
+adversary that makes no request. The hardness assumption enters `Instance.corollary`
 as the work bound on the solver.
 
 Source.Remaining is the lower-level layout interface. The product
