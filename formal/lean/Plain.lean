@@ -1,4 +1,4 @@
-import Views
+import Domain
 namespace Audit.Finite.Plain
 open Audit.Concrete
 variable {u : Budget}
@@ -268,3 +268,41 @@ theorem realPlain (v : Trial u) :
 
 #print axioms realPlain
 end Audit.Finite.Plain
+
+namespace Audit.Finite.Instance
+open Audit.Concrete Audit.Exact Adaptive Domain
+open scoped Classical
+noncomputable section
+variable (g : Group) (u : Budget) {A : Type} (pol : A → Policy u) (fuel time : A → Nat)
+  (output : ∀ a, 1 ≤ time a)
+
+-- The win event of the direct experiment, on the world the real side uses.
+def plainWin (keys : List Address) (a : A) (p : World × World) : Prop :=
+  let v := (source g u pol fuel time output keys).trial a
+    (chooseReal (source g u pol fuel time output keys).ok p)
+  (Plain.play v.t (scalarShare v.secret) v.policy v.fuel {}).2.win = true
+
+-- The reduction inequality stated for the direct experiment.
+theorem plainSecurity (B M : Nat) (big : 2^512 ≤ B) (add : ∀ P Q, g.add P Q < B)
+    (within : ∀ a w, accepted ((source g u pol fuel time output (smallKeys B M u.N)).trial a w).path)
+    (a : A) (bd : Bounded u pol B M a) (ds : Distinct u pol a)
+    (adm : ∀ w, Sampled g u (smallKeys B M u.N) w →
+      Rows.Sessions.Admissible (run g u pol fuel time a w)) :
+    let G := (source g u pol fuel time output (smallKeys B M u.N)).game
+      (law g u pol fuel time output (smallKeys B M u.N) within)
+    G.family.shift (G.family.probability (plainWin g u pol fuel time output (smallKeys B M u.N) a)) ≤
+      G.family.probability (fun w => recovered (G.run a w)) := by
+  have e : plainWin g u pol fuel time output (smallKeys B M u.N) a =
+      ((source g u pol fuel time output (smallKeys B M u.N)).game
+        (law g u pol fuel time output (smallKeys B M u.N) within)).family.realWin a := by
+    funext p
+    exact propext (by
+      show _ = true ↔ _ = true
+      rw [← (Plain.realPlain _).2.1]
+      exact Iff.rfl)
+  rw [e]
+  exact boundedSecurity g u pol fuel time output B M big add within a bd ds adm
+
+#print axioms plainSecurity
+end
+end Audit.Finite.Instance
