@@ -76,7 +76,11 @@ pub fn sign_partial_adaptor<T: From<PartialSignature>>(
     let (b, final_nonce) = aggregated_nonce
         .checked_session_nonce(aggregated_pubkey, &message)
         .ok_or(SigningError::InvalidAggregatedNonce)?;
-    let adapted_nonce = final_nonce + adaptor_point;
+    // Infinity has no encoding: its zero bytes are the finite point x = 0,
+    // so it must not reach the challenge hash.
+    let adapted_nonce = (final_nonce + adaptor_point)
+        .into_option()
+        .ok_or(SigningError::InfiniteAdaptedNonce)?;
 
     // `d` is negated if only one of the parity accumulator OR the aggregated pubkey
     // has odd parity.
@@ -91,7 +95,7 @@ pub fn sign_partial_adaptor<T: From<PartialSignature>>(
     //   k = (n-k1) + b(n-k2)
     //     = n - (k1 + b*k2)
     let secnonce_sum =
-        (secnonce.k1 + b * secnonce.k2).negate_if(crate::curve::parity_maybe(adapted_nonce));
+        (secnonce.k1 + b * secnonce.k2).negate_if(crate::curve::parity(&adapted_nonce));
 
     // s = k + e*a*d
     let partial_signature = secnonce_sum + (e * key_coeff * d);
@@ -109,7 +113,7 @@ pub fn sign_partial_adaptor<T: From<PartialSignature>>(
         &pubnonce,
         b,
         e,
-        adapted_nonce,
+        adapted_nonce.into(),
     ) {
         return Err(SigningError::SelfVerifyFail);
     }

@@ -34,7 +34,13 @@ impl SessionValues {
         let (b, final_nonce) = aggregated_nonce
             .checked_session_nonce(aggregated_pubkey, message)
             .ok_or(VerifyError::BadSignature)?;
-        let adapted_nonce = final_nonce + adaptor_point.into();
+        // Infinity serializes as 66 zero bytes, which also encode the finite
+        // point with `x = 0`. Hashing it would give a challenge that does not
+        // depend on the adaptor point, for a session no signature can
+        // complete.
+        let adapted_nonce = (final_nonce + adaptor_point.into())
+            .into_option()
+            .ok_or(VerifyError::BadSignature)?;
 
         let nonce_x_bytes = crate::curve::encode(adapted_nonce);
         let e: MaybeScalar =
@@ -45,7 +51,7 @@ impl SessionValues {
             aggregated_nonce: aggregated_nonce.clone(),
             b,
             e,
-            nonce_parity: crate::curve::parity_maybe(adapted_nonce),
+            nonce_parity: crate::curve::parity(&adapted_nonce),
             challenge_parity: crate::curve::parity(&aggregated_pubkey) ^ key_agg_ctx.parity_acc,
         })
     }
@@ -115,7 +121,8 @@ impl<'a> SessionVerificationContext<'a> {
     /// adaptor.
     ///
     /// Returns an error if the aggregated nonce is invalid, which on P-521
-    /// includes any of `R1`, `R2` or the final nonce at infinity.
+    /// includes any of `R1`, `R2` or the final nonce at infinity, or if the
+    /// final nonce plus the adaptor point is infinity.
     pub fn new(
         key_agg_ctx: &'a KeyAggContext,
         aggregated_nonce: &AggNonce,

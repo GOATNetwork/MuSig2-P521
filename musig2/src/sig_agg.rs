@@ -27,7 +27,11 @@ pub fn aggregate_partial_adaptor_signatures<S: Into<PartialSignature>>(
     let (_, final_nonce) = aggregated_nonce
         .checked_session_nonce(aggregated_pubkey, &message)
         .ok_or(VerifyError::BadSignature)?;
-    let adapted_nonce = final_nonce + adaptor_point;
+    // An adapted nonce at infinity has no encoding to hash; see
+    // `SessionValues::new`.
+    let adapted_nonce = (final_nonce + adaptor_point)
+        .into_option()
+        .ok_or(VerifyError::BadSignature)?;
     let nonce_x_bytes = crate::curve::encode(adapted_nonce);
     let e: MaybeScalar = compute_challenge_hash_tweak(&nonce_x_bytes, &aggregated_pubkey, &message);
 
@@ -37,7 +41,7 @@ pub fn aggregate_partial_adaptor_signatures<S: Into<PartialSignature>>(
         .sum::<PartialSignature>()
         + (e * key_agg_ctx.tweak_acc).negate_if(crate::curve::parity(&aggregated_pubkey));
 
-    let effective_nonce = if bool::from(crate::curve::parity_maybe(adapted_nonce)) {
+    let effective_nonce = if bool::from(crate::curve::parity(&adapted_nonce)) {
         -final_nonce
     } else {
         final_nonce

@@ -73,6 +73,9 @@ pub fn sign_solo_adaptor(
     };
 
     let R = prenonce * G; // encrypted nonce
+
+    // Infinity only if `T = -k*G`, and `k` is a hash of `T`. Verification
+    // rejects that case.
     let adapted_nonce = R + adaptor_point;
 
     // If the adapted nonce is odd-parity, we must negate our nonce and
@@ -135,13 +138,19 @@ pub fn verify_single_adaptor(
 
     let &AdaptorSignature { R, s } = adaptor_signature;
 
-    let adapted_nonce = R + adaptor_point.into();
+    // Infinity serializes as 66 zero bytes, which also encode the finite
+    // point with `x = 0`. With `R = -T` the challenge would not depend on
+    // `T`, and anyone could build an accepted pre-signature, which no secret
+    // can complete, from `T = e*P - s*G`.
+    let adapted_nonce = (R + adaptor_point.into())
+        .into_option()
+        .ok_or(BadSignature)?;
     let nonce_x_bytes = crate::curve::encode(adapted_nonce);
     let e: MaybeScalar = compute_challenge_hash_tweak(&nonce_x_bytes, &pubkey, message);
 
     // If the adapted nonce is odd-parity, the signer should have negated their nonce
     // when signing.
-    let effective_nonce = if bool::from(crate::curve::parity_maybe(adapted_nonce)) {
+    let effective_nonce = if bool::from(crate::curve::parity(&adapted_nonce)) {
         -R
     } else {
         R
@@ -212,6 +221,9 @@ pub struct BatchVerificationRow {
     challenge: MaybeScalar,
     R: MaybePoint,
     s: MaybeScalar,
+    /// An adaptor row whose adapted nonce is infinity, which
+    /// [`verify_single_adaptor`] rejects; it fails the batch.
+    infinite_nonce: bool,
 }
 
 #[cfg(any(test, feature = "rand"))]
@@ -234,6 +246,7 @@ impl BatchVerificationRow {
             challenge,
             R: MaybePoint::Valid(signature.R),
             s: signature.s,
+            infinite_nonce: false,
         }
     }
 
@@ -266,6 +279,7 @@ impl BatchVerificationRow {
             challenge,
             R: effective_nonce,
             s: adaptor_signature.s,
+            infinite_nonce: adapted_nonce.is_infinity(),
         }
     }
 }
@@ -289,6 +303,10 @@ impl BatchVerificationRow {
 /// rather than being truly random.
 #[cfg(any(test, feature = "rand"))]
 pub fn verify_batch(rows: &[BatchVerificationRow]) -> Result<(), VerifyError> {
+    if rows.iter().any(|row| row.infinite_nonce) {
+        return Err(VerifyError::BadSignature);
+    }
+
     // Seed the CSPRNG
     let mut rng = {
         use sha2::Digest as _;

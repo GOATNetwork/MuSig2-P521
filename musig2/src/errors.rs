@@ -136,6 +136,12 @@ pub enum SigningError {
     /// generator as BIP-327 does.
     InvalidAggregatedNonce,
 
+    /// The final nonce plus the adaptor point is the point at infinity, so
+    /// the adaptor point is the negation of the final nonce. No signature
+    /// can complete such a session, and infinity has no encoding to hash
+    /// into the challenge.
+    InfiniteAdaptedNonce,
+
     /// On P-521, the message being signed differs from the one the nonce was
     /// generated for. libp521 requires that message at signing.
     MessageMismatch,
@@ -151,6 +157,8 @@ impl fmt::Display for SigningError {
                     "secret nonce public key does not match signing key",
                 Self::SelfVerifyFail => "failed to verify our own signature; something is wrong",
                 Self::InvalidAggregatedNonce => "aggregated nonce has a point at infinity",
+                Self::InfiniteAdaptedNonce =>
+                    "final nonce plus adaptor point is the point at infinity",
                 Self::MessageMismatch => "message differs from the one the nonce was generated for",
             }
         )

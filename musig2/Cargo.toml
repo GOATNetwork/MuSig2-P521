@@ -50,6 +50,10 @@ name = "adaptor_rounds"
 required-features = ["rand"]
 
 [[test]]
+name = "adaptor_infinity"
+required-features = ["rand"]
+
+[[test]]
 name = "wire_roundtrip"
 required-features = ["rand"]
 
