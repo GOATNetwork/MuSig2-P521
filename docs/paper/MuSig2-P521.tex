@@ -104,10 +104,16 @@ rank argument and that the targets of the challenge tests are fixed
 before the fresh answer. This yields the term $C(s+sB+1)2^{-256}$
 in the total loss of Theorem~\ref{thm:main}.
 
-Finally, we bound the worst-case local work of the same reduction
+Third, we bound the worst-case local work of the same reduction
 in an explicit machine model. Corollary~\ref{cor:bits} translates
 a parameterized AOMDL work assumption into a forgery work lower
 bound at one-half success.
+
+Finally, an accompanying Lean development checks the inequality of
+Theorem~\ref{thm:main}, with the same $\Delta$, and
+Corollary~\ref{cor:bits} as finite counting statements over an
+abstract group of the stated order. Section~\ref{sec:cost} states
+what this covers and what it leaves to the written proof.
 
 \section{Related work}
 \paragraph{Schnorr and multisignatures.}
@@ -117,11 +123,20 @@ multisignatures in the plain public-key model. MuSig \cite{musig}
 uses key aggregation, and MuSig2 \cite{nrs} reduces communication
 to two rounds. BIP~327 \cite{327} assigns weight one to the second
 distinct key. With our list restriction this is position two.
-We do not address repeated keys or tweaks.
+We do not address repeated keys or tweaks. Later analyses of MuSig2
+cover one-more unforgeability \cite{nt}, nested signers \cite{nested}
+and joint use with single-signer Schnorr in deterministic
+wallets \cite{joint}. Bellare and Dai \cite{bd} stress concrete
+bounds for multisignatures. To our knowledge each of these analyses
+draws the challenge from the full scalar field.
 
 \paragraph{Challenge range and encoding.}
 Neven, Smart and Warinschi \cite{nsw} study hash requirements
-for single-signer Schnorr signatures. In the two-nonce protocol
+for single-signer Schnorr signatures. Brown \cite{brown} separates
+short Schnorr signatures from random-prefix resistance alone, and
+Blocki and Lee \cite{bl} prove multi-user security of short Schnorr
+signatures with preprocessing in the generic group model. These
+results concern a single signer. In the two-nonce protocol
 a binding query can itself determine a challenge address. This
 dependency matters when bounding the probability of a fresh
 answer hitting a previously determined target. BIP~340 \cite{340} discusses the choice between transmitting a
@@ -139,9 +154,28 @@ Bellare and Palacio \cite{bp} provide context for one-more
 assumptions. We use the algebraic group model (AGM) of
 Fuchsbauer, Kiltz and Loss \cite{agm} with the typed oracle
 convention and algebraic one-more discrete logarithm (AOMDL)
-game of NRS. Random-weight batch checking has a separate
+game of NRS. Fuchsbauer, Plouviez and Seurin \cite{fps} give a
+tight reduction for single-signer Schnorr signatures in the same
+model. The one-more discrete logarithm assumption has a generic
+group proof \cite{bfp}, and the relation between algebraic and
+generic hardness is studied in \cite{kzz}. Our theorem covers
+algebraic adversaries only and assigns no hardness level to AOMDL.
+Random-weight batch checking has a separate
 literature \cite{batch,340}. The measurements do not establish
 soundness of a batch verifier.
+
+\paragraph{Machine-checked proofs.}
+Mechanized proofs of single-signer Schnorr signatures rest on a
+forking lemma, for instance in Lean \cite{vcvio}. The algebraic
+group model has been formalized for polynomial commitments
+\cite{rothmann}, and adversarial running time can be bounded in
+EasyCrypt \cite{cost}. Concurrently with this work, the libp521
+repository \cite{libp521proofs} contains a Lean development of an
+algebraic one-more reduction for MuSig2 on P-521 with a full-range
+challenge. Its description leaves unforgeability against malicious
+cosigners open. Our development is described in
+Section~\ref{sec:cost}. It targets the 256-bit challenge and
+includes the step count of the reduction.
 
 \section{Preliminaries and protocol}\label{sec:1}
 Let $G$ generate the prime-order group $\mathbb G$ of secp521r1 \cite{nist},
@@ -294,6 +328,14 @@ has success at most $\eta$, every such forger has success at most
 $\eta+\Delta$. No numerical value of $\eta$ is assumed.
 Write $\epsilon,\epsilon'$ for the forgery and AOMDL advantages,
 respectively.
+\paragraph{What the challenge term allows.}
+The last term of $\Delta$ grows with the product $sBC$ and reaches
+one when $sBC$ is near $2^{256}$, for instance at $s=1$ and
+$B,C$ near $2^{128}$. This matches the remark in BIP~340 \cite{340}
+that a short hash admits collision search in multiparty signing.
+The challenge width therefore supports a bound of about 128 bits
+at most, whatever the size of the group. The theorem makes no
+stronger claim.
 
 \section{Reduction strategy and simulation}\label{sec:7}
 \subsection{Rescaling a restricted challenge}
@@ -1003,16 +1045,49 @@ claim. The first-failure tests play no role in the solver's work.
 \end{proof}
 
 \paragraph{Scope of formal verification.}
-The accompanying Lean development verifies the correspondence
-between typed simulator states and the abstract machine, including
-the replies, the equation matrix and the ordered output of elimination.
-It also verifies bounds on the numbers of comparisons and proves
-conditional uniformity for fresh addresses in a finite product of
-random function tables. Applying this result to all comparison
-indices of the simulator and deriving successful extraction on every
-unflagged win remain open formalization tasks. The proof of
-Theorem~\ref{thm:main} in Section~\ref{sec:6} is a mathematical
-argument. The machine charges do not describe a compiled binary.
+The accompanying Lean development uses Lean~4 without external
+libraries and only the standard axioms of its logic. It checks three
+statements.
+
+First, it verifies the correspondence between typed simulator states
+and the abstract machine, including the replies, the equation matrix
+and the ordered output of elimination, together with the step count
+of Lemma~\ref{lem:work}.
+
+Second, it proves the inequality of Theorem~\ref{thm:main} with the
+same $\Delta$ as a finite counting statement. The group is abstract.
+It has an order $n$ with $2^{528}\le129n$, a generator, the group
+operations and a logarithm satisfying the usual laws. A world consists
+of the $2s+1$ challenger exponents and a table of the four typed
+functions on a finite set of addresses. The adversary is a
+deterministic function of the public key and the answers received so
+far. On every world it stays within the budgets of
+Theorem~\ref{thm:main}, its requests have bounded fields and message
+length, its lists have distinct keys, and it supplies valid
+representations with reduced coefficients. The first key of a fresh
+eligible list is not the identity. The typed game of
+Section~\ref{sec:2} guarantees these conditions. Under them the number
+of winning worlds, less $\Delta$ times the number of worlds, is at
+most the number of worlds in which the solver outputs all $2s+1$
+logarithms. This includes the application of conditional uniformity
+to every comparison of the simulator and successful extraction on
+every unflagged win. A randomized adversary is covered by fixing its
+coins, which is not part of the formal statement.
+
+Third, it proves Corollary~\ref{cor:bits} for this instance.
+
+Four items remain outside the formal statements. The group
+is not instantiated with secp521r1. The real experiment in the
+development shares the typed request handler of the simulator,
+including its private table reads. Its equivalence with the
+experiment of Section~\ref{sec:2}, in which tables are read only
+on demand, is the argument of Lemma~\ref{lem:views}. The AOMDL
+experiment is not a separate formal object. The development proves
+that the solver outputs every challenger logarithm. That it makes
+at most $2s$ logarithm calls on represented points rests on the
+session invariants above. Finally, the byte encoding of
+Appendix~\ref{sec:D} is not modelled, and the machine charges do
+not describe a compiled binary.
 
 \subsection{Conditional work at one-half success}
 Fix $\mathcal R$ and $w$ as above, with $\Delta<1/2$.
@@ -1081,6 +1156,12 @@ $1/2-\Delta$ in the same machine model. A numerical security level
 therefore requires a quantitative premise and explicit resource
 budgets. The challenge width alone supplies neither.
 
+A Lean development checks the inequality of Theorem~\ref{thm:main}
+and Corollary~\ref{cor:bits} for an abstract group, under the
+conditions listed in Section~\ref{sec:cost}. The result concerns
+algebraic adversaries, assumes nothing about the hardness of AOMDL,
+and bounds work at a single success level.
+
 The theorem leaves concrete nonce derivation, arbitrary byte inputs
 and randomized batch acceptance outside its scope. The verification
 measurements in Appendix~\ref{sec:F} do not isolate the effect of
@@ -1110,7 +1191,7 @@ model and a general forking lemma. CCS 2006.
 Simple Schnorr multi-signatures with applications to Bitcoin.
 \emph{Designs, Codes and Cryptography} 87, 2019.
 \url{https://eprint.iacr.org/2018/068}.
-\bibitem{327} J. Nick and T. Ruffing. MuSig2 for BIP340-compatible multi-signatures.
+\bibitem{327} J. Nick, T. Ruffing, and E. Jin. MuSig2 for BIP340-compatible multi-signatures.
 BIP 327. \url{https://bips.dev/327/}.
 \bibitem{nsw} G. Neven, N. P. Smart, and B. Warinschi.
 Hash function requirements for Schnorr signatures.
@@ -1128,6 +1209,40 @@ The algebraic group model and its applications. CRYPTO 2018.
 \bibitem{batch} M. Bellare, J. A. Garay, and T. Rabin.
 Fast batch verification for modular exponentiation and digital signatures.
 EUROCRYPT 1998. \url{https://eprint.iacr.org/1998/007}.
+\bibitem{nt} S. Navot and S. Tessaro. One-more unforgeability for multi- and
+threshold signatures. ASIACRYPT 2024. \url{https://eprint.iacr.org/2024/1947}.
+\bibitem{nested} N. Kohen. Nested MuSig2. Cryptology ePrint Archive, Report 2026/223.
+\url{https://eprint.iacr.org/2026/223}.
+\bibitem{joint} R. Bacho, Y. Chen, P. Das, J. Loss, T. Ruffing, and B. Wagner.
+Schnorr signatures and MuSig2 are jointly secure, even in deterministic wallets.
+Cryptology ePrint Archive, Report 2026/2128. \url{https://eprint.iacr.org/2026/2128}.
+\bibitem{bd} M. Bellare and W. Dai. Chain reductions for multi-signatures and
+the HBMS scheme. ASIACRYPT 2021. \url{https://eprint.iacr.org/2021/404}.
+\bibitem{brown} D. R. L. Brown. Short Schnorr signatures require a hash function
+with more than just random-prefix resistance. Cryptology ePrint Archive,
+Report 2015/169. \url{https://eprint.iacr.org/2015/169}.
+\bibitem{bl} J. Blocki and S. Lee. On the multi-user security of short Schnorr
+signatures with preprocessing. EUROCRYPT 2022. \url{https://eprint.iacr.org/2019/1105}.
+\bibitem{fps} G. Fuchsbauer, A. Plouviez, and Y. Seurin. Blind Schnorr signatures
+and signed ElGamal encryption in the algebraic group model. EUROCRYPT 2020.
+\url{https://eprint.iacr.org/2019/877}.
+\bibitem{bfp} B. Bauer, G. Fuchsbauer, and A. Plouviez. The one-more discrete
+logarithm assumption in the generic group model. ASIACRYPT 2021.
+\url{https://eprint.iacr.org/2021/866}.
+\bibitem{kzz} J. Katz, C. Zhang, and H.-S. Zhou. An analysis of the algebraic
+group model. ASIACRYPT 2022. \url{https://eprint.iacr.org/2022/210}.
+\bibitem{vcvio} D. Tuma and N. Hopper. VCVio: a formally verified forking lemma
+and Fiat--Shamir transform via a flexible and expressive oracle representation.
+Cryptology ePrint Archive, Report 2024/1819. \url{https://eprint.iacr.org/2024/1819}.
+\bibitem{rothmann} T. Rothmann. On the formal verification of polynomial
+commitments: two KZG constructions and the algebraic group model.
+Cryptology ePrint Archive, Report 2026/1490. \url{https://eprint.iacr.org/2026/1490}.
+\bibitem{cost} M. Barbosa, G. Barthe, B. Gr\'egoire, A. Koutsos, and P.-Y. Strub.
+Mechanized proofs of adversarial complexity and application to universal
+composability. CCS 2021. \url{https://eprint.iacr.org/2021/156}.
+\bibitem{libp521proofs} O. Osuntokun. \emph{libp521}, pull request 15: extend the
+draft 4 security games and prove MuSig2 reservations. December 2026.
+\url{https://github.com/Roasbeef/libp521/pull/15}.
 \end{thebibliography}
 \appendix
 \section{Byte encoding outside the theorem}\label{sec:D}

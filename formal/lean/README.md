@@ -60,7 +60,9 @@ The generic theorem in Main.lean accepts an advantage inequality.
 The specialized endpoint `Audit.Finite.Games.corollary` derives it from
 finite counting and the explicit obligations in `Games.Evidence`.
 It still takes the adjusted AOMDL assumption. This is a conditional
-result. An instance for every typed AGM adversary remains open.
+result. Instance.lean and Domain.lean discharge the obligations for a
+group and an adversary policy with bounded requests, as described under
+"The instantiated endpoint" below.
 
 For a nonempty list of M equally weighted worlds, repetitions represent
 multiplicity. With S = n · 2^528, the advantage unit is 1/(2MS).
@@ -83,7 +85,7 @@ is a parameter satisfying n > 0 and 2^528 ≤ 129n.
   implication of Lemma 4 under atomicity and clean rejection guards,
   lookup agreement given a common qualifying record and uniqueness,
   and the final affine expansion and contradiction of Lemma 6.
-  These abstract facts have yet to be instantiated on the simulator.
+  The instantiated endpoint does not go through these abstract facts.
 
 ### Coupled execution and trace bounds
 
