@@ -545,11 +545,22 @@ P521.lean does the same for the group order n of secp521r1.
 and `Modular.security` is the general endpoint for it when 2^512 ≤ n.
 `p521` is the order of secp521r1, with the two size conditions checked
 by the kernel. `p521Security` is the reduction inequality for this
-group. It takes the primality of `p521` as a hypothesis, and that is not
-proved here: n − 1 is 2^3 · 7 · 11 · 1283 times a 502-bit composite and
-n + 1 is 2 · 3^2 · 5^2 times a 513-bit composite, so neither supports a
-proof of the kind used for the Proth prime, and a certificate by
-elliptic curves needs their group law and Hasse's bound. The curve's
+group. It takes the primality of `p521` as a hypothesis.
+
+Pocklington.lean and Order.lean reduce that hypothesis. `pocklington` is
+Pocklington's criterion, proved from the same pigeonhole lemma as
+Proth's: N is prime if some element has order F modulo every divisor of
+N, where F is a product of primes with N < F^2. The modular powers are
+computed by `mpow`, squaring on the bits of the exponent, and checked by
+the kernel. n − 1 is 2^3 · 7 · 11 · 1283 · 1458105463 ·
+1647781915921980690468599 · q391 with q391 a 391-bit number, and
+q391 − 1 is 2 · 3^2 · 11 · 31 · 161969 · q361 with q361 a 361-bit
+number. `orderOf` proves that n is prime if q361 is, by two steps of the
+criterion, and `p521PrimeOf` restates it for `p521`. The primality of
+q361 is not proved: q361 − 1 is 2 · 5 · 19 · 263 · 5449 · 15601 · 370471
+times a 301-bit composite that has not been factored, and the next step
+needs prime factors of q361 − 1 with product above its square root.
+The curve's
 point arithmetic is not modelled either. A point is an opaque name with
 a logarithm, as everywhere in the model.
 

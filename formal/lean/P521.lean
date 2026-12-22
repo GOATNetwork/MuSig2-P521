@@ -1,5 +1,6 @@
 import Session
 import Proth
+import Order
 set_option exponentiation.threshold 600
 namespace Audit.Finite.Instance
 open Audit.Concrete Audit.Exact Adaptive Domain Proth
@@ -86,6 +87,10 @@ theorem p521Span : 2^528 ≤ 129*p521 := by decide +kernel
 theorem p521Big : 2^512 ≤ p521 := by decide +kernel
 
 theorem p521Bits : p521 < 2^521 ∧ 2^520 ≤ p521 := by decide +kernel
+
+-- The order is prime if the 361-bit number q361 is: two Pocklington
+-- steps, checked by the kernel.
+theorem p521PrimeOf (h : Prime q361) : Prime p521 := orderOf h
 
 attribute [irreducible] p521
 
