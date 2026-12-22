@@ -428,5 +428,104 @@ theorem boundedCorollary (T B M : Nat) (big : 2^512 ≤ B) (add : ∀ P Q, g.add
     (fun a => distinctNamesOf g u pol fuel time a (ds a)) adm
 
 #print axioms boundedCorollary
+
+def query : Input u := ⟨.chal,{size := Nat.zero_le _, U := ⟨g.G,unit 0⟩},0⟩
+def probe : A → Policy u := fun _ _ h => if h = [] then some (query g u) else none
+
+theorem probeInput (a : A) (w : World) :
+    (run g u (probe g u) fuel time a w).input = [] ∨
+    (run g u (probe g u) fuel time a w).input = [query g u] := by
+  simp only [run,Selection.execute]
+  cases fuel a with
+  | zero => left; rfl
+  | succ n =>
+    right
+    cases n with
+    | zero => simp [play,probe]; rfl
+    | succ n => simp [play,probe,respond,update]; rfl
+
+theorem probeFits (t : Tape) (hc : 1 ≤ u.c) (hL : 2*u.p+5 ≤ u.L) :
+    u.Fits (process t [query g u]).count.x := by
+  simp [process,stepRequest,update,answer,dispatch,dispatchWith,advance,event,query,
+    Budget.Fits,transition,framed,overheadWords,zero]
+  omega
+
+theorem probeSelected (a : A) (w : World) :
+    selected (run g u (probe g u) fuel time a w) = [] ∨
+    selected (run g u (probe g u) fuel time a w) = [query g u] := by
+  unfold selected
+  split
+  · exact .inl rfl
+  · exact probeInput g u fuel time a w
+
+theorem dotUnit (t : Tape) (d : Nat) : Rows.dot t (unit 0) d = 0 := by
+  induction d with
+  | zero => rfl
+  | succ d ih => simp [Rows.dot,ih,unit]
+
+theorem probeAdmissible (a : A) (w : World) :
+    Rows.Sessions.Admissible (run g u (probe g u) fuel time a w) := by
+  intro xs ys i part live
+  rcases probeSelected g u fuel time a w with e | e
+  · rw [e] at part; exact absurd part (by simp)
+  · rw [e] at part
+    cases xs with
+    | cons x xs => cases xs <;> simp at part
+    | nil =>
+      simp only [List.nil_append,List.cons.injEq] at part
+      obtain ⟨rfl,_⟩ := part
+      refine ⟨⟨fun _ => ?_,fun h => ?_,fun h => ?_⟩,?_,?_,?_⟩
+      · show ((unit 0) 0 + Rows.dot _ (unit 0) u.d) % g.n = g.log g.G
+        rw [dotUnit,g.gen]
+        simp [unit,Nat.mod_eq_of_lt g.one]
+      · simp [query] at h
+      · simp [query] at h
+      · intro c hc _
+        simp [query,unit,Nat.ne_of_gt hc]
+        exact Nat.lt_trans Nat.zero_lt_one g.one
+      · intro p hp; simp [query] at hp
+      · intro f
+        simp [RosterLog.fresh,query,answer,dispatch,dispatchWith,addsList,transition] at f
+
+theorem probeBounded (B M : Nat) (hG : g.G < B) (a : A) : Bounded u (probe g u) B M a := by
+  intro y h i e
+  simp only [probe] at e
+  split at e
+  · cases e
+    exact ⟨fun p hp => (by cases hp),hG,Nat.lt_of_le_of_lt (Nat.zero_le _) hG,
+      Nat.lt_of_le_of_lt (Nat.zero_le _) hG,⟨Nat.zero_le _,fun x hx => (by cases hx)⟩⟩
+  · cases e
+
+theorem probeDistinct (a : A) : Distinct u (probe g u) a := by
+  intro y h i e
+  simp only [probe] at e
+  split at e
+  · cases e; exact List.nodup_nil
+  · cases e
+
+theorem probeWithin (hc : 1 ≤ u.c) (hL : 2*u.p+5 ≤ u.L) (keys : List Address) (a : A) (w : World) :
+    accepted ((source g u (probe g u) fuel time output keys).trial a w).path := by
+  have e : selected ((source g u (probe g u) fuel time output keys).trial a w).path = [] ∨
+      selected ((source g u (probe g u) fuel time output keys).trial a w).path = [query g u] :=
+    probeSelected g u fuel time a w
+  unfold accepted replay
+  rcases e with e | e <;> rw [e]
+  · exact ⟨Nat.zero_le _,Nat.zero_le _,Nat.zero_le _,Nat.zero_le _,Nat.zero_le _,Nat.zero_le _⟩
+  · exact probeFits g u _ hc hL
+
+-- A worked instance with a request: one direct challenge query on the
+-- generator, with its representation.
+theorem probeSecurity (B M : Nat) (big : 2^512 ≤ B) (add : ∀ P Q, g.add P Q < B) (hG : g.G < B)
+    (hc : 1 ≤ u.c) (hL : 2*u.p+5 ≤ u.L) (a : A) :
+    let G := (source g u (probe g u) fuel time output (smallKeys B M u.N)).game
+      (law g u (probe g u) fuel time output (smallKeys B M u.N)
+        (probeWithin g u fuel time output hc hL _))
+    G.family.shift (G.family.probability (G.family.realWin a)) ≤
+      G.family.probability (fun w => recovered (G.run a w)) :=
+  boundedSecurity g u (probe g u) fuel time output B M big add
+    (probeWithin g u fuel time output hc hL _) a (probeBounded g u B M hG a)
+    (probeDistinct g u a) (fun w _ => probeAdmissible g u fuel time a w)
+
+#print axioms probeSecurity
 end
 end Audit.Finite.Instance

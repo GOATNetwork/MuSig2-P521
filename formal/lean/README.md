@@ -462,8 +462,10 @@ The hypotheses that remain describe the group and the adversary class.
 A prime-order group gives the `Group` laws. `Admissible` is the typed
 algebraic adversary with reduced coefficients and a nonidentity first
 key. `Covered` and `DistinctNames` follow from `Bounded` and `Distinct`
-in Domain.lean. The only worked instance of the hypotheses is the
-adversary that makes no request. The hardness assumption enters `Instance.corollary`
+in Domain.lean. Two instances of the hypotheses are worked out: the
+adversary that makes no request, and `probeSecurity` for the adversary
+that makes one direct challenge query on the generator, given room for
+one challenge query in the budget. The hardness assumption enters `Instance.corollary`
 as the work bound on the solver.
 
 Source.Remaining is the lower-level layout interface. The product
