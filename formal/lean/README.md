@@ -361,7 +361,23 @@ and the clean logs. The proof uses the existing Secrets laws of Source.
   lists for every registered list, including one registered by the
   drawing request itself.
 
-### Remaining protocol obligations
+### Admissible adversaries
+
+Admissible.lean states the conditions on a live request that the
+interpreter does not check. `AdmissibleAt` requires correct point
+representations with coefficients reduced modulo the order in columns
+1 through d, and for a fresh eligible roster distinct key names and a
+nonzero logarithm modulo the order for every key. `Admissible` asks this
+of every live request of an execution. From it `factsOf` derives all
+four fields of ReplayFacts, given the group laws of the tape, and
+`Source.admissibleReduction` derives Model.Distinct as well. That
+endpoint takes the product model, the group laws of every tape and
+admissibility of every execution. It takes no fact about a clean
+winning trace. The sections below describe the four fields and
+Model.Distinct, which are now consequences and no longer inputs of
+this endpoint.
+
+### Protocol facts behind the endpoint
 
 ReplayFacts.group requires field arithmetic, canonical logs of the sampled
 points, and the generator and identity log laws. ReplayFacts.typed requires
@@ -400,7 +416,7 @@ separately. Repeated keys can share a weight address across columns.
 | Lemmas 2–3 | Relate the recorded comparisons and all constant cases to field rejection predicates. |
 | Lemma 4 | Connect book membership and first assignments to the ledger and derive the time premises for completed transactions. |
 | Lemma 5 | Derive support and qualifying-record existence from the earlier checks, including the zero and slope comparisons. |
-| Lemma 6 | Instantiate the arithmetic and typed-input laws and discharge first-key validity and the remaining timing conditions on arbitrary clean winning traces. |
+| Lemma 6 | Instantiate the group laws, and show that the adversary class of interest is admissible in the sense of Admissible.lean. |
 
 Source.Remaining is the lower-level layout interface. The product
 endpoint constructs it without per-index witnesses. Neither endpoint
