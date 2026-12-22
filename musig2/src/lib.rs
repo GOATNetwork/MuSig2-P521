@@ -57,7 +57,6 @@ pub mod ciphersuite;
 
 pub mod errors;
 pub mod hash;
-pub mod tagged_hashes;
 
 pub use binary_encoding::*;
 pub use bip340::{sign_solo, verify_single};

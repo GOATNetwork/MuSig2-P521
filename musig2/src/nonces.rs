@@ -700,16 +700,8 @@ impl AggNonce {
         S::from(b)
     }
 
-    /// Computes the final public nonce point, published with the aggregated signature.
-    /// If this point winds up at infinity (probably due to a mischevious signer), we
-    /// instead return the generator point `G`.
-    ///
-    /// Most use-cases will not need to invoke this method. Instead use
-    /// [`sign_solo`][crate::sign_solo] or [`sign_partial`][crate::sign_partial]
-    /// to create signatures.
-    /// `R = R1 + b*R2` as signing uses it. On P-521, libp521 rejects infinity
-    /// for `R1`, `R2` and `R`, so this returns `None` for any of them; elsewhere
-    /// it follows BIP-327 and never fails.
+    /// `R = R1 + b*R2` as signing uses it. libp521 rejects infinity for `R1`,
+    /// `R2` and `R`, so this returns `None` for any of them.
     pub(crate) fn checked_final_nonce(&self, nonce_coeff: impl Into<MaybeScalar>) -> Option<Point> {
         {
             let nonce_coeff: MaybeScalar = nonce_coeff.into();
@@ -744,19 +736,6 @@ impl AggNonce {
         }
         let b: MaybeScalar = self.nonce_coefficient(aggregated_pubkey, message);
         self.checked_final_nonce(b).map(|r| (b, r))
-    }
-
-    /// Computes the final nonce point using the session nonce coefficient.
-    pub fn final_nonce<P>(&self, nonce_coeff: impl Into<MaybeScalar>) -> P
-    where
-        P: From<Point>,
-    {
-        let nonce_coeff: MaybeScalar = nonce_coeff.into();
-        let aggnonce_sum = self.R1 + (nonce_coeff * self.R2);
-        P::from(match aggnonce_sum {
-            MaybePoint::Infinity => Point::generator(),
-            MaybePoint::Valid(p) => p,
-        })
     }
 }
 

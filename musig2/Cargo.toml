@@ -25,8 +25,6 @@ serde = ["dep:serde", "secp/serde", "dep:serdect"]
 [dependencies]
 secp = { path = "../secp", version = "0.3", default-features = false }
 base16ct = { version = "0.2.0", default-features = false, features = ["alloc"] }
-once_cell = { version = "1.18.0", default-features = false }
-sha2 = { version = "0.11", default-features = false }
 sha3 = { version = "0.11", default-features = false }
 subtle = { version = "2.5.0", default-features = false }
 zeroize = { version = "1", default-features = false }

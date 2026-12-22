@@ -71,15 +71,9 @@ fn merged_combination_holds<R: rand::RngCore + rand::CryptoRng>(
         };
         lhs += weight * MaybeScalar::from(session.partial_signatures[i]);
         let nonce = &session.pubnonces[i];
-        terms.push((
-            MaybePoint::from(nonce.R1).negate_if(ctx.values.nonce_parity),
-            weight,
-        ));
-        terms.push((
-            MaybePoint::from(nonce.R2).negate_if(ctx.values.nonce_parity),
-            weight * ctx.values.b,
-        ));
-        key_coefficients[index] += weight * ctx.values.e.negate_if(ctx.values.challenge_parity);
+        terms.push((MaybePoint::from(nonce.R1), weight));
+        terms.push((MaybePoint::from(nonce.R2), weight * ctx.values.b));
+        key_coefficients[index] += weight * ctx.values.e;
     }
     terms.extend(
         group
@@ -130,14 +124,8 @@ fn session_combination_holds<R: rand::RngCore + rand::CryptoRng>(
         };
         lhs += weight * MaybeScalar::from(session.partial_signatures[i]);
         let nonce = &session.pubnonces[i];
-        r1.push((
-            MaybePoint::from(nonce.R1).negate_if(ctx.values.nonce_parity),
-            weight,
-        ));
-        r2.push((
-            MaybePoint::from(nonce.R2).negate_if(ctx.values.nonce_parity),
-            weight,
-        ));
+        r1.push((MaybePoint::from(nonce.R1), weight));
+        r2.push((MaybePoint::from(nonce.R2), weight));
         key_weights[index] += weight;
     }
     let keys: Vec<(MaybePoint, MaybeScalar)> = group
@@ -154,7 +142,7 @@ fn session_combination_holds<R: rand::RngCore + rand::CryptoRng>(
     let rhs = MaybePoint::lincomb_vartime([
         (x, MaybeScalar::one()),
         (y, ctx.values.b),
-        (z.negate_if(ctx.values.challenge_parity), ctx.values.e),
+        (z, ctx.values.e),
     ]);
     lhs.base_point_mul_vartime() == rhs
 }

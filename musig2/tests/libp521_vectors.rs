@@ -276,10 +276,6 @@ fn key_aggregation_rules() {
     assert_ne!(ab, ba);
     assert!(KeyAggContext::new([a, b])
         .unwrap()
-        .with_xonly_tweak(scalar(7))
-        .is_err());
-    assert!(KeyAggContext::new([a, b])
-        .unwrap()
         .with_tweak(scalar(7), true)
         .is_err());
 }
