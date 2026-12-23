@@ -246,78 +246,100 @@ fn digits(bytes: &[u8; 66]) -> Vec<i8> {
     out
 }
 
-/// `k·P` for each pair, as affine points: `None` where the product is at infinity or where an exceptional sum was
-/// met, which the caller computes another way. The odd multiples `P, 3P, ..., 15P` of every point are made in Jacobian
-/// form and brought to affine form together with one inversion, so that each step of the signed-digit loop is a mixed
-/// addition; the doubles `2P` that build the tables share one inversion, the tables another and the results a third.
-pub(crate) fn multiples(terms: &[(Point, MaybeScalar)]) -> Vec<Option<Affine>> {
-    let entries = 1usize << (WIDTH - 2);
-    let bases: Vec<Jacobian> = terms
-        .iter()
-        .map(|(p, _)| {
-            let a = affine(p);
-            Jacobian {
-                x: a.x,
-                y: a.y,
-                z: Fe::ONE,
-            }
-        })
-        .collect();
-    let twice: Vec<Jacobian> = bases.iter().map(double).collect();
-    let Some(twice) = normalize(&twice) else {
-        return vec![None; terms.len()];
-    };
-    let mut tables = Vec::with_capacity(terms.len() * entries);
-    for (base, twice) in bases.iter().zip(&twice) {
-        tables.push(*base);
-        for _ in 1..entries {
-            let previous = tables[tables.len() - 1];
-            match add_affine(&previous, twice) {
-                Some(next) => tables.push(next),
-                None => return vec![None; terms.len()],
-            }
+/// `P + Q` for Jacobian points (add-2007-bl): 11M + 5S. `None` if the two have one x-coordinate.
+fn add(p: &Jacobian, q: &Jacobian) -> Option<Jacobian> {
+    let z1z1 = p.z.square();
+    let z2z2 = q.z.square();
+    let u1 = p.x.multiply(&z2z2);
+    let u2 = q.x.multiply(&z1z1);
+    let s1 = p.y.multiply(&q.z).multiply(&z2z2);
+    let s2 = q.y.multiply(&p.z).multiply(&z1z1);
+    let h = u2.sub(&u1);
+    if bool::from(h.is_zero()) {
+        return None;
+    }
+    let i = h.double().square();
+    let j = h.multiply(&i);
+    let r = s2.sub(&s1).double();
+    let v = u1.multiply(&i);
+    let x = r.square().sub(&j).sub(&v.double());
+    let y = r.multiply(&v.sub(&x)).sub(&s1.multiply(&j).double());
+    let z = p.z.add(&q.z).square().sub(&z1z1).sub(&z2z2).multiply(&h);
+    Some(Jacobian { x, y, z })
+}
+
+/// Table entries per point: the odd multiples `P, 3P, ..., 15P`.
+const ENTRIES: usize = 1 << (WIDTH - 2);
+
+/// The odd multiples of every point, all brought to affine form with one inversion, so that every step of a signed-digit
+/// loop can be a mixed addition. `None` if one could not be made, which needs a point of order below 16.
+fn tables(points: &[Point]) -> Option<Vec<Affine>> {
+    let mut out = Vec::with_capacity(points.len() * ENTRIES);
+    for p in points {
+        let a = affine(p);
+        let base = Jacobian {
+            x: a.x,
+            y: a.y,
+            z: Fe::ONE,
+        };
+        let twice = double(&base);
+        out.push(base);
+        for _ in 1..ENTRIES {
+            let previous = out[out.len() - 1];
+            out.push(add(&previous, &twice)?);
         }
     }
-    let Some(tables) = normalize(&tables) else {
+    normalize(&out)
+}
+
+/// The entry for the odd digit `d` of a table, negated for a negative digit.
+fn entry(table: &[Affine], d: i8) -> Affine {
+    let e = table[(d.unsigned_abs() as usize) / 2];
+    if d < 0 {
+        Affine {
+            x: e.x,
+            y: e.y.neg(),
+        }
+    } else {
+        e
+    }
+}
+
+/// Adds `e` to the accumulator, starting it if empty. `false` on an exceptional sum.
+fn accumulate(acc: &mut Option<Jacobian>, e: &Affine) -> bool {
+    *acc = match acc {
+        None => Some(Jacobian {
+            x: e.x,
+            y: e.y,
+            z: Fe::ONE,
+        }),
+        Some(a) => match add_affine(a, e) {
+            Some(sum) => Some(sum),
+            None => return false,
+        },
+    };
+    true
+}
+
+/// `k·P` for each pair, as affine points: `None` where the product is at infinity or where an exceptional sum was
+/// met, which the caller computes another way. The tables of all points share one inversion, and the results another.
+pub(crate) fn multiples(terms: &[(Point, MaybeScalar)]) -> Vec<Option<Affine>> {
+    let points: Vec<Point> = terms.iter().map(|(p, _)| *p).collect();
+    let Some(tables) = tables(&points) else {
         return vec![None; terms.len()];
     };
     let mut results: Vec<Option<Jacobian>> = Vec::with_capacity(terms.len());
     for (t, (_, k)) in terms.iter().enumerate() {
-        let table = &tables[t * entries..(t + 1) * entries];
-        let ds = digits(&k.serialize());
-        let entry = |d: i8| {
-            let e = table[(d.unsigned_abs() as usize) / 2];
-            if d < 0 {
-                Affine {
-                    x: e.x,
-                    y: e.y.neg(),
-                }
-            } else {
-                e
-            }
-        };
+        let table = &tables[t * ENTRIES..(t + 1) * ENTRIES];
         let mut acc: Option<Jacobian> = None;
         let mut failed = false;
-        for &d in ds.iter().rev() {
+        for &d in digits(&k.serialize()).iter().rev() {
             if let Some(a) = acc.as_mut() {
                 *a = double(a);
             }
-            if d != 0 {
-                let e = entry(d);
-                acc = match acc {
-                    None => Some(Jacobian {
-                        x: e.x,
-                        y: e.y,
-                        z: Fe::ONE,
-                    }),
-                    Some(a) => match add_affine(&a, &e) {
-                        Some(sum) => Some(sum),
-                        None => {
-                            failed = true;
-                            break;
-                        }
-                    },
-                };
+            if d != 0 && !accumulate(&mut acc, &entry(table, d)) {
+                failed = true;
+                break;
             }
         }
         results.push(if failed { None } else { acc });
@@ -330,4 +352,27 @@ pub(crate) fn multiples(terms: &[(Point, MaybeScalar)]) -> Vec<Option<Affine>> {
         .into_iter()
         .map(|r| r.and_then(|_| affine.next()))
         .collect()
+}
+
+/// `k₁·P₁ + ... + kₙ·Pₙ` with one chain of doublings for all terms, interleaving their signed digits; the tables share
+/// one inversion and the result takes another. `None` at infinity or on an exceptional sum, which the caller then
+/// computes another way.
+pub(crate) fn lincomb(terms: &[(Point, MaybeScalar)]) -> Option<Affine> {
+    let points: Vec<Point> = terms.iter().map(|(p, _)| *p).collect();
+    let tables = tables(&points)?;
+    let digits: Vec<Vec<i8>> = terms.iter().map(|(_, k)| digits(&k.serialize())).collect();
+    let length = digits.iter().map(Vec::len).max()?;
+    let mut acc: Option<Jacobian> = None;
+    for i in (0..length).rev() {
+        if let Some(a) = acc.as_mut() {
+            *a = double(a);
+        }
+        for (t, ds) in digits.iter().enumerate() {
+            let d = ds.get(i).copied().unwrap_or(0);
+            if d != 0 && !accumulate(&mut acc, &entry(&tables[t * ENTRIES..(t + 1) * ENTRIES], d)) {
+                return None;
+            }
+        }
+    }
+    normalize(&[acc?]).map(|v| v[0])
 }

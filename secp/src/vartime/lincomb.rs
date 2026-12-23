@@ -7,11 +7,7 @@ impl MaybePoint {
     /// doublings across all terms. Public inputs only; see the
     /// [module documentation](crate::vartime).
     pub fn lincomb_vartime<const N: usize>(terms: [(MaybePoint, MaybeScalar); N]) -> MaybePoint {
-        {
-            use p521::elliptic_curve::ops::LinearCombination as _;
-            let terms = terms.map(|(p, k)| (projective(&p), p521::Scalar::from(k)));
-            from_projective(p521::ProjectivePoint::lincomb_vartime(&terms))
-        }
+        interleaved(&terms)
     }
 }
 
@@ -27,7 +23,7 @@ impl MaybePoint {
             if terms.len() >= PIPPENGER_THRESHOLD {
                 return pippenger(terms, pippenger_window(terms.len()));
             }
-            wnaf(terms)
+            interleaved(terms)
         }
     }
 }
@@ -35,6 +31,25 @@ impl MaybePoint {
 /// The Pippenger window for `n` terms: `log2(n) - 3`, clamped to `4..=10`.
 pub(super) fn pippenger_window(n: usize) -> usize {
     (n.max(1).ilog2() as usize).saturating_sub(3).clamp(4, 10)
+}
+
+/// Interleaved signed digits over all terms with affine tables and mixed additions (`trees.rs`), or `primeorder`'s
+/// `lincomb_vartime` where that meets an exceptional sum or ends at infinity.
+pub(super) fn interleaved(terms: &[(MaybePoint, MaybeScalar)]) -> MaybePoint {
+    let live: Vec<(crate::Point, MaybeScalar)> = terms
+        .iter()
+        .filter_map(|(p, k)| match (p, k) {
+            (MaybePoint::Valid(p), MaybeScalar::Valid(_)) => Some((*p, *k)),
+            _ => None,
+        })
+        .collect();
+    if live.is_empty() {
+        return MaybePoint::Infinity;
+    }
+    match super::trees::lincomb(&live).and_then(|a| super::trees::point(&a)) {
+        Some(p) => MaybePoint::Valid(p),
+        None => wnaf(terms),
+    }
 }
 
 /// Interleaved wNAF over all terms, `primeorder`'s `lincomb_vartime`.

@@ -104,3 +104,60 @@ fn a_product_equal_to_a_table_entry_falls_back() {
     }
     let _: Point = p;
 }
+
+#[test]
+fn interleaved_lincomb_matches_wnaf() {
+    let mut short = [0u8; 66];
+    short[34..].copy_from_slice(&scalar(91).serialize()[34..]);
+    let short = MaybeScalar::Valid(crate::backend::scalar_from_be(&short).unwrap());
+    for count in [1usize, 2, 3, 5, 10, 33, 100] {
+        let ps = points(count, 40 + count as u64);
+        let mut terms: Vec<(MaybePoint, MaybeScalar)> = ps
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (*p, MaybeScalar::Valid(scalar(900 + i as u64))))
+            .collect();
+        assert_eq!(
+            crate::vartime::msm::interleaved(&terms),
+            crate::vartime::msm::wnaf(&terms),
+            "{count} terms"
+        );
+        terms[0].1 = short;
+        terms.push((MaybePoint::Infinity, MaybeScalar::one()));
+        terms.push((ps[0], MaybeScalar::Zero));
+        assert_eq!(
+            MaybePoint::lincomb_vartime_slice(&terms),
+            crate::vartime::msm::wnaf(&terms),
+            "{count} terms, mixed"
+        );
+    }
+}
+
+#[test]
+fn interleaved_lincomb_handles_cancellation_and_collisions() {
+    let p = MaybePoint::Valid(scalar(3).base_point_mul());
+    let q = MaybePoint::Valid(scalar(4).base_point_mul());
+    let one = MaybeScalar::one();
+    let k = MaybeScalar::Valid(scalar(5));
+    let cases: Vec<Vec<(MaybePoint, MaybeScalar)>> = vec![
+        vec![(p, one), (p, -one)],
+        vec![(p, one), (p, one)],
+        vec![(p, k), (-p, k)],
+        vec![(p, k), (p, k), (q, one)],
+        vec![(p, k), (q, k), (p + q, -k)],
+        vec![(MaybePoint::Infinity, k)],
+        vec![(p, MaybeScalar::Zero)],
+        vec![],
+    ];
+    for c in cases {
+        assert_eq!(
+            MaybePoint::lincomb_vartime_slice(&c),
+            crate::vartime::msm::wnaf(&c),
+            "{c:?}"
+        );
+    }
+    assert_eq!(
+        MaybePoint::lincomb_vartime([(p, one), (p, -one)]),
+        MaybePoint::Infinity
+    );
+}

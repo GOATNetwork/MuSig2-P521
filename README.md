@@ -66,26 +66,32 @@ The benchmarks are in [`musig2/benches/`](musig2/benches/) and
 
 ## Sums of public points
 
-Key aggregation and nonce aggregation use methods from Anthropic's
+The variable-time paths, which take public inputs only, use methods from Anthropic's
 [crypto-notes](https://github.com/anthropics/crypto-notes), note 000002, chapter 3, ported to RustCrypto's field
 arithmetic in [`secp/src/vartime/trees.rs`](secp/src/vartime/trees.rs); no code is copied.
 
 - `MaybePoint::sum_vartime` adds affine points level by level over one common denominator, with the symmetric form
-  of the chord formula (five multiplications a sum), and inverts once at the end.
-- `MaybePoint::multiply_each_vartime` computes `k·P` for many pairs with signed 5-bit digits. Every step is a mixed
-  addition of an affine table entry; the tables of all points share one inversion, and so do the results.
-- An exceptional case, two points with one x-coordinate, falls back to RustCrypto's complete formulas.
+  of the chord formula (five multiplications a sum), and inverts once at the end. Key and nonce aggregation use it.
+- `MaybePoint::lincomb_vartime` and `lincomb_vartime_slice` below the Pippenger threshold share one chain of
+  doublings across all terms. Every step is a mixed addition of an affine table entry, and the tables of all terms
+  share one inversion. Every verification path uses them.
+- `MaybePoint::multiply_each_vartime` computes `k·P` for many pairs whose tables, and whose results, share one
+  inversion. Key aggregation uses it for the effective keys.
+- An exceptional case, two points with one x-coordinate or a result at infinity, falls back to RustCrypto's complete
+  formulas.
 
-Both are variable time and take public inputs only. Medians on one core of a Xeon Platinum 8375C under load, the
-previous code and this one run alternately:
+Medians on one core of a Xeon Platinum 8375C under heavy load, `main` and this code run alternately:
 
 | | before | after | |
 |---|---:|---:|---:|
+| `verify_single` | 1.35 ms | 0.99 ms | 1.4× |
+| `verify_partial`, 2 signers | 2.62 ms | 1.73 ms | 1.5× |
+| `verify_batch`, 100 shares | 35.3 ms | 31.4 ms | 1.1× |
 | `KeyAggContext::new`, 2 keys | 1.13 ms | 0.73 ms | 1.5× |
-| `KeyAggContext::new`, 10 keys | 10.1 ms | 5.9 ms | 1.7× |
+| `KeyAggContext::new`, 10 keys | 9.3 ms | 5.6 ms | 1.7× |
 | `KeyAggContext::new`, 100 keys | 119 ms | 70 ms | 1.7× |
 | `AggNonce::sum`, 10 nonces | 103 µs | 72 µs | 1.4× |
-| 2-of-2 session with key aggregation | 25.8 ms | 20.0 ms | 1.3× |
+| 2-of-2 session with key aggregation | 21.4 ms | 16.9 ms | 1.3× |
 
 ## Build and test
 

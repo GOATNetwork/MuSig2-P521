@@ -55,7 +55,7 @@ impl MaybePoint {
                 (MaybePoint::Valid(_), MaybeScalar::Valid(_)) => {
                     match products.next().flatten().and_then(|a| trees::point(&a)) {
                         Some(q) => MaybePoint::Valid(q),
-                        None => MaybePoint::lincomb_vartime([(*p, *k)]),
+                        None => wnaf(&[(*p, *k)]),
                     }
                 }
                 _ => MaybePoint::Infinity,
@@ -66,7 +66,7 @@ impl MaybePoint {
 
 use pippenger::{pippenger, PIPPENGER_THRESHOLD};
 
-use lincomb::{pippenger_window, wnaf};
+use lincomb::{interleaved, pippenger_window, wnaf};
 
 /// The two multi-scalar multiplication methods behind
 /// [`MaybePoint::lincomb_vartime_slice`], each on its own, for benchmarks
@@ -81,6 +81,11 @@ pub mod msm {
     /// Interleaved wNAF, whatever the number of terms.
     pub fn wnaf(terms: &[(MaybePoint, MaybeScalar)]) -> MaybePoint {
         super::wnaf(terms)
+    }
+
+    /// Interleaved signed digits with affine tables and mixed additions, whatever the number of terms.
+    pub fn interleaved(terms: &[(MaybePoint, MaybeScalar)]) -> MaybePoint {
+        super::interleaved(terms)
     }
 
     /// Pippenger with the given window.
