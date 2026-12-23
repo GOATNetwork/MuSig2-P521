@@ -75,6 +75,10 @@ arithmetic in [`secp/src/vartime/trees.rs`](secp/src/vartime/trees.rs); no code 
 - `MaybePoint::lincomb_vartime` and `lincomb_vartime_slice` below the Pippenger threshold share one chain of
   doublings across all terms. Every step is a mixed addition of an affine table entry, and the tables of all terms
   share one inversion. Every verification path uses them.
+- `lincomb_vartime_slice` from 160 terms uses Pippenger's bucket method. The buckets of every window are summed
+  together as one forest over a common denominator, with one inversion a window, and folded with mixed additions.
+  Batch verification uses it: in one run, 200 shares of one session took 30 ms instead of 52 ms, and ten sessions of
+  100 signers 99 ms instead of 214 ms.
 - `MaybePoint::multiply_each_vartime` computes `k·P` for many pairs whose tables, and whose results, share one
   inversion. Key aggregation uses it for the effective keys.
 - An exceptional case, two points with one x-coordinate or a result at infinity, falls back to RustCrypto's complete

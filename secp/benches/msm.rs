@@ -1,9 +1,11 @@
 //! Multi-scalar multiplication on public inputs: `primeorder`'s wNAF,
 //! interleaved signed digits with affine tables, and Pippenger, and the
 //! dispatcher `lincomb_vartime_slice`, which switches from the second to the
-//! third at `PIPPENGER_THRESHOLD` (512) terms.
+//! third at `PIPPENGER_THRESHOLD` (160) terms. `pippenger_complete` is
+//! Pippenger with `primeorder`'s complete formulas, the method before the
+//! buckets were summed over a common denominator.
 //!
-//! Sizes bracket the threshold (511, 512, 513) and the batch shapes the
+//! Sizes bracket the threshold (159, 160, 161) and the batch shapes the
 //! musig2 verifiers produce: `2k + N` terms for `k` partial signatures over
 //! `N` signers. Scalars are full width, or 256 bits wide like the batch
 //! weights and libp521 Draft 5's short challenge.
@@ -21,7 +23,7 @@ mod rustcrypto {
     use secp::vartime::msm;
     use secp::{MaybePoint, MaybeScalar, Scalar, G};
 
-    const SIZES: [usize; 10] = [128, 256, 384, 511, 512, 513, 768, 1024, 2048, 4096];
+    const SIZES: [usize; 11] = [64, 128, 159, 160, 161, 256, 512, 768, 1024, 2048, 4096];
 
     fn terms(n: usize, short: bool) -> Vec<(MaybePoint, MaybeScalar)> {
         let mut rng = rand::thread_rng();
@@ -63,6 +65,9 @@ mod rustcrypto {
                 });
                 group.bench_with_input(BenchmarkId::new("pippenger", n), t, |b, t| {
                     b.iter(|| msm::pippenger(t, msm::pippenger_window(n)))
+                });
+                group.bench_with_input(BenchmarkId::new("pippenger_complete", n), t, |b, t| {
+                    b.iter(|| msm::pippenger_complete(t, msm::pippenger_window(n)))
                 });
                 group.bench_with_input(BenchmarkId::new("dispatch", n), t, |b, t| {
                     b.iter(|| MaybePoint::lincomb_vartime_slice(t))

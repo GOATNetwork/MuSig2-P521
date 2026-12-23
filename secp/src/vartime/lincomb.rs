@@ -17,9 +17,9 @@ impl MaybePoint {
     /// [module documentation](crate::vartime).
     pub fn lincomb_vartime_slice(terms: &[(MaybePoint, MaybeScalar)]) -> MaybePoint {
         {
-            // Measured on P-521: interleaved signed digits win up to 300
-            // full-width terms; from 1,000 terms Pippenger is faster. See
-            // benches/msm.rs.
+            // Measured on P-521: interleaved signed digits win below about
+            // 150 terms, full-width or 256-bit; from 160 terms Pippenger with
+            // common-denominator buckets is faster. See benches/msm.rs.
             if terms.len() >= PIPPENGER_THRESHOLD {
                 return pippenger(terms, pippenger_window(terms.len()));
             }

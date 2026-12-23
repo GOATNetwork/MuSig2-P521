@@ -94,6 +94,11 @@ pub mod msm {
         super::pippenger(terms, window)
     }
 
+    /// Pippenger with the given window and `primeorder`'s complete formulas, without the common-denominator buckets.
+    pub fn pippenger_complete(terms: &[(MaybePoint, MaybeScalar)], window: usize) -> MaybePoint {
+        super::pippenger::pippenger_complete(terms, window)
+    }
+
     /// The window the dispatcher picks for `n` terms.
     pub fn pippenger_window(n: usize) -> usize {
         super::pippenger_window(n)

@@ -46,31 +46,35 @@ pub(crate) fn point(a: &Affine) -> Option<Point> {
 }
 
 /// The sum of the points, or `None` if a level met two points with one x-coordinate (a sum that is a doubling or
-/// infinity), which the caller then adds another way.
-///
-/// Each level pairs the points, which share one scale, and puts every pair over the product `Q` of the differences of
-/// their x-coordinates. The cofactor of a pair, `Q` over its own difference, comes from prefix and suffix products,
-/// and the sums come out at a common scale again, so the next level needs no inversion. A sum takes five
-/// multiplications in the symmetric form: from the midpoint of the chord, `2y` of its third point is
-/// `r + λ(2x₃ − s)`. Levels alternate between returning `2y` and taking `2y` back to `y`, so nothing is halved, and
-/// each level returns the negated sums. One inversion at the end gives the affine result.
+/// infinity), which the caller then adds another way. See [`forest_sum`].
 pub(crate) fn tree_sum(points: &[Affine]) -> Option<Affine> {
-    let mut level: Vec<(Fe, Fe)> = points.iter().map(|p| (p.x, p.y)).collect();
-    if level.is_empty() {
-        return None;
-    }
+    forest_sum(vec![points.iter().map(|p| (p.x, p.y)).collect()])?.pop()?
+}
+
+/// The sum of each list of points, all lists at once: `None` for an empty list, and `None` overall if a level met two
+/// points with one x-coordinate (a sum that is a doubling or infinity), which the caller then adds another way.
+///
+/// Each level pairs the points of every list, all at one scale, and puts every pair of every list over the product
+/// `Q` of the differences of their x-coordinates. The cofactor of a pair, `Q` over its own difference, comes from
+/// prefix and suffix products, and the sums come out at a common scale again, so the next level needs no inversion;
+/// the last point of a list of odd length, or a list already summed, is only rescaled. A sum takes five
+/// multiplications in the symmetric form: from the midpoint of the chord, `2y` of its third point is
+/// `r + λ(2x₃ − s)`. Levels alternate between returning `2y` and taking `2y` back to `y`, so nothing is halved on the
+/// way, and each level returns the negated sums. One inversion at the end gives every result in affine form.
+pub(crate) fn forest_sum(mut lists: Vec<Vec<(Fe, Fe)>>) -> Option<Vec<Option<Affine>>> {
     let (mut doubled, mut negated, mut scale) = (false, false, Fe::ONE);
     let mut prefix = Vec::new();
-    while level.len() > 1 {
-        let m = level.len() / 2;
+    while lists.iter().any(|l| l.len() > 1) {
         prefix.clear();
         prefix.push(Fe::ONE);
-        for i in 0..m {
-            let h = level[2 * i + 1].0.sub(&level[2 * i].0);
-            let last = prefix[i];
-            prefix.push(last.multiply(&h));
+        for list in &lists {
+            for [(x1, _), (x2, _)] in list.as_chunks::<2>().0 {
+                let last = prefix[prefix.len() - 1];
+                prefix.push(last.multiply(&x2.sub(x1)));
+            }
         }
-        let q = prefix[m];
+        let mut k = prefix.len() - 1;
+        let q = prefix[k];
         if bool::from(q.is_zero()) {
             return None;
         }
@@ -83,38 +87,41 @@ pub(crate) fn tree_sum(points: &[Affine]) -> Option<Affine> {
         } else {
             (q2, q3)
         };
-        let mut next = vec![(Fe::ZERO, Fe::ZERO); m + level.len() % 2];
         let mut suffix = Fe::ONE;
-        for i in (0..m).rev() {
-            let ((x1, y1), (x2, y2)) = (level[2 * i], level[2 * i + 1]);
-            let cofactor = prefix[i].multiply(&suffix);
-            suffix = suffix.multiply(&x2.sub(&x1));
-            let slope = y2.sub(&y1).multiply(&cofactor);
-            let ws = w.multiply(&x1.add(&x2));
-            let r = y1.add(&y2);
-            next[i] = if doubled {
-                let x = slope.square().sub(&ws.double());
-                (x, slope.multiply(&x.sub(&ws)).add(&c.multiply(&r)))
-            } else {
-                let x = slope.square().sub(&ws);
-                (x, slope.multiply(&x.double().sub(&ws)).add(&c.multiply(&r)))
-            };
-        }
-        if level.len() % 2 == 1 {
-            let (x, y) = level[level.len() - 1];
-            let x = if doubled {
-                x.multiply(&w).double()
-            } else {
-                x.multiply(&w)
-            };
-            next[m] = (x, y.multiply(&c).double().neg());
+        for list in lists.iter_mut().rev() {
+            let m = list.len() / 2;
+            let mut next = vec![(Fe::ZERO, Fe::ZERO); m + list.len() % 2];
+            if list.len() % 2 == 1 {
+                let (x, y) = list[list.len() - 1];
+                let x = if doubled {
+                    x.multiply(&w).double()
+                } else {
+                    x.multiply(&w)
+                };
+                next[m] = (x, y.multiply(&c).double().neg());
+            }
+            for i in (0..m).rev() {
+                k -= 1;
+                let ((x1, y1), (x2, y2)) = (list[2 * i], list[2 * i + 1]);
+                let cofactor = prefix[k].multiply(&suffix);
+                suffix = suffix.multiply(&x2.sub(&x1));
+                let slope = y2.sub(&y1).multiply(&cofactor);
+                let ws = w.multiply(&x1.add(&x2));
+                let r = y1.add(&y2);
+                next[i] = if doubled {
+                    let x = slope.square().sub(&ws.double());
+                    (x, slope.multiply(&x.sub(&ws)).add(&c.multiply(&r)))
+                } else {
+                    let x = slope.square().sub(&ws);
+                    (x, slope.multiply(&x.double().sub(&ws)).add(&c.multiply(&r)))
+                };
+            }
+            *list = next;
         }
         scale = scale.multiply(&if doubled { q.double() } else { q });
         doubled = !doubled;
         negated = !negated;
-        level = next;
     }
-    let (x, y) = level[0];
     let (inverse, last) = if doubled {
         let halved = Option::<Fe>::from(scale.double().invert_vartime())?;
         (halved.double(), halved)
@@ -123,11 +130,21 @@ pub(crate) fn tree_sum(points: &[Affine]) -> Option<Affine> {
         (inverse, inverse)
     };
     let inverse2 = inverse.square();
-    let y = y.multiply(&inverse2.multiply(&last));
-    Some(Affine {
-        x: x.multiply(&inverse2),
-        y: if negated { y.neg() } else { y },
-    })
+    let inverse3 = inverse2.multiply(&last);
+    Some(
+        lists
+            .into_iter()
+            .map(|list| {
+                list.first().map(|&(x, y)| {
+                    let y = y.multiply(&inverse3);
+                    Affine {
+                        x: x.multiply(&inverse2),
+                        y: if negated { y.neg() } else { y },
+                    }
+                })
+            })
+            .collect(),
+    )
 }
 
 /// Affine forms of Jacobian points, with one inversion for all of them (Montgomery's simultaneous inversion), or
@@ -374,4 +391,56 @@ pub(crate) fn lincomb(terms: &[(Point, MaybeScalar)]) -> Option<Affine> {
         }
     }
     normalize(&[acc?]).map(|v| v[0])
+}
+
+/// Pippenger's bucket method over signed digits, `digits[t * windows + w]` being the digit of term `t` in window `w`,
+/// each in `[-2^(window-1), 2^(window-1)]`. The buckets of a window are summed together by [`forest_sum`], with one
+/// inversion for the window, and folded with mixed additions of the affine bucket sums. `None` on an exceptional sum
+/// or a result at infinity, which the caller then computes another way.
+pub(crate) fn pippenger(
+    points: &[Affine],
+    digits: &[i32],
+    windows: usize,
+    window: usize,
+) -> Option<Affine> {
+    let half = 1usize << (window - 1);
+    let mut result: Option<Jacobian> = None;
+    for w in (0..windows).rev() {
+        if let Some(r) = result.as_mut() {
+            for _ in 0..window {
+                *r = double(r);
+            }
+        }
+        let mut lists = vec![Vec::new(); half];
+        for (t, p) in points.iter().enumerate() {
+            let d = digits[t * windows + w];
+            if d > 0 {
+                lists[(d - 1) as usize].push((p.x, p.y));
+            } else if d < 0 {
+                lists[(-d - 1) as usize].push((p.x, p.y.neg()));
+            }
+        }
+        let buckets = forest_sum(lists)?;
+        let (mut running, mut sum): (Option<Jacobian>, Option<Jacobian>) = (None, None);
+        for bucket in buckets.iter().rev() {
+            if let Some(b) = bucket {
+                if !accumulate(&mut running, b) {
+                    return None;
+                }
+            }
+            if let Some(r) = &running {
+                sum = Some(match &sum {
+                    None => *r,
+                    Some(s) => add(s, r)?,
+                });
+            }
+        }
+        if let Some(s) = sum {
+            result = Some(match &result {
+                None => s,
+                Some(r) => add(r, &s)?,
+            });
+        }
+    }
+    normalize(&[result?]).map(|v| v[0])
 }
