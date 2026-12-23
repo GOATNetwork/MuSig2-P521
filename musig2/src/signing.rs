@@ -93,13 +93,13 @@ pub fn sign_partial_adaptor<T: From<PartialSignature>>(
     // s = k + e*a*d
     let partial_signature = secnonce_sum + (e * key_coeff * d);
 
-    // Self-verify with constant-time arithmetic. `s` stays secret until it
+    // Self-verify, with `s * G` in constant time. `s` stays secret until it
     // is returned: if this check fails, for example after a fault, the faulty
     // `s` is discarded, and the variable-time verifier would already have
-    // leaked its timing.
+    // leaked its timing. The other side of the equation is public.
     //
     // s * G == (R1 + b * R2) + e * a * P
-    if !self_check_ct(key_agg_ctx, partial_signature, pubkey, &pubnonce, b, e) {
+    if !self_check(key_agg_ctx, partial_signature, pubkey, &pubnonce, b, e) {
         return Err(SigningError::SelfVerifyFail);
     }
 
@@ -140,11 +140,15 @@ pub fn sign_partial<T: From<PartialSignature>>(
     )
 }
 
-/// The partial signature check with constant-time arithmetic only, for a
-/// signer checking its own share before releasing it:
+/// The partial signature check, for a signer checking its own share before
+/// releasing it:
 ///
 /// `s * G == (R1 + b * R2) + e * a * P`
-fn self_check_ct(
+///
+/// Only `s` is secret, so only `s * G` takes constant-time arithmetic. The
+/// right side has public inputs only: the signer's public nonce, the
+/// coefficients `b` and `e`, and the effective key.
+fn self_check(
     key_agg_ctx: &KeyAggContext,
     partial_signature: MaybeScalar,
     pubkey: Point,
@@ -155,7 +159,11 @@ fn self_check_ct(
     let Some(effective_pubkey) = key_agg_ctx.effective_pubkey::<MaybePoint>(pubkey) else {
         return false;
     };
-    let expected = (pubnonce.R1 + b * pubnonce.R2) + e * effective_pubkey;
+    let expected = MaybePoint::lincomb_vartime([
+        (MaybePoint::from(pubnonce.R1), MaybeScalar::one()),
+        (MaybePoint::from(pubnonce.R2), b),
+        (effective_pubkey, e),
+    ]);
     partial_signature * G == expected
 }
 
@@ -195,8 +203,8 @@ mod self_check_tests {
             message,
         )
         .unwrap();
-        assert!(self_check_ct(&ctx, s, pubkeys[0], &pubnonces[0], b, e));
-        assert!(!self_check_ct(
+        assert!(self_check(&ctx, s, pubkeys[0], &pubnonces[0], b, e));
+        assert!(!self_check(
             &ctx,
             s + MaybeScalar::one(),
             pubkeys[0],
@@ -204,9 +212,9 @@ mod self_check_tests {
             b,
             e
         ));
-        assert!(!self_check_ct(&ctx, s, pubkeys[1], &pubnonces[0], b, e));
-        assert!(!self_check_ct(&ctx, s, pubkeys[0], &pubnonces[1], b, e));
+        assert!(!self_check(&ctx, s, pubkeys[1], &pubnonces[0], b, e));
+        assert!(!self_check(&ctx, s, pubkeys[0], &pubnonces[1], b, e));
         let stranger = Scalar::random(&mut rng) * G;
-        assert!(!self_check_ct(&ctx, s, stranger, &pubnonces[0], b, e));
+        assert!(!self_check(&ctx, s, stranger, &pubnonces[0], b, e));
     }
 }
