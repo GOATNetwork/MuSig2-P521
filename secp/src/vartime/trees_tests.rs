@@ -163,3 +163,106 @@ fn interleaved_lincomb_handles_cancellation_and_collisions() {
         MaybePoint::Infinity
     );
 }
+
+#[test]
+fn forest_sums_match_each_list() {
+    let lengths = [0usize, 1, 2, 3, 0, 7, 1, 16, 5, 33];
+    let lists: Vec<Vec<MaybePoint>> = lengths
+        .iter()
+        .enumerate()
+        .map(|(i, &n)| points(n, 300 + i as u64))
+        .collect();
+    let input = lists
+        .iter()
+        .map(|l| {
+            l.iter()
+                .map(|p| {
+                    let a = super::trees::affine(&p.not_inf().unwrap());
+                    (a.x, a.y)
+                })
+                .collect()
+        })
+        .collect();
+    let got = super::trees::forest_sum(input).unwrap();
+    for (list, sum) in lists.iter().zip(got) {
+        let sum = sum
+            .and_then(|a| super::trees::point(&a))
+            .map_or(MaybePoint::Infinity, MaybePoint::Valid);
+        assert_eq!(sum, MaybePoint::sum(list), "{} points", list.len());
+    }
+}
+
+#[test]
+fn forest_pippenger_matches_complete_formulas() {
+    use crate::vartime::msm::{pippenger, pippenger_complete};
+    let mut short = [0u8; 66];
+    short[34..].copy_from_slice(&scalar(61).serialize()[34..]);
+    let short = MaybeScalar::Valid(crate::backend::scalar_from_be(&short).unwrap());
+    for (count, window) in [
+        (1usize, 4usize),
+        (2, 4),
+        (9, 4),
+        (40, 5),
+        (130, 6),
+        (600, 6),
+        (600, 7),
+    ] {
+        let ps = points(count, 70 + count as u64);
+        let mut terms: Vec<(MaybePoint, MaybeScalar)> = ps
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (*p, MaybeScalar::Valid(scalar(4000 + i as u64))))
+            .collect();
+        assert_eq!(
+            pippenger(&terms, window),
+            pippenger_complete(&terms, window),
+            "{count} terms, window {window}"
+        );
+        for t in terms.iter_mut().step_by(2) {
+            t.1 = short;
+        }
+        terms.push((MaybePoint::Infinity, MaybeScalar::one()));
+        terms.push((ps[0], MaybeScalar::Zero));
+        assert_eq!(
+            pippenger(&terms, window),
+            pippenger_complete(&terms, window),
+            "{count} terms, window {window}, short"
+        );
+        assert_eq!(pippenger(&terms, window), crate::vartime::msm::wnaf(&terms));
+    }
+}
+
+#[test]
+fn forest_pippenger_falls_back_on_exceptional_sums() {
+    use crate::vartime::msm::{pippenger, pippenger_complete};
+    let p = MaybePoint::Valid(scalar(13).base_point_mul());
+    let q = MaybePoint::Valid(scalar(14).base_point_mul());
+    let k = MaybeScalar::Valid(scalar(15));
+    let one = MaybeScalar::one();
+    let mut many = vec![(p, k); 20];
+    many.extend(points(30, 5).into_iter().map(|x| (x, k)));
+    let cases: Vec<Vec<(MaybePoint, MaybeScalar)>> = vec![
+        vec![(p, k), (p, k)],
+        vec![(p, k), (-p, k)],
+        vec![(p, k), (p, -k)],
+        vec![(p, one), (q, one), (p + q, -one)],
+        vec![(p, k), (q, k), (p + q, -k)],
+        many,
+        vec![],
+        vec![(MaybePoint::Infinity, k)],
+    ];
+    for c in cases {
+        for window in [4, 6] {
+            assert_eq!(
+                pippenger(&c, window),
+                pippenger_complete(&c, window),
+                "{c:?}"
+            );
+            assert_eq!(
+                pippenger(&c, window),
+                crate::vartime::msm::wnaf(&c),
+                "{c:?}"
+            );
+        }
+    }
+}

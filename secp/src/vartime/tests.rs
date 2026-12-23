@@ -118,7 +118,7 @@ fn msm_timing() {
 fn dispatch_boundary_matches_constant_time() {
     let mut rng = rand::thread_rng();
     let t = super::PIPPENGER_THRESHOLD;
-    assert_eq!(t, 512);
+    assert_eq!(t, 160);
     // Points with known discrete logs, built by addition, so the expected
     // value is one scalar multiplication: sum(k_i * d_i * G) = (sum k_i d_i) G.
     let q = Scalar::random(&mut rng);
