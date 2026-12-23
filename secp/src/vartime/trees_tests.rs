@@ -330,3 +330,121 @@ fn lincomb_with_generator_handles_cancellation() {
         );
     }
 }
+
+#[test]
+fn point_tables_hold_odd_multiples() {
+    let p = points(1, 120)[0].unwrap();
+    let table = crate::vartime::PointTable::new(p);
+    assert_eq!(table.point(), p);
+    let mut high = [0u8; 66];
+    high[32] = 1;
+    let high = crate::backend::scalar_from_be(&high).unwrap();
+    for (half, base) in [(0, Scalar::one()), (1, high)] {
+        for (i, entry) in table.tables[half].iter().enumerate() {
+            let k = MaybeScalar::Valid(base) * MaybeScalar::from(2 * i as u128 + 1);
+            assert_eq!(
+                Some(*entry),
+                (k * p).into_option().map(|q| super::trees::affine(&q))
+            );
+        }
+    }
+}
+
+#[test]
+fn lincomb_with_tables_matches_separate_products() {
+    let n = MaybeScalar::Valid(Scalar::max());
+    let mut split = [0u8; 66];
+    split[32] = 1;
+    let split = MaybeScalar::Valid(crate::backend::scalar_from_be(&split).unwrap());
+    let mut short = [0u8; 66];
+    short[34..].copy_from_slice(&scalar(82).serialize()[34..]);
+    let short = MaybeScalar::Valid(crate::backend::scalar_from_be(&short).unwrap());
+    let ks = [
+        split,
+        split - MaybeScalar::one(),
+        MaybeScalar::Zero,
+        MaybeScalar::one(),
+        n,
+        short,
+        MaybeScalar::Valid(scalar(19)),
+    ];
+    let keys: Vec<crate::vartime::PointTable> = points(3, 130)
+        .iter()
+        .map(|p| crate::vartime::PointTable::new(p.unwrap()))
+        .collect();
+    for tabled in 0..=3 {
+        for count in [0usize, 1, 2] {
+            let ps = points(count, 140 + count as u64);
+            let terms: Vec<(MaybePoint, MaybeScalar)> = ps
+                .iter()
+                .enumerate()
+                .map(|(i, p)| (*p, MaybeScalar::Valid(scalar(800 + i as u64))))
+                .collect();
+            for (a, &s) in ks.iter().enumerate() {
+                for &k in &ks {
+                    let with: Vec<(&crate::vartime::PointTable, MaybeScalar)> = keys[..tabled]
+                        .iter()
+                        .enumerate()
+                        .map(|(i, t)| (t, if i == 0 { k } else { ks[(a + i) % ks.len()] }))
+                        .collect();
+                    let all: Vec<(MaybePoint, MaybeScalar)> = with
+                        .iter()
+                        .map(|(t, k)| (MaybePoint::Valid(t.point()), *k))
+                        .chain(terms.iter().copied())
+                        .collect();
+                    assert_eq!(
+                        MaybePoint::lincomb_with_tables_vartime(s, &with, &terms),
+                        s.base_point_mul_vartime() + crate::vartime::msm::wnaf(&all),
+                        "{tabled} tables, {count} terms, {s:?}, {k:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+type Case<'a> = (
+    MaybeScalar,
+    &'a crate::vartime::PointTable,
+    MaybeScalar,
+    Vec<(MaybePoint, MaybeScalar)>,
+);
+
+#[test]
+fn lincomb_with_tables_handles_cancellation() {
+    let k = scalar(31);
+    let p = k.base_point_mul();
+    let table = crate::vartime::PointTable::new(p);
+    let negated = crate::vartime::PointTable::new(-p);
+    let s = MaybeScalar::Valid(scalar(37));
+    let one = MaybeScalar::one();
+    let cases: Vec<Case> = vec![
+        (MaybeScalar::Valid(k), &negated, one, vec![]),
+        (MaybeScalar::Valid(k) * s, &negated, s, vec![]),
+        (
+            MaybeScalar::Zero,
+            &table,
+            s,
+            vec![(MaybePoint::Valid(-p), s)],
+        ),
+        (
+            MaybeScalar::Zero,
+            &table,
+            s,
+            vec![(MaybePoint::Valid(p), s)],
+        ),
+        (MaybeScalar::Zero, &table, MaybeScalar::Zero, vec![]),
+        (s, &table, -one, vec![(MaybePoint::Valid(p), one)]),
+    ];
+    for (s, t, j, terms) in cases {
+        let all: Vec<(MaybePoint, MaybeScalar)> =
+            std::iter::once((MaybePoint::Valid(t.point()), j))
+                .chain(terms.iter().copied())
+                .collect();
+        assert_eq!(
+            MaybePoint::lincomb_with_tables_vartime(s, &[(t, j)], &terms),
+            s.base_point_mul_vartime() + crate::vartime::msm::wnaf(&all),
+            "{s:?} {j:?} {terms:?}"
+        );
+    }
+}

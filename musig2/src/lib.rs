@@ -47,6 +47,7 @@ mod verification;
 pub mod adaptor {
     pub use crate::bip340::sign_solo_adaptor as sign_solo;
     pub use crate::bip340::verify_single_adaptor as verify_single;
+    pub use crate::bip340::verify_single_adaptor_prepared as verify_single_prepared;
     pub use crate::sig_agg::aggregate_partial_adaptor_signatures as aggregate_partial_signatures;
     pub use crate::signature::AdaptorSignature;
     pub use crate::signing::sign_partial_adaptor as sign_partial;
@@ -59,7 +60,7 @@ pub mod errors;
 pub mod hash;
 
 pub use binary_encoding::*;
-pub use bip340::{sign_solo, verify_single};
+pub use bip340::{sign_solo, verify_single, verify_single_prepared, PreparedPubkey};
 pub use key_agg::*;
 pub use keypair::Keypair;
 pub use nonces::*;

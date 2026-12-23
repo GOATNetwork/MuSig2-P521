@@ -382,39 +382,63 @@ pub(crate) fn lincomb(terms: &[(Point, MaybeScalar)]) -> Option<Affine> {
     lincomb_with_generator(MaybeScalar::Zero, terms)
 }
 
-/// The width of the signed digits of the generator: odd digits up to 127, from a table of 64 entries built once.
-const GENERATOR_WIDTH: u32 = 8;
+/// The width of the signed digits of a point with wide tables: odd digits up to 127, from 64 entries.
+const WIDE_WIDTH: u32 = 8;
 
-/// The generator's scalar is split at this bit, so that its digits never lengthen a chain beyond it.
-const GENERATOR_SPLIT: usize = 264;
+/// The scalar of a point with wide tables is split at this bit, so that its digits never lengthen a chain beyond it.
+const SPLIT: usize = 264;
 
-/// `G, 3G, ..., 127G` and the same multiples of `2^264·G`, in affine form.
-static GENERATOR_TABLES: once_cell::sync::Lazy<[Vec<Affine>; 2]> =
-    once_cell::sync::Lazy::new(|| {
-        let mut high = [0u8; 66];
-        high[66 - 1 - GENERATOR_SPLIT / 8] = 1 << (GENERATOR_SPLIT % 8);
-        let high = crate::backend::scalar_from_be(&high).expect("2^264 is below n");
-        let table = |k: crate::Scalar| {
-            wide_table(&k.base_point_mul(), 1 << (GENERATOR_WIDTH - 2)).expect("G has prime order")
-        };
-        [table(crate::Scalar::one()), table(high)]
-    });
+/// `P, 3P, ..., 127P` and the same multiples of `2^264·P`, in affine form.
+pub(crate) type WideTables = [Vec<Affine>; 2];
 
-/// The first `entries` odd multiples of a point, in affine form with one inversion.
-fn wide_table(p: &Point, entries: usize) -> Option<Vec<Affine>> {
+/// The wide tables of the generator, built once.
+static GENERATOR_TABLES: once_cell::sync::Lazy<WideTables> =
+    once_cell::sync::Lazy::new(|| wide_tables(&Point::generator()).expect("P-521 has prime order"));
+
+/// The wide tables of a point, all entries brought to affine form with one inversion. `None` only for a point of small
+/// order, which P-521 does not have.
+pub(crate) fn wide_tables(p: &Point) -> Option<WideTables> {
     let a = affine(p);
     let base = Jacobian {
         x: a.x,
         y: a.y,
         z: Fe::ONE,
     };
-    let twice = double(&base);
-    let mut out = vec![base];
-    for _ in 1..entries {
-        let previous = out[out.len() - 1];
-        out.push(add(&previous, &twice)?);
+    let mut high = base;
+    for _ in 0..SPLIT {
+        high = double(&high);
     }
-    normalize(&out)
+    let entries = 1 << (WIDE_WIDTH - 2);
+    let mut all = Vec::with_capacity(2 * entries);
+    for start in [base, high] {
+        let twice = double(&start);
+        all.push(start);
+        for _ in 1..entries {
+            let previous = all[all.len() - 1];
+            all.push(add(&previous, &twice)?);
+        }
+    }
+    let mut all = normalize(&all)?;
+    let high = all.split_off(entries);
+    Some([all, high])
+}
+
+/// The digits of the low and high halves of a scalar split at bit 264, for wide tables.
+fn split_digits(k: MaybeScalar) -> [Vec<i8>; 2] {
+    match k {
+        MaybeScalar::Zero => [Vec::new(), Vec::new()],
+        MaybeScalar::Valid(_) => {
+            let bytes = k.serialize();
+            let cut = 66 - SPLIT / 8;
+            let (mut low, mut high) = ([0u8; 66], [0u8; 66]);
+            low[cut..].copy_from_slice(&bytes[cut..]);
+            high[cut..].copy_from_slice(&bytes[..cut]);
+            [
+                digits_of_width(&low, WIDE_WIDTH),
+                digits_of_width(&high, WIDE_WIDTH),
+            ]
+        }
+    }
 }
 
 /// `s·G + k₁·P₁ + ... + kₙ·Pₙ` as [`lincomb`], with the generator's digits on the same chain of doublings, taken from
@@ -425,33 +449,40 @@ pub(crate) fn lincomb_with_generator(
     s: MaybeScalar,
     terms: &[(Point, MaybeScalar)],
 ) -> Option<Affine> {
+    lincomb_with_tables(s, &[], terms)
+}
+
+/// `s·G + j₁·Q₁ + ... + jₘ·Qₘ + k₁·P₁ + ... + kₙ·Pₙ` as [`lincomb_with_generator`], where each `Qᵢ` comes with wide
+/// tables of its own, made once by [`wide_tables`]. Its scalar is split at bit 264 as the generator's is, so terms with
+/// wide tables never take the chain past 264 doublings either.
+pub(crate) fn lincomb_with_tables(
+    s: MaybeScalar,
+    tabled: &[(&WideTables, MaybeScalar)],
+    terms: &[(Point, MaybeScalar)],
+) -> Option<Affine> {
     let points: Vec<Point> = terms.iter().map(|(p, _)| *p).collect();
     let tables = tables(&points)?;
     let digits: Vec<Vec<i8>> = terms.iter().map(|(_, k)| digits(&k.serialize())).collect();
-    let g: [Vec<i8>; 2] = match s {
-        MaybeScalar::Zero => [Vec::new(), Vec::new()],
-        MaybeScalar::Valid(_) => {
-            let bytes = s.serialize();
-            let cut = 66 - GENERATOR_SPLIT / 8;
-            let (mut low, mut high) = ([0u8; 66], [0u8; 66]);
-            low[cut..].copy_from_slice(&bytes[cut..]);
-            high[cut..].copy_from_slice(&bytes[..cut]);
-            [
-                digits_of_width(&low, GENERATOR_WIDTH),
-                digits_of_width(&high, GENERATOR_WIDTH),
-            ]
-        }
-    };
-    let length = digits.iter().chain(&g).map(Vec::len).max()?;
+    let wide: Vec<(&WideTables, [Vec<i8>; 2])> = std::iter::once((&*GENERATOR_TABLES, s))
+        .chain(tabled.iter().copied())
+        .map(|(t, k)| (t, split_digits(k)))
+        .collect();
+    let length = digits
+        .iter()
+        .chain(wide.iter().flat_map(|(_, ds)| ds))
+        .map(Vec::len)
+        .max()?;
     let mut acc: Option<Jacobian> = None;
     for i in (0..length).rev() {
         if let Some(a) = acc.as_mut() {
             *a = double(a);
         }
-        for (ds, table) in g.iter().zip(GENERATOR_TABLES.iter()) {
-            let d = ds.get(i).copied().unwrap_or(0);
-            if d != 0 && !accumulate(&mut acc, &entry(table, d)) {
-                return None;
+        for (pair, halves) in &wide {
+            for (ds, table) in halves.iter().zip(pair.iter()) {
+                let d = ds.get(i).copied().unwrap_or(0);
+                if d != 0 && !accumulate(&mut acc, &entry(table, d)) {
+                    return None;
+                }
             }
         }
         for (t, ds) in digits.iter().enumerate() {

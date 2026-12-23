@@ -83,6 +83,12 @@ arithmetic in [`secp/src/vartime/trees.rs`](secp/src/vartime/trees.rs); no code 
   read from two tables of 64 odd multiples, of `G` and of `2^264·G`, built once. The generator adds about one mixed
   addition per nine bits and never lengthens the chain beyond 264 doublings. Single, adaptor and partial-signature
   verification use it: their arithmetic took 1.22–1.29× less time under Draft 4 and 1.24–1.49× under Draft 5.
+- `secp::vartime::PointTable` holds the same two tables for any public point, and
+  `MaybePoint::lincomb_with_tables_vartime` reads its digits from them, split at bit 264 as the generator's are.
+  `musig2::PreparedPubkey` keeps them for a key that verifies many signatures, such as a committee's aggregated
+  key, and `verify_single_prepared` and `adaptor::verify_single_prepared` use them. Under Draft 4, whose challenge is
+  full width, the chain shrinks from 521 doublings to 264, and verification took 1.6× less time (1.1× under Draft 5).
+  Building the tables takes about as long as one verification.
 - `MaybePoint::multiply_each_vartime` computes `k·P` for many pairs whose tables, and whose results, share one
   inversion. Key aggregation uses it for the effective keys.
 - An exceptional case, two points with one x-coordinate or a result at infinity, falls back to RustCrypto's complete
