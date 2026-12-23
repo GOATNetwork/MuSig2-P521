@@ -58,7 +58,11 @@ for Drafts 4 and 5 are in the [benchmark matrix](docs/BENCHMARK-MATRIX.md),
 and the measurements of the multi-curve revision, including its secp256k1
 comparison, are kept as [performance history](docs/PERFORMANCE.md); they
 have not been remeasured for the P-521-only code.
-The benchmarks are in [`musig2/benches/`](musig2/benches/).
+Schnorr signing, verification and share verification on P-256 and P-521,
+measured with the same RustCrypto code, are compared in
+[P-256 against P-521](docs/P256-VS-P521.md).
+The benchmarks are in [`musig2/benches/`](musig2/benches/) and
+[`curve-bench/`](curve-bench/).
 
 ## Build and test
 

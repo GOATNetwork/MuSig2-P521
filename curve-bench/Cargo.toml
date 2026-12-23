@@ -1,0 +1,12 @@
+[package]
+name = "curve-bench"
+version = "0.1.0"
+edition = "2021"
+description = "Schnorr and MuSig2 share verification on RustCrypto P-256 and P-521"
+license = "Unlicense"
+publish = false
+
+[dependencies]
+p256 = { version = "0.14", default-features = false, features = ["arithmetic", "precomputed-tables", "std"] }
+p521 = { version = "0.14", default-features = false, features = ["arithmetic", "precomputed-tables", "std"] }
+sha3 = "0.11"
