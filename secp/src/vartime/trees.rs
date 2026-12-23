@@ -115,20 +115,19 @@ pub(crate) fn tree_sum(points: &[Affine]) -> Option<Affine> {
         level = next;
     }
     let (x, y) = level[0];
-    let inverse = Option::<Fe>::from(scale.invert_vartime())?;
+    let (inverse, last) = if doubled {
+        let halved = Option::<Fe>::from(scale.double().invert_vartime())?;
+        (halved.double(), halved)
+    } else {
+        let inverse = Option::<Fe>::from(scale.invert_vartime())?;
+        (inverse, inverse)
+    };
     let inverse2 = inverse.square();
-    let mut y = y.multiply(&inverse2.multiply(&inverse));
-    if doubled {
-        y = y.multiply(&half());
-    }
+    let y = y.multiply(&inverse2.multiply(&last));
     Some(Affine {
         x: x.multiply(&inverse2),
         y: if negated { y.neg() } else { y },
     })
-}
-
-fn half() -> Fe {
-    Option::<Fe>::from(Fe::ONE.double().invert_vartime()).expect("2 is invertible")
 }
 
 /// Affine forms of Jacobian points, with one inversion for all of them (Montgomery's simultaneous inversion), or

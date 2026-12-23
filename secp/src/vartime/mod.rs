@@ -4,9 +4,10 @@
 //! where every input is public, such as signature verification. Never pass a
 //! secret key, a secret nonce or anything derived from one.
 //!
-//! The P-521 backend calls `primeorder`'s wNAF code: a lone
-//! scalar skips the doublings for its leading zero bits, and a linear
-//! combination shares one chain of doublings across all its terms.
+//! Linear combinations interleave signed digits over affine tables (see
+//! `trees.rs`): a short scalar skips the doublings for its leading zero bits,
+//! and all terms share one chain of doublings. Exceptional sums fall back to
+//! `primeorder`'s wNAF code, and large combinations use Pippenger's method.
 
 mod generator;
 mod lincomb;
@@ -39,7 +40,7 @@ impl MaybePoint {
 
     /// `k·P` for each public pair, in variable time. The pairs share three inversions, and every step is a mixed
     /// addition of an affine table entry (see `trees.rs`). A product that meets an exceptional sum is computed by
-    /// [`MaybePoint::lincomb_vartime`] instead. Public inputs only; see the [module documentation](crate::vartime).
+    /// `primeorder`'s wNAF code instead. Public inputs only; see the [module documentation](crate::vartime).
     pub fn multiply_each_vartime(terms: &[(MaybePoint, MaybeScalar)]) -> Vec<MaybePoint> {
         let live: Vec<(Point, MaybeScalar)> = terms
             .iter()
@@ -68,7 +69,7 @@ use pippenger::{pippenger, PIPPENGER_THRESHOLD};
 
 use lincomb::{interleaved, pippenger_window, wnaf};
 
-/// The two multi-scalar multiplication methods behind
+/// The multi-scalar multiplication methods behind
 /// [`MaybePoint::lincomb_vartime_slice`], each on its own, for benchmarks
 /// and tests. Not a stable API.
 #[doc(hidden)]

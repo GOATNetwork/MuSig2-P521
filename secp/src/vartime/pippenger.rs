@@ -3,7 +3,7 @@ use super::from_projective;
 use crate::{MaybePoint, MaybeScalar};
 
 /// From this many terms, [`MaybePoint::lincomb_vartime_slice`] uses Pippenger's
-/// method instead of interleaved wNAF.
+/// method instead of interleaved signed digits.
 pub(super) const PIPPENGER_THRESHOLD: usize = 512;
 
 /// Pippenger's bucket method over signed `window`-bit digits.

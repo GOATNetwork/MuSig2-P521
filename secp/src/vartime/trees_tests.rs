@@ -57,17 +57,19 @@ fn exceptional_sums_fall_back() {
 }
 
 #[test]
-fn batched_multiples_match_lincomb() {
+fn batched_multiples_match_wnaf() {
     let n = MaybeScalar::Valid(Scalar::max());
     let mut short = [0u8; 66];
     short[34..].copy_from_slice(&scalar(77).serialize()[34..]);
+    let mut fifteen = [0u8; 66];
+    fifteen[65] = 15;
     let specials = [
         MaybeScalar::one(),
         MaybeScalar::two(),
         n,
         n - MaybeScalar::one(),
         MaybeScalar::Valid(crate::backend::scalar_from_be(&short).unwrap()),
-        MaybeScalar::Valid(crate::backend::scalar_from_be(&[0, 15]).unwrap_or(Scalar::one())),
+        MaybeScalar::Valid(crate::backend::scalar_from_be(&fifteen).unwrap()),
         MaybeScalar::Zero,
     ];
     for count in [1usize, 2, 3, 7, 33] {
@@ -83,7 +85,7 @@ fn batched_multiples_match_lincomb() {
         terms.push((MaybePoint::Infinity, MaybeScalar::one()));
         let got = MaybePoint::multiply_each_vartime(&terms);
         for ((p, k), g) in terms.iter().zip(&got) {
-            assert_eq!(*g, MaybePoint::lincomb_vartime([(*p, *k)]), "{k:?}");
+            assert_eq!(*g, crate::vartime::msm::wnaf(&[(*p, *k)]), "{k:?}");
         }
     }
 }
@@ -98,7 +100,7 @@ fn a_product_equal_to_a_table_entry_falls_back() {
         let got = MaybePoint::multiply_each_vartime(&[(MaybePoint::Valid(p), k)]);
         assert_eq!(
             got[0],
-            MaybePoint::lincomb_vartime([(MaybePoint::Valid(p), k)]),
+            crate::vartime::msm::wnaf(&[(MaybePoint::Valid(p), k)]),
             "{k:?}"
         );
     }

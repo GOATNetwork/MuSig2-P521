@@ -66,7 +66,7 @@ Sizes, encodings and the API are unchanged. `musig2::ciphersuite::ID` is
 (Schnorr, adaptor, session, preprocess, tweaked) byte for byte under this
 feature, and the Draft 4 `packed66` vectors without it. Where the short challenge pays:
 
-- **Single Schnorr verification** computes `e·Q` as its own wNAF, which skips
+- **Single Schnorr verification** computes `e·Q` on its own, which skips
   the leading zero digits: 1.16 ms under Draft 4, 0.66 ms under Draft 5 on
   P-521 in one Criterion run, 1.40 ms and 0.90 ms in the benchmark matrix,
   with no code of its own.
