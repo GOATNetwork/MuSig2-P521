@@ -71,16 +71,18 @@ impl SessionValues {
 
         // s * G == (R1 + b * R2) + e * a * P
         //
-        // Every input is public, so this uses variable-time arithmetic: s * G
-        // from the generator table, and the right side as one linear
-        // combination.
-        let rhs = MaybePoint::lincomb_vartime([
-            (MaybePoint::from(individual_pubnonce.R1), MaybeScalar::one()),
-            (MaybePoint::from(individual_pubnonce.R2), self.b),
-            (effective_pubkey, self.e),
-        ]);
+        // Every input is public, so this uses variable-time arithmetic, as
+        // s * G - b * R2 - e * a * P == R1 on one chain of doublings, negating
+        // the points rather than the scalars so that short scalars stay short.
+        let lhs = MaybePoint::lincomb_with_generator_vartime(
+            partial_signature,
+            &[
+                (-MaybePoint::from(individual_pubnonce.R2), self.b),
+                (-effective_pubkey, self.e),
+            ],
+        );
 
-        if partial_signature.base_point_mul_vartime() != rhs {
+        if lhs != MaybePoint::from(individual_pubnonce.R1) {
             return Err(VerifyError::BadSignature);
         }
 

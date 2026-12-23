@@ -79,6 +79,10 @@ arithmetic in [`secp/src/vartime/trees.rs`](secp/src/vartime/trees.rs); no code 
   together as one forest over a common denominator, with one inversion a window, and folded with mixed additions.
   Batch verification uses it: in one run, 200 shares of one session took 30 ms instead of 52 ms, and ten sessions of
   100 signers 99 ms instead of 214 ms.
+- `MaybePoint::lincomb_with_generator_vartime` puts `s·G` on the same chain of doublings, with the digits of `s`
+  read from two tables of 64 odd multiples, of `G` and of `2^264·G`, built once. The generator adds about one mixed
+  addition per nine bits and never lengthens the chain beyond 264 doublings. Single, adaptor and partial-signature
+  verification use it: their arithmetic took 1.22–1.29× less time under Draft 4 and 1.24–1.49× under Draft 5.
 - `MaybePoint::multiply_each_vartime` computes `k·P` for many pairs whose tables, and whose results, share one
   inversion. Key aggregation uses it for the effective keys.
 - An exceptional case, two points with one x-coordinate or a result at infinity, falls back to RustCrypto's complete

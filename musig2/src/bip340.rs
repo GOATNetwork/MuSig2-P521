@@ -146,8 +146,9 @@ pub fn verify_single_adaptor(
     let nonce_x_bytes = crate::curve::encode(adapted_nonce);
     let e: MaybeScalar = compute_challenge_hash_tweak(&nonce_x_bytes, &pubkey, message);
 
-    // sG = R + eD, with public inputs only, so in variable time.
-    if s.base_point_mul_vartime() != R + MaybePoint::lincomb_vartime([(pubkey.into(), e)]) {
+    // sG = R + eD, with public inputs only, so in variable time, as
+    // sG - eD = R on one chain of doublings.
+    if MaybePoint::lincomb_with_generator_vartime(s, &[(-MaybePoint::from(pubkey), e)]) != R {
         return Err(BadSignature);
     }
 
@@ -181,10 +182,10 @@ pub fn verify_single(
     //
     // Every input is public, so this uses variable-time arithmetic, negating
     // the point rather than the challenge so that a short challenge stays short.
-    let verification_point = (s.base_point_mul_vartime()
-        + MaybePoint::lincomb_vartime([(-MaybePoint::from(pubkey), e)]))
-    .not_inf()
-    .map_err(|_| BadSignature)?;
+    let verification_point =
+        MaybePoint::lincomb_with_generator_vartime(s, &[(-MaybePoint::from(pubkey), e)])
+            .not_inf()
+            .map_err(|_| BadSignature)?;
 
     let valid = crate::curve::encode(verification_point).ct_eq(&rx);
     if bool::from(valid) {
