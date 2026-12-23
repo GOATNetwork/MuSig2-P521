@@ -38,6 +38,27 @@ impl MaybePoint {
         }
     }
 
+    /// `s·G + k₁·P₁ + ... + kₙ·Pₙ` for public inputs, in variable time. The generator's digits share the chain of
+    /// doublings of the other terms and come from a wide table built once, so `s·G` adds little to the combination
+    /// (see `trees.rs`). An exceptional sum or a result at infinity is computed by [`MaybeScalar::base_point_mul_vartime`]
+    /// and `primeorder`'s wNAF code instead. Public inputs only; see the [module documentation](crate::vartime).
+    pub fn lincomb_with_generator_vartime(
+        s: MaybeScalar,
+        terms: &[(MaybePoint, MaybeScalar)],
+    ) -> MaybePoint {
+        let live: Vec<(Point, MaybeScalar)> = terms
+            .iter()
+            .filter_map(|(p, k)| match (p, k) {
+                (MaybePoint::Valid(p), MaybeScalar::Valid(_)) => Some((*p, *k)),
+                _ => None,
+            })
+            .collect();
+        match trees::lincomb_with_generator(s, &live).and_then(|a| trees::point(&a)) {
+            Some(p) => MaybePoint::Valid(p),
+            None => s.base_point_mul_vartime() + wnaf(terms),
+        }
+    }
+
     /// `k·P` for each public pair, in variable time. The pairs share three inversions, and every step is a mixed
     /// addition of an affine table entry (see `trees.rs`). A product that meets an exceptional sum is computed by
     /// `primeorder`'s wNAF code instead. Public inputs only; see the [module documentation](crate::vartime).

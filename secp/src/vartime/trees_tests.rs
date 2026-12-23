@@ -266,3 +266,67 @@ fn forest_pippenger_falls_back_on_exceptional_sums() {
         }
     }
 }
+
+#[test]
+fn lincomb_with_generator_matches_separate_products() {
+    let n = MaybeScalar::Valid(Scalar::max());
+    let mut short = [0u8; 66];
+    short[34..].copy_from_slice(&scalar(81).serialize()[34..]);
+    let short = MaybeScalar::Valid(crate::backend::scalar_from_be(&short).unwrap());
+    let mut split = [0u8; 66];
+    split[32] = 1;
+    let split = MaybeScalar::Valid(crate::backend::scalar_from_be(&split).unwrap());
+    let ss = [
+        split,
+        split - MaybeScalar::one(),
+        MaybeScalar::Zero,
+        MaybeScalar::one(),
+        MaybeScalar::two(),
+        n,
+        short,
+        MaybeScalar::Valid(scalar(17)),
+        MaybeScalar::Valid(scalar(18)),
+    ];
+    for count in [0usize, 1, 2, 3, 6] {
+        let ps = points(count, 90 + count as u64);
+        let terms: Vec<(MaybePoint, MaybeScalar)> = ps
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (*p, MaybeScalar::Valid(scalar(700 + i as u64))))
+            .collect();
+        for s in ss {
+            assert_eq!(
+                MaybePoint::lincomb_with_generator_vartime(s, &terms),
+                s.base_point_mul_vartime() + crate::vartime::msm::wnaf(&terms),
+                "{count} terms, {s:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn lincomb_with_generator_handles_cancellation() {
+    let g = MaybePoint::Valid(Scalar::one().base_point_mul());
+    let k = scalar(23);
+    let p = MaybePoint::Valid(k.base_point_mul());
+    let s = MaybeScalar::Valid(scalar(29));
+    let one = MaybeScalar::one();
+    let cases: Vec<(MaybeScalar, Vec<(MaybePoint, MaybeScalar)>)> = vec![
+        (s, vec![(-g, s)]),
+        (s, vec![(g, s)]),
+        (one, vec![(-g, one)]),
+        (MaybeScalar::Valid(k), vec![(-p, one)]),
+        (MaybeScalar::Valid(k), vec![(p, -one)]),
+        (s, vec![(p, s), (-p, s)]),
+        (MaybeScalar::Valid(k) * s, vec![(-p, s)]),
+        (MaybeScalar::Zero, vec![]),
+        (s, vec![(MaybePoint::Infinity, s), (p, MaybeScalar::Zero)]),
+    ];
+    for (s, terms) in cases {
+        assert_eq!(
+            MaybePoint::lincomb_with_generator_vartime(s, &terms),
+            s.base_point_mul_vartime() + crate::vartime::msm::wnaf(&terms),
+            "{s:?} {terms:?}"
+        );
+    }
+}

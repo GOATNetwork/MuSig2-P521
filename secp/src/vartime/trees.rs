@@ -219,12 +219,17 @@ const WIDTH: u32 = 5;
 /// Signed odd digits of a 66-byte big-endian scalar, least significant first, each zero or odd with absolute value
 /// below `2^(WIDTH-1)`.
 fn digits(bytes: &[u8; 66]) -> Vec<i8> {
+    digits_of_width(bytes, WIDTH)
+}
+
+/// [`digits`] of the given width, at most 8.
+fn digits_of_width(bytes: &[u8; 66], width: u32) -> Vec<i8> {
     let mut limbs = [0u64; 9];
     for (i, b) in bytes.iter().rev().enumerate() {
         limbs[i / 8] |= (*b as u64) << (8 * (i % 8));
     }
     let mut out = Vec::with_capacity(530);
-    let window = 1i64 << WIDTH;
+    let window = 1i64 << width;
     while limbs.iter().any(|&l| l != 0) {
         let mut d = 0i64;
         if limbs[0] & 1 == 1 {
@@ -374,14 +379,80 @@ pub(crate) fn multiples(terms: &[(Point, MaybeScalar)]) -> Vec<Option<Affine>> {
 /// one inversion and the result takes another. `None` at infinity or on an exceptional sum, which the caller then
 /// computes another way.
 pub(crate) fn lincomb(terms: &[(Point, MaybeScalar)]) -> Option<Affine> {
+    lincomb_with_generator(MaybeScalar::Zero, terms)
+}
+
+/// The width of the signed digits of the generator: odd digits up to 127, from a table of 64 entries built once.
+const GENERATOR_WIDTH: u32 = 8;
+
+/// The generator's scalar is split at this bit, so that its digits never lengthen a chain beyond it.
+const GENERATOR_SPLIT: usize = 264;
+
+/// `G, 3G, ..., 127G` and the same multiples of `2^264·G`, in affine form.
+static GENERATOR_TABLES: once_cell::sync::Lazy<[Vec<Affine>; 2]> =
+    once_cell::sync::Lazy::new(|| {
+        let mut high = [0u8; 66];
+        high[66 - 1 - GENERATOR_SPLIT / 8] = 1 << (GENERATOR_SPLIT % 8);
+        let high = crate::backend::scalar_from_be(&high).expect("2^264 is below n");
+        let table = |k: crate::Scalar| {
+            wide_table(&k.base_point_mul(), 1 << (GENERATOR_WIDTH - 2)).expect("G has prime order")
+        };
+        [table(crate::Scalar::one()), table(high)]
+    });
+
+/// The first `entries` odd multiples of a point, in affine form with one inversion.
+fn wide_table(p: &Point, entries: usize) -> Option<Vec<Affine>> {
+    let a = affine(p);
+    let base = Jacobian {
+        x: a.x,
+        y: a.y,
+        z: Fe::ONE,
+    };
+    let twice = double(&base);
+    let mut out = vec![base];
+    for _ in 1..entries {
+        let previous = out[out.len() - 1];
+        out.push(add(&previous, &twice)?);
+    }
+    normalize(&out)
+}
+
+/// `s·G + k₁·P₁ + ... + kₙ·Pₙ` as [`lincomb`], with the generator's digits on the same chain of doublings, taken from
+/// wider tables built once, so that `s·G` costs about one mixed addition per nine bits of `s` and no doublings. The
+/// tables hold multiples of `G` and of `2^264·G`, and `s` is split at bit 264, so the generator never takes the chain
+/// past 264 doublings: a combination whose other scalars are 256 bits wide stays short.
+pub(crate) fn lincomb_with_generator(
+    s: MaybeScalar,
+    terms: &[(Point, MaybeScalar)],
+) -> Option<Affine> {
     let points: Vec<Point> = terms.iter().map(|(p, _)| *p).collect();
     let tables = tables(&points)?;
     let digits: Vec<Vec<i8>> = terms.iter().map(|(_, k)| digits(&k.serialize())).collect();
-    let length = digits.iter().map(Vec::len).max()?;
+    let g: [Vec<i8>; 2] = match s {
+        MaybeScalar::Zero => [Vec::new(), Vec::new()],
+        MaybeScalar::Valid(_) => {
+            let bytes = s.serialize();
+            let cut = 66 - GENERATOR_SPLIT / 8;
+            let (mut low, mut high) = ([0u8; 66], [0u8; 66]);
+            low[cut..].copy_from_slice(&bytes[cut..]);
+            high[cut..].copy_from_slice(&bytes[..cut]);
+            [
+                digits_of_width(&low, GENERATOR_WIDTH),
+                digits_of_width(&high, GENERATOR_WIDTH),
+            ]
+        }
+    };
+    let length = digits.iter().chain(&g).map(Vec::len).max()?;
     let mut acc: Option<Jacobian> = None;
     for i in (0..length).rev() {
         if let Some(a) = acc.as_mut() {
             *a = double(a);
+        }
+        for (ds, table) in g.iter().zip(GENERATOR_TABLES.iter()) {
+            let d = ds.get(i).copied().unwrap_or(0);
+            if d != 0 && !accumulate(&mut acc, &entry(table, d)) {
+                return None;
+            }
         }
         for (t, ds) in digits.iter().enumerate() {
             let d = ds.get(i).copied().unwrap_or(0);
