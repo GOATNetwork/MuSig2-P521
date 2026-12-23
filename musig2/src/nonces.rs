@@ -671,9 +671,13 @@ impl AggNonce {
             .map(|pubnonce| (pubnonce.borrow().R1, pubnonce.borrow().R2))
             .unzip();
 
+        // Public nonces are public.
+        let sum = |points: Vec<Point>| {
+            MaybePoint::sum_vartime(&points.into_iter().map(MaybePoint::from).collect::<Vec<_>>())
+        };
         AggNonce {
-            R1: Point::sum(r1s),
-            R2: Point::sum(r2s),
+            R1: sum(r1s),
+            R2: sum(r2s),
         }
     }
 

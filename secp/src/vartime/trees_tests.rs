@@ -1,0 +1,106 @@
+//! The tree sums and the batched multiples against RustCrypto's complete formulas.
+
+use crate::{MaybePoint, MaybeScalar, Point, Scalar};
+
+fn scalar(i: u64) -> Scalar {
+    let mut b = [0u8; 66];
+    for (j, x) in b.iter_mut().enumerate() {
+        *x = (i
+            .wrapping_add(11)
+            .wrapping_mul(j as u64 + 97)
+            .wrapping_mul(0x9e37_79b9_7f4a_7c15)
+            >> 31) as u8;
+    }
+    b[0] &= 1;
+    crate::backend::scalar_from_be(&b).unwrap()
+}
+
+fn points(n: usize, seed: u64) -> Vec<MaybePoint> {
+    (0..n)
+        .map(|i| MaybePoint::Valid(scalar(seed * 1000 + i as u64).base_point_mul()))
+        .collect()
+}
+
+#[test]
+fn tree_sums_match_complete_addition() {
+    for n in (0..=40).chain([63, 64, 65, 100, 257]) {
+        let ps = points(n, n as u64);
+        assert_eq!(
+            MaybePoint::sum_vartime(&ps),
+            MaybePoint::sum(&ps),
+            "{n} points"
+        );
+    }
+}
+
+#[test]
+fn exceptional_sums_fall_back() {
+    let p = scalar(5).base_point_mul();
+    let q = scalar(6).base_point_mul();
+    let cases: Vec<Vec<MaybePoint>> = vec![
+        vec![p.into(), p.into()],
+        vec![p.into(), (-p).into()],
+        vec![p.into(), q.into(), p.into(), q.into()],
+        vec![p.into(), (-p).into(), q.into()],
+        vec![
+            p.into(),
+            MaybePoint::Infinity,
+            q.into(),
+            MaybePoint::Infinity,
+        ],
+        vec![MaybePoint::Infinity, MaybePoint::Infinity],
+        vec![p.into(), q.into(), -(p + q)],
+    ];
+    for c in cases {
+        assert_eq!(MaybePoint::sum_vartime(&c), MaybePoint::sum(&c), "{c:?}");
+    }
+}
+
+#[test]
+fn batched_multiples_match_lincomb() {
+    let n = MaybeScalar::Valid(Scalar::max());
+    let mut short = [0u8; 66];
+    short[34..].copy_from_slice(&scalar(77).serialize()[34..]);
+    let specials = [
+        MaybeScalar::one(),
+        MaybeScalar::two(),
+        n,
+        n - MaybeScalar::one(),
+        MaybeScalar::Valid(crate::backend::scalar_from_be(&short).unwrap()),
+        MaybeScalar::Valid(crate::backend::scalar_from_be(&[0, 15]).unwrap_or(Scalar::one())),
+        MaybeScalar::Zero,
+    ];
+    for count in [1usize, 2, 3, 7, 33] {
+        let ps = points(count, 7 + count as u64);
+        let mut terms: Vec<(MaybePoint, MaybeScalar)> = ps
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (*p, MaybeScalar::Valid(scalar(500 + i as u64))))
+            .collect();
+        for (i, k) in specials.iter().enumerate() {
+            terms.push((ps[i % count], *k));
+        }
+        terms.push((MaybePoint::Infinity, MaybeScalar::one()));
+        let got = MaybePoint::multiply_each_vartime(&terms);
+        for ((p, k), g) in terms.iter().zip(&got) {
+            assert_eq!(*g, MaybePoint::lincomb_vartime([(*p, *k)]), "{k:?}");
+        }
+    }
+}
+
+#[test]
+fn a_product_equal_to_a_table_entry_falls_back() {
+    let p = scalar(9).base_point_mul();
+    for k in [3u8, 5, 15, 16, 17, 31, 32, 33] {
+        let mut b = [0u8; 66];
+        b[65] = k;
+        let k = MaybeScalar::Valid(crate::backend::scalar_from_be(&b).unwrap());
+        let got = MaybePoint::multiply_each_vartime(&[(MaybePoint::Valid(p), k)]);
+        assert_eq!(
+            got[0],
+            MaybePoint::lincomb_vartime([(MaybePoint::Valid(p), k)]),
+            "{k:?}"
+        );
+    }
+    let _: Point = p;
+}

@@ -14,6 +14,55 @@ mod lincomb;
 mod pippenger;
 #[cfg(all(test, feature = "rand"))]
 mod tests;
+mod trees;
+#[cfg(test)]
+mod trees_tests;
+
+impl MaybePoint {
+    /// The sum of public points, in variable time. It adds them as affine points level by level over one common
+    /// denominator and inverts once (see `trees.rs`), and falls back to [`MaybePoint::sum`] if a level meets two
+    /// points with one x-coordinate. Public inputs only; see the [module documentation](crate::vartime).
+    pub fn sum_vartime(points: &[MaybePoint]) -> MaybePoint {
+        let finite: Vec<Point> = points.iter().filter_map(|p| p.into_option()).collect();
+        match finite.len() {
+            0 => MaybePoint::Infinity,
+            1 => MaybePoint::Valid(finite[0]),
+            _ => {
+                let affine: Vec<trees::Affine> = finite.iter().map(trees::affine).collect();
+                match trees::tree_sum(&affine).and_then(|a| trees::point(&a)) {
+                    Some(p) => MaybePoint::Valid(p),
+                    None => MaybePoint::sum(points),
+                }
+            }
+        }
+    }
+
+    /// `k·P` for each public pair, in variable time. The pairs share three inversions, and every step is a mixed
+    /// addition of an affine table entry (see `trees.rs`). A product that meets an exceptional sum is computed by
+    /// [`MaybePoint::lincomb_vartime`] instead. Public inputs only; see the [module documentation](crate::vartime).
+    pub fn multiply_each_vartime(terms: &[(MaybePoint, MaybeScalar)]) -> Vec<MaybePoint> {
+        let live: Vec<(Point, MaybeScalar)> = terms
+            .iter()
+            .filter_map(|(p, k)| match (p, k) {
+                (MaybePoint::Valid(p), MaybeScalar::Valid(_)) => Some((*p, *k)),
+                _ => None,
+            })
+            .collect();
+        let mut products = trees::multiples(&live).into_iter();
+        terms
+            .iter()
+            .map(|(p, k)| match (p, k) {
+                (MaybePoint::Valid(_), MaybeScalar::Valid(_)) => {
+                    match products.next().flatten().and_then(|a| trees::point(&a)) {
+                        Some(q) => MaybePoint::Valid(q),
+                        None => MaybePoint::lincomb_vartime([(*p, *k)]),
+                    }
+                }
+                _ => MaybePoint::Infinity,
+            })
+            .collect()
+    }
+}
 
 use pippenger::{pippenger, PIPPENGER_THRESHOLD};
 
@@ -45,7 +94,7 @@ pub mod msm {
     }
 }
 
-use crate::MaybePoint;
+use crate::{MaybePoint, MaybeScalar, Point};
 
 fn projective(point: &MaybePoint) -> p521::ProjectivePoint {
     match point {
