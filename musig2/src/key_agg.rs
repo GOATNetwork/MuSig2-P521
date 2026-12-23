@@ -111,21 +111,20 @@ impl KeyAggContext {
 
         let pk_list_hash = hash_pubkeys(&ordered_pubkeys);
 
-        let (effective_pubkeys, key_coefficients): (Vec<MaybePoint>, Vec<MaybeScalar>) =
-            ordered_pubkeys
-                .iter()
-                .map(|&pubkey| {
-                    let key_coeff =
-                        compute_key_aggregation_coefficient(&pk_list_hash, &pubkey, pk2);
-                    // Keys and coefficients are public.
-                    (
-                        MaybePoint::lincomb_vartime([(pubkey.into(), key_coeff)]),
-                        key_coeff,
-                    )
-                })
-                .unzip();
+        let key_coefficients: Vec<MaybeScalar> = ordered_pubkeys
+            .iter()
+            .map(|pubkey| compute_key_aggregation_coefficient(&pk_list_hash, pubkey, pk2))
+            .collect();
 
-        let aggregated_pubkey = MaybePoint::sum(&effective_pubkeys).not_inf()?;
+        // Keys and coefficients are public.
+        let terms: Vec<(MaybePoint, MaybeScalar)> = ordered_pubkeys
+            .iter()
+            .zip(&key_coefficients)
+            .map(|(pubkey, coeff)| (MaybePoint::from(*pubkey), *coeff))
+            .collect();
+        let effective_pubkeys = MaybePoint::multiply_each_vartime(&terms);
+
+        let aggregated_pubkey = MaybePoint::sum_vartime(&effective_pubkeys).not_inf()?;
 
         let pubkey_indexes = HashMap::from_iter(
             ordered_pubkeys

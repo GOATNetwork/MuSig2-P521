@@ -4,9 +4,10 @@
 //! where every input is public, such as signature verification. Never pass a
 //! secret key, a secret nonce or anything derived from one.
 //!
-//! The P-521 backend calls `primeorder`'s wNAF code: a lone
-//! scalar skips the doublings for its leading zero bits, and a linear
-//! combination shares one chain of doublings across all its terms.
+//! Linear combinations interleave signed digits over affine tables (see
+//! `trees.rs`): a short scalar skips the doublings for its leading zero bits,
+//! and all terms share one chain of doublings. Exceptional sums fall back to
+//! `primeorder`'s wNAF code, and large combinations use Pippenger's method.
 
 mod generator;
 mod lincomb;
@@ -14,12 +15,61 @@ mod lincomb;
 mod pippenger;
 #[cfg(all(test, feature = "rand"))]
 mod tests;
+mod trees;
+#[cfg(test)]
+mod trees_tests;
+
+impl MaybePoint {
+    /// The sum of public points, in variable time. It adds them as affine points level by level over one common
+    /// denominator and inverts once (see `trees.rs`), and falls back to [`MaybePoint::sum`] if a level meets two
+    /// points with one x-coordinate. Public inputs only; see the [module documentation](crate::vartime).
+    pub fn sum_vartime(points: &[MaybePoint]) -> MaybePoint {
+        let finite: Vec<Point> = points.iter().filter_map(|p| p.into_option()).collect();
+        match finite.len() {
+            0 => MaybePoint::Infinity,
+            1 => MaybePoint::Valid(finite[0]),
+            _ => {
+                let affine: Vec<trees::Affine> = finite.iter().map(trees::affine).collect();
+                match trees::tree_sum(&affine).and_then(|a| trees::point(&a)) {
+                    Some(p) => MaybePoint::Valid(p),
+                    None => MaybePoint::sum(points),
+                }
+            }
+        }
+    }
+
+    /// `k·P` for each public pair, in variable time. The pairs share three inversions, and every step is a mixed
+    /// addition of an affine table entry (see `trees.rs`). A product that meets an exceptional sum is computed by
+    /// `primeorder`'s wNAF code instead. Public inputs only; see the [module documentation](crate::vartime).
+    pub fn multiply_each_vartime(terms: &[(MaybePoint, MaybeScalar)]) -> Vec<MaybePoint> {
+        let live: Vec<(Point, MaybeScalar)> = terms
+            .iter()
+            .filter_map(|(p, k)| match (p, k) {
+                (MaybePoint::Valid(p), MaybeScalar::Valid(_)) => Some((*p, *k)),
+                _ => None,
+            })
+            .collect();
+        let mut products = trees::multiples(&live).into_iter();
+        terms
+            .iter()
+            .map(|(p, k)| match (p, k) {
+                (MaybePoint::Valid(_), MaybeScalar::Valid(_)) => {
+                    match products.next().flatten().and_then(|a| trees::point(&a)) {
+                        Some(q) => MaybePoint::Valid(q),
+                        None => wnaf(&[(*p, *k)]),
+                    }
+                }
+                _ => MaybePoint::Infinity,
+            })
+            .collect()
+    }
+}
 
 use pippenger::{pippenger, PIPPENGER_THRESHOLD};
 
-use lincomb::{pippenger_window, wnaf};
+use lincomb::{interleaved, pippenger_window, wnaf};
 
-/// The two multi-scalar multiplication methods behind
+/// The multi-scalar multiplication methods behind
 /// [`MaybePoint::lincomb_vartime_slice`], each on its own, for benchmarks
 /// and tests. Not a stable API.
 #[doc(hidden)]
@@ -34,6 +84,11 @@ pub mod msm {
         super::wnaf(terms)
     }
 
+    /// Interleaved signed digits with affine tables and mixed additions, whatever the number of terms.
+    pub fn interleaved(terms: &[(MaybePoint, MaybeScalar)]) -> MaybePoint {
+        super::interleaved(terms)
+    }
+
     /// Pippenger with the given window.
     pub fn pippenger(terms: &[(MaybePoint, MaybeScalar)], window: usize) -> MaybePoint {
         super::pippenger(terms, window)
@@ -45,7 +100,7 @@ pub mod msm {
     }
 }
 
-use crate::MaybePoint;
+use crate::{MaybePoint, MaybeScalar, Point};
 
 fn projective(point: &MaybePoint) -> p521::ProjectivePoint {
     match point {

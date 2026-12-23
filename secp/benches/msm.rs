@@ -1,6 +1,7 @@
-//! Multi-scalar multiplication on public inputs: interleaved wNAF against
-//! Pippenger, and the dispatcher `lincomb_vartime_slice` that picks between
-//! them at `PIPPENGER_THRESHOLD` (512) terms.
+//! Multi-scalar multiplication on public inputs: `primeorder`'s wNAF,
+//! interleaved signed digits with affine tables, and Pippenger, and the
+//! dispatcher `lincomb_vartime_slice`, which switches from the second to the
+//! third at `PIPPENGER_THRESHOLD` (512) terms.
 //!
 //! Sizes bracket the threshold (511, 512, 513) and the batch shapes the
 //! musig2 verifiers produce: `2k + N` terms for `k` partial signatures over
@@ -56,6 +57,9 @@ mod rustcrypto {
                 group.throughput(Throughput::Elements(n as u64));
                 group.bench_with_input(BenchmarkId::new("wnaf", n), t, |b, t| {
                     b.iter(|| msm::wnaf(t))
+                });
+                group.bench_with_input(BenchmarkId::new("interleaved", n), t, |b, t| {
+                    b.iter(|| msm::interleaved(t))
                 });
                 group.bench_with_input(BenchmarkId::new("pippenger", n), t, |b, t| {
                     b.iter(|| msm::pippenger(t, msm::pippenger_window(n)))

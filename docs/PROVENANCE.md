@@ -7,6 +7,11 @@ MuSig2-P521 derives from these public-domain crates:
 | `musig2` | [conduition/musig2](https://github.com/conduition/musig2) | 0.1.1 | Unlicense |
 | `secp` | [conduition/secp](https://github.com/conduition/secp) | 0.3.0 | Unlicense |
 
+`secp/src/vartime/trees.rs` ports methods, not code, from note 000002 of
+[anthropics/crypto-notes](https://github.com/anthropics/crypto-notes) (MIT or CC0 1.0): addition over a common
+denominator and its symmetric form (chapter 3). The doubling and mixed addition are the standard dbl-2001-b and
+madd-2007-bl of the Explicit-Formulas Database.
+
 Upstream authorship and licenses are retained. Both crates are maintained
 locally because the fork changes their internals.
 
