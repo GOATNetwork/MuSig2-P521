@@ -9,6 +9,9 @@ pub use p521;
 
 mod arithmetic;
 mod backend;
+mod comb;
+#[cfg(test)]
+mod comb_tests;
 pub mod errors;
 mod points;
 mod scalars;
