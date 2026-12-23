@@ -4,6 +4,7 @@ use crate::{
     NonceSeed,
 };
 
+use secp::vartime::PointTable;
 use secp::{MaybePoint, MaybeScalar, Point, Scalar, G};
 
 #[cfg(any(test, feature = "rand"))]
@@ -130,9 +131,44 @@ pub fn verify_single_adaptor(
     message: impl AsRef<[u8]>,
     adaptor_point: impl Into<MaybePoint>,
 ) -> Result<(), VerifyError> {
-    use VerifyError::BadSignature;
-
     let pubkey: Point = pubkey.into();
+    adaptor_check(
+        &pubkey,
+        adaptor_signature,
+        message,
+        adaptor_point,
+        |s, e| MaybePoint::lincomb_with_generator_vartime(s, &[(-MaybePoint::from(pubkey), e)]),
+    )
+}
+
+/// Verifies an adaptor signature as [`verify_single_adaptor`] does, under a key prepared for many verifications.
+///
+/// `adaptor::verify_single_prepared` gives the same results as `adaptor::verify_single`, faster when one key verifies
+/// many adaptor signatures.
+pub fn verify_single_adaptor_prepared(
+    pubkey: &PreparedPubkey,
+    adaptor_signature: &AdaptorSignature,
+    message: impl AsRef<[u8]>,
+    adaptor_point: impl Into<MaybePoint>,
+) -> Result<(), VerifyError> {
+    adaptor_check(
+        &pubkey.pubkey,
+        adaptor_signature,
+        message,
+        adaptor_point,
+        |s, e| pubkey.combine(s, e),
+    )
+}
+
+/// `combine(s, e)` must be `sG - eD` for the public key `D`.
+fn adaptor_check(
+    pubkey: &Point,
+    adaptor_signature: &AdaptorSignature,
+    message: impl AsRef<[u8]>,
+    adaptor_point: impl Into<MaybePoint>,
+    combine: impl FnOnce(MaybeScalar, MaybeScalar) -> MaybePoint,
+) -> Result<(), VerifyError> {
+    use VerifyError::BadSignature;
 
     let &AdaptorSignature { R, s } = adaptor_signature;
 
@@ -144,11 +180,11 @@ pub fn verify_single_adaptor(
         .into_option()
         .ok_or(BadSignature)?;
     let nonce_x_bytes = crate::curve::encode(adapted_nonce);
-    let e: MaybeScalar = compute_challenge_hash_tweak(&nonce_x_bytes, &pubkey, message);
+    let e: MaybeScalar = compute_challenge_hash_tweak(&nonce_x_bytes, pubkey, message);
 
     // sG = R + eD, with public inputs only, so in variable time, as
     // sG - eD = R on one chain of doublings.
-    if MaybePoint::lincomb_with_generator_vartime(s, &[(-MaybePoint::from(pubkey), e)]) != R {
+    if combine(s, e) != R {
         return Err(BadSignature);
     }
 
@@ -168,11 +204,72 @@ pub fn verify_single(
     signature: impl TryInto<CompactSignature>,
     message: impl AsRef<[u8]>,
 ) -> Result<(), VerifyError> {
+    let pubkey: Point = pubkey.into();
+    single_check(&pubkey, signature, message, |s, e| {
+        MaybePoint::lincomb_with_generator_vartime(s, &[(-MaybePoint::from(pubkey), e)])
+    })
+}
+
+/// A public key with tables of its multiples, for verifying many signatures under it, such as the aggregated key of a
+/// committee that signs many messages. It takes about as long to make as one verification and holds about 17 KB.
+/// [`verify_single_prepared`] and `adaptor::verify_single_prepared` then take about half as long as
+/// [`verify_single`] and `adaptor::verify_single` (Draft 4), with the same results.
+#[derive(Clone, Debug)]
+pub struct PreparedPubkey {
+    pubkey: Point,
+    negated: PointTable,
+}
+
+impl PreparedPubkey {
+    /// Makes the tables of a public key.
+    pub fn new(pubkey: impl Into<Point>) -> PreparedPubkey {
+        let pubkey: Point = pubkey.into();
+        PreparedPubkey {
+            pubkey,
+            negated: PointTable::new(-pubkey),
+        }
+    }
+
+    /// The public key.
+    pub fn pubkey<T: From<Point>>(&self) -> T {
+        T::from(self.pubkey)
+    }
+
+    /// `sG - eD` for this key `D`.
+    fn combine(&self, s: MaybeScalar, e: MaybeScalar) -> MaybePoint {
+        MaybePoint::lincomb_with_tables_vartime(s, &[(&self.negated, e)], &[])
+    }
+}
+
+impl From<Point> for PreparedPubkey {
+    fn from(pubkey: Point) -> PreparedPubkey {
+        PreparedPubkey::new(pubkey)
+    }
+}
+
+/// Verifies a signature as [`verify_single`] does, under a key prepared for many verifications, with the same results,
+/// faster when one key verifies many signatures.
+pub fn verify_single_prepared(
+    pubkey: &PreparedPubkey,
+    signature: impl TryInto<CompactSignature>,
+    message: impl AsRef<[u8]>,
+) -> Result<(), VerifyError> {
+    single_check(&pubkey.pubkey, signature, message, |s, e| {
+        pubkey.combine(s, e)
+    })
+}
+
+/// `combine(s, e)` must be `sG - eD` for the public key `D`.
+fn single_check(
+    pubkey: &Point,
+    signature: impl TryInto<CompactSignature>,
+    message: impl AsRef<[u8]>,
+    combine: impl FnOnce(MaybeScalar, MaybeScalar) -> MaybePoint,
+) -> Result<(), VerifyError> {
     use VerifyError::BadSignature;
 
-    let pubkey: Point = pubkey.into();
     let CompactSignature { rx, s } = signature.try_into().map_err(|_| BadSignature)?;
-    let e: MaybeScalar = compute_challenge_hash_tweak(&rx, &pubkey, message);
+    let e: MaybeScalar = compute_challenge_hash_tweak(&rx, pubkey, message);
 
     // Instead of the usual sG = R + eD schnorr equation, we swap things around
     // slightly, thus avoiding the need to decode the packed nonce.
@@ -182,10 +279,7 @@ pub fn verify_single(
     //
     // Every input is public, so this uses variable-time arithmetic, negating
     // the point rather than the challenge so that a short challenge stays short.
-    let verification_point =
-        MaybePoint::lincomb_with_generator_vartime(s, &[(-MaybePoint::from(pubkey), e)])
-            .not_inf()
-            .map_err(|_| BadSignature)?;
+    let verification_point = combine(s, e).not_inf().map_err(|_| BadSignature)?;
 
     let valid = crate::curve::encode(verification_point).ct_eq(&rx);
     if bool::from(valid) {

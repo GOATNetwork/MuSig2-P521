@@ -59,6 +59,39 @@ impl MaybePoint {
         }
     }
 
+    /// `s·G + j₁·Q₁ + ... + jₘ·Qₘ + k₁·P₁ + ... + kₙ·Pₙ` for public inputs, in variable time, where each `Qᵢ` comes
+    /// as a [`PointTable`]. As with the generator in [`MaybePoint::lincomb_with_generator_vartime`], the scalar of a
+    /// point with a table is split at bit 264 and its digits come from the table, so a combination whose other
+    /// scalars are no wider than 264 bits takes 264 doublings even when `s` and the `jᵢ` are full width. An exceptional
+    /// sum or a result at infinity is computed by [`MaybeScalar::base_point_mul_vartime`] and `primeorder`'s wNAF code
+    /// instead. Public inputs only; see the [module documentation](crate::vartime).
+    pub fn lincomb_with_tables_vartime(
+        s: MaybeScalar,
+        tabled: &[(&PointTable, MaybeScalar)],
+        terms: &[(MaybePoint, MaybeScalar)],
+    ) -> MaybePoint {
+        let live: Vec<(Point, MaybeScalar)> = terms
+            .iter()
+            .filter_map(|(p, k)| match (p, k) {
+                (MaybePoint::Valid(p), MaybeScalar::Valid(_)) => Some((*p, *k)),
+                _ => None,
+            })
+            .collect();
+        let wide: Vec<(&trees::WideTables, MaybeScalar)> =
+            tabled.iter().map(|(t, k)| (&t.tables, *k)).collect();
+        match trees::lincomb_with_tables(s, &wide, &live).and_then(|a| trees::point(&a)) {
+            Some(p) => MaybePoint::Valid(p),
+            None => {
+                let all: Vec<(MaybePoint, MaybeScalar)> = tabled
+                    .iter()
+                    .map(|(t, k)| (MaybePoint::Valid(t.point), *k))
+                    .chain(terms.iter().copied())
+                    .collect();
+                s.base_point_mul_vartime() + wnaf(&all)
+            }
+        }
+    }
+
     /// `k·P` for each public pair, in variable time. The pairs share three inversions, and every step is a mixed
     /// addition of an affine table entry (see `trees.rs`). A product that meets an exceptional sum is computed by
     /// `primeorder`'s wNAF code instead. Public inputs only; see the [module documentation](crate::vartime).
@@ -83,6 +116,45 @@ impl MaybePoint {
                 _ => MaybePoint::Infinity,
             })
             .collect()
+    }
+}
+
+/// A public point with tables of its multiples, for repeated variable-time products with it, such as verifying many
+/// signatures under one key with [`MaybePoint::lincomb_with_tables_vartime`]. It holds the odd multiples up to 127 of
+/// the point and of `2^264` times the point, in affine form (128 points, about 17 KB), and takes about as long to make
+/// as one signature verification. Public points only; see the [module documentation](crate::vartime).
+#[derive(Clone)]
+pub struct PointTable {
+    point: Point,
+    tables: trees::WideTables,
+}
+
+impl PointTable {
+    /// Makes the tables of a public point.
+    pub fn new(point: Point) -> PointTable {
+        PointTable {
+            point,
+            tables: trees::wide_tables(&point).expect("P-521 has prime order"),
+        }
+    }
+
+    /// The point these tables are of.
+    pub fn point(&self) -> Point {
+        self.point
+    }
+}
+
+impl From<Point> for PointTable {
+    fn from(point: Point) -> PointTable {
+        PointTable::new(point)
+    }
+}
+
+impl std::fmt::Debug for PointTable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PointTable")
+            .field("point", &self.point)
+            .finish_non_exhaustive()
     }
 }
 
