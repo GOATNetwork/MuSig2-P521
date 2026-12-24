@@ -11,6 +11,8 @@ MuSig2-P521 derives from these public-domain crates:
 [anthropics/crypto-notes](https://github.com/anthropics/crypto-notes) (MIT or CC0 1.0): addition over a common
 denominator and its symmetric form (chapter 3), and per-key tables for repeated verification (chapter 8). The
 doubling and mixed addition are the standard dbl-2001-b and madd-2007-bl of the Explicit-Formulas Database.
+`secp/src/comb.rs` ports, in the same way, the signed comb (chapter 5, after Hamburg's signed multi-comb) and the
+shortened scalar that keeps it free of exceptional cases (chapter 6).
 
 Upstream authorship and licenses are retained. Both crates are maintained
 locally because the fork changes their internals.

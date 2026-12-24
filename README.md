@@ -64,6 +64,18 @@ measured with the same RustCrypto code, are compared in
 The benchmarks are in [`musig2/benches/`](musig2/benches/) and
 [`curve-bench/`](curve-bench/).
 
+## Constant-time `k·G`
+
+`Scalar::base_point_mul`, and with it `Scalar * G`, key generation, nonces and signing, uses a signed comb in
+[`secp/src/comb.rs`](secp/src/comb.rs), after note 000002 of Anthropic's
+[crypto-notes](https://github.com/anthropics/crypto-notes), chapters 5 and 6; no code is copied. Of `k` and `n − k`,
+the one below `2^520` is taken, its lowest bit set, and `G` subtracted at the end if that bit was clear. Its 520
+signed bit positions are read by eight tables of five teeth over thirteen columns (128 affine points, 18 KB): 104
+mixed additions and 12 doublings, with each table scanned whole for its entry. All the weights add up to less than
+`n`, so by the note's odd-digit lemma no addition or doubling meets an exceptional case for any scalar, and the
+incomplete Jacobian formulas need no branch and no masked correction. In one run on a loaded Xeon Platinum 8375C it
+took 204 µs where RustCrypto's `k·G` took 330 µs (1.6×).
+
 ## Sums of public points
 
 The variable-time paths, which take public inputs only, use methods from Anthropic's

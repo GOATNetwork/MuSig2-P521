@@ -130,9 +130,7 @@ impl Scalar {
     /// Since this scalar is non-zero, the point derived from base-point
     /// multiplication is also guaranteed to be valid.
     pub fn base_point_mul(&self) -> Point {
-        let inner = p521::PublicKey::from_secret_scalar(&self.inner);
-
-        Point::from(inner)
+        crate::comb::base_mul(self)
     }
 
     /// Negates the scalar in constant-time if the given parity bit is a 1.
