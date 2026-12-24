@@ -61,8 +61,8 @@ impl MaybePoint {
 
     /// `s·G + j₁·Q₁ + ... + jₘ·Qₘ + k₁·P₁ + ... + kₙ·Pₙ` for public inputs, in variable time, where each `Qᵢ` comes
     /// as a [`PointTable`]. As with the generator in [`MaybePoint::lincomb_with_generator_vartime`], the scalar of a
-    /// point with a table is split at bit 264 and its digits come from the table, so a combination whose other
-    /// scalars are no wider than 264 bits takes 264 doublings even when `s` and the `jᵢ` are full width. An exceptional
+    /// point with a table is cut into eight parts of 72 bits and its digits come from the table, so a combination with
+    /// no other terms takes 72 doublings even when `s` and the `jᵢ` are full width. An exceptional
     /// sum or a result at infinity is computed by [`MaybeScalar::base_point_mul_vartime`] and `primeorder`'s wNAF code
     /// instead. Public inputs only; see the [module documentation](crate::vartime).
     pub fn lincomb_with_tables_vartime(
@@ -121,8 +121,8 @@ impl MaybePoint {
 
 /// A public point with tables of its multiples, for repeated variable-time products with it, such as verifying many
 /// signatures under one key with [`MaybePoint::lincomb_with_tables_vartime`]. It holds the odd multiples up to 127 of
-/// the point and of `2^264` times the point, in affine form (128 points, about 17 KB), and takes about as long to make
-/// as one signature verification. Public points only; see the [module documentation](crate::vartime).
+/// the point and of `2^72`, `2^144`, ..., `2^504` times the point, in affine form (512 points, about 74 KB), and takes
+/// about as long to make as two signature verifications. Public points only; see the [module documentation](crate::vartime).
 #[derive(Clone)]
 pub struct PointTable {
     point: Point,

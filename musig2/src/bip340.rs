@@ -211,8 +211,8 @@ pub fn verify_single(
 }
 
 /// A public key with tables of its multiples, for verifying many signatures under it, such as the aggregated key of a
-/// committee that signs many messages. It takes about as long to make as one verification and holds about 17 KB.
-/// [`verify_single_prepared`] and `adaptor::verify_single_prepared` then take about half as long as
+/// committee that signs many messages. It takes about as long to make as two verifications and holds about 74 KB.
+/// [`verify_single_prepared`] and `adaptor::verify_single_prepared` then take less than half as long as
 /// [`verify_single`] and `adaptor::verify_single` (Draft 4), with the same results.
 #[derive(Clone, Debug)]
 pub struct PreparedPubkey {
