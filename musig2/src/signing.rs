@@ -55,6 +55,30 @@ pub fn sign_partial_adaptor<T: From<PartialSignature>>(
     adaptor_point: impl Into<MaybePoint>,
     message: impl AsRef<[u8]>,
 ) -> Result<T, SigningError> {
+    let pubnonce = secnonce.public_nonce();
+    sign_partial_with_pubnonce(
+        key_agg_ctx,
+        seckey,
+        secnonce,
+        &pubnonce,
+        aggregated_nonce,
+        adaptor_point,
+        message,
+    )
+}
+
+/// [`sign_partial_adaptor`] for a caller that keeps the public nonce of
+/// `secnonce`, as `FirstRound` does, so that it is not computed again. The
+/// self-check then tests the share against that nonce.
+pub(crate) fn sign_partial_with_pubnonce<T: From<PartialSignature>>(
+    key_agg_ctx: &KeyAggContext,
+    seckey: impl Into<Keypair>,
+    secnonce: SecNonce,
+    pubnonce: &PubNonce,
+    aggregated_nonce: &AggNonce,
+    adaptor_point: impl Into<MaybePoint>,
+    message: impl AsRef<[u8]>,
+) -> Result<T, SigningError> {
     let adaptor_point: MaybePoint = adaptor_point.into();
     let keypair: Keypair = seckey.into();
     let seckey: Scalar = keypair.seckey();
@@ -71,7 +95,6 @@ pub fn sign_partial_adaptor<T: From<PartialSignature>>(
     }
 
     let aggregated_pubkey = key_agg_ctx.pubkey;
-    let pubnonce = secnonce.public_nonce();
 
     let (b, final_nonce) = aggregated_nonce
         .checked_session_nonce(aggregated_pubkey, &message)
@@ -99,7 +122,7 @@ pub fn sign_partial_adaptor<T: From<PartialSignature>>(
     // leaked its timing. The other side of the equation is public.
     //
     // s * G == (R1 + b * R2) + e * a * P
-    if !self_check(key_agg_ctx, partial_signature, pubkey, &pubnonce, b, e) {
+    if !self_check(key_agg_ctx, partial_signature, pubkey, pubnonce, b, e) {
         return Err(SigningError::SelfVerifyFail);
     }
 
@@ -216,5 +239,45 @@ mod self_check_tests {
         assert!(!self_check(&ctx, s, pubkeys[0], &pubnonces[1], b, e));
         let stranger = Scalar::random(&mut rng) * G;
         assert!(!self_check(&ctx, s, stranger, &pubnonces[0], b, e));
+    }
+
+    #[test]
+    fn kept_public_nonce_is_checked() {
+        let mut rng = rand::thread_rng();
+        let keypairs: Vec<Keypair> = (0..2)
+            .map(|_| Keypair::new(Scalar::random(&mut rng)))
+            .collect();
+        let ctx = KeyAggContext::new(keypairs.iter().map(|kp| kp.pubkey())).unwrap();
+        let message = b"kept nonce";
+        let mut secnonces: Vec<SecNonce> = keypairs
+            .iter()
+            .map(|kp| SecNonce::build_with_seckey(&mut rng, *kp).build())
+            .collect();
+        let pubnonces: Vec<PubNonce> = secnonces.iter().map(|n| n.public_nonce()).collect();
+        let aggnonce = AggNonce::sum(pubnonces.iter());
+        let ours = secnonces.remove(0);
+        let wrong = sign_partial_with_pubnonce::<PartialSignature>(
+            &ctx,
+            keypairs[0],
+            ours.duplicate(),
+            &pubnonces[1],
+            &aggnonce,
+            MaybePoint::Infinity,
+            message,
+        );
+        assert_eq!(wrong, Err(SigningError::SelfVerifyFail));
+        let kept: PartialSignature = sign_partial_with_pubnonce(
+            &ctx,
+            keypairs[0],
+            ours.duplicate(),
+            &pubnonces[0],
+            &aggnonce,
+            MaybePoint::Infinity,
+            message,
+        )
+        .unwrap();
+        let fresh: PartialSignature =
+            sign_partial(&ctx, keypairs[0], ours, &aggnonce, message).unwrap();
+        assert_eq!(kept, fresh);
     }
 }

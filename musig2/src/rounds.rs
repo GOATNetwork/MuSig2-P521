@@ -79,6 +79,7 @@ pub struct FirstRound {
     signer_index: usize,       // Our key's index in `key_agg_ctx`
     secnonce: SecNonce,        // Our secret nonce.
     adaptor_point: MaybePoint, // Fixed before our public nonce exists.
+    pubnonce: PubNonce,        // Our public nonce, computed once.
     pubnonce_slots: Slots<PubNonce>,
     // The message given in the spices. libp521 requires it at signing.
     bound_message: Option<Vec<u8>>,
@@ -166,11 +167,14 @@ impl FirstRound {
         let pubnonce = secnonce.public_nonce();
 
         let mut pubnonce_slots = Slots::new(key_agg_ctx.pubkeys().len());
-        pubnonce_slots.place(pubnonce, signer_index).unwrap(); // never fails
+        pubnonce_slots
+            .place(pubnonce.clone(), signer_index)
+            .unwrap(); // never fails
 
         Ok(FirstRound {
             key_agg_ctx,
             secnonce,
+            pubnonce,
             signer_index,
             adaptor_point,
             pubnonce_slots,
@@ -191,7 +195,7 @@ impl FirstRound {
 
     /// Returns the public nonce which should be shared with other signers.
     pub fn our_public_nonce(&self) -> PubNonce {
-        self.secnonce.public_nonce()
+        self.pubnonce.clone()
     }
 
     /// Returns the adaptor point fixed when this session was created, or
@@ -275,10 +279,11 @@ impl FirstRound {
         let pubnonces: Vec<PubNonce> = self.pubnonce_slots.finalize()?;
         let aggnonce = pubnonces.iter().sum();
 
-        let partial_signature = crate::adaptor::sign_partial(
+        let partial_signature = crate::signing::sign_partial_with_pubnonce(
             &self.key_agg_ctx,
             seckey,
             self.secnonce,
+            &self.pubnonce,
             &aggnonce,
             adaptor_point,
             &message,
@@ -348,10 +353,11 @@ impl FirstRound {
         T: From<PartialSignature>,
     {
         self.check_message(message.as_ref())?;
-        crate::adaptor::sign_partial(
+        crate::signing::sign_partial_with_pubnonce(
             &self.key_agg_ctx,
             seckey,
             self.secnonce,
+            &self.pubnonce,
             aggregated_nonce,
             self.adaptor_point,
             &message,
