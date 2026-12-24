@@ -336,11 +336,15 @@ fn point_tables_hold_odd_multiples() {
     let p = points(1, 120)[0].unwrap();
     let table = crate::vartime::PointTable::new(p);
     assert_eq!(table.point(), p);
-    let mut high = [0u8; 66];
-    high[32] = 1;
-    let high = crate::backend::scalar_from_be(&high).unwrap();
-    for (half, base) in [(0, Scalar::one()), (1, high)] {
-        for (i, entry) in table.tables[half].iter().enumerate() {
+    let parts = table.tables.len();
+    assert!(parts >= 2);
+    let step = super::trees::SPLIT_BYTES;
+    for (part, entries) in table.tables.iter().enumerate() {
+        let mut b = [0u8; 66];
+        b[65 - part * step] = 1;
+        let base = crate::backend::scalar_from_be(&b).unwrap();
+        assert_eq!(entries.len(), 64);
+        for (i, entry) in entries.iter().enumerate() {
             let k = MaybeScalar::Valid(base) * MaybeScalar::from(2 * i as u128 + 1);
             assert_eq!(
                 Some(*entry),
@@ -354,7 +358,7 @@ fn point_tables_hold_odd_multiples() {
 fn lincomb_with_tables_matches_separate_products() {
     let n = MaybeScalar::Valid(Scalar::max());
     let mut split = [0u8; 66];
-    split[32] = 1;
+    split[65 - 3 * super::trees::SPLIT_BYTES] = 1;
     let split = MaybeScalar::Valid(crate::backend::scalar_from_be(&split).unwrap());
     let mut short = [0u8; 66];
     short[34..].copy_from_slice(&scalar(82).serialize()[34..]);

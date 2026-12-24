@@ -92,15 +92,15 @@ arithmetic in [`secp/src/vartime/trees.rs`](secp/src/vartime/trees.rs); no code 
   Batch verification uses it: in one run, 200 shares of one session took 30 ms instead of 52 ms, and ten sessions of
   100 signers 99 ms instead of 214 ms.
 - `MaybePoint::lincomb_with_generator_vartime` puts `s·G` on the same chain of doublings, with the digits of `s`
-  read from two tables of 64 odd multiples, of `G` and of `2^264·G`, built once. The generator adds about one mixed
-  addition per nine bits and never lengthens the chain beyond 264 doublings. Single, adaptor and partial-signature
+  read from eight tables of 64 odd multiples, of `G`, `2^72·G`, ..., `2^504·G`, built once. The generator adds about
+  one mixed addition per nine bits and never lengthens the chain beyond 72 doublings. Single, adaptor and partial-signature
   verification use it: their arithmetic took 1.22–1.29× less time under Draft 4 and 1.24–1.49× under Draft 5.
-- `secp::vartime::PointTable` holds the same two tables for any public point, and
-  `MaybePoint::lincomb_with_tables_vartime` reads its digits from them, split at bit 264 as the generator's are.
+- `secp::vartime::PointTable` holds the same eight tables for any public point (74 KB), and
+  `MaybePoint::lincomb_with_tables_vartime` reads its digits from them, cut into 72-bit parts as the generator's are.
   `musig2::PreparedPubkey` keeps them for a key that verifies many signatures, such as a committee's aggregated
   key, and `verify_single_prepared` and `adaptor::verify_single_prepared` use them. Under Draft 4, whose challenge is
-  full width, the chain shrinks from 521 doublings to 264, and verification took 1.6× less time (1.1× under Draft 5).
-  Building the tables takes about as long as one verification.
+  full width, the chain shrinks from 521 doublings to 72; in one run on a loaded host verification took 2.4× less
+  time (1.8× under Draft 5). Building the tables takes about as long as two verifications.
 - `MaybePoint::multiply_each_vartime` computes `k·P` for many pairs whose tables, and whose results, share one
   inversion. Key aggregation uses it for the effective keys.
 - An exceptional case, two points with one x-coordinate or a result at infinity, falls back to RustCrypto's complete

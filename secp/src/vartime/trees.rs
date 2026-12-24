@@ -385,11 +385,15 @@ pub(crate) fn lincomb(terms: &[(Point, MaybeScalar)]) -> Option<Affine> {
 /// The width of the signed digits of a point with wide tables: odd digits up to 127, from 64 entries.
 const WIDE_WIDTH: u32 = 8;
 
-/// The scalar of a point with wide tables is split at this bit, so that its digits never lengthen a chain beyond it.
-const SPLIT: usize = 264;
+/// The scalar of a point with wide tables is cut into parts of this many bytes, each with a table of its own, so that
+/// its digits never lengthen a chain beyond `8 · SPLIT_BYTES` doublings.
+pub(crate) const SPLIT_BYTES: usize = 9;
 
-/// `P, 3P, ..., 127P` and the same multiples of `2^264·P`, in affine form.
-pub(crate) type WideTables = [Vec<Affine>; 2];
+/// The number of parts of a scalar of 66 bytes.
+const SPLITS: usize = 66usize.div_ceil(SPLIT_BYTES);
+
+/// `P, 3P, ..., 127P` and the same multiples of `2^(8·SPLIT_BYTES·i)·P` for every part `i`, in affine form.
+pub(crate) type WideTables = Vec<Vec<Affine>>;
 
 /// The wide tables of the generator, built once.
 static GENERATOR_TABLES: once_cell::sync::Lazy<WideTables> =
@@ -399,18 +403,19 @@ static GENERATOR_TABLES: once_cell::sync::Lazy<WideTables> =
 /// order, which P-521 does not have.
 pub(crate) fn wide_tables(p: &Point) -> Option<WideTables> {
     let a = affine(p);
-    let base = Jacobian {
+    let mut start = Jacobian {
         x: a.x,
         y: a.y,
         z: Fe::ONE,
     };
-    let mut high = base;
-    for _ in 0..SPLIT {
-        high = double(&high);
-    }
     let entries = 1 << (WIDE_WIDTH - 2);
-    let mut all = Vec::with_capacity(2 * entries);
-    for start in [base, high] {
+    let mut all = Vec::with_capacity(SPLITS * entries);
+    for part in 0..SPLITS {
+        if part > 0 {
+            for _ in 0..8 * SPLIT_BYTES {
+                start = double(&start);
+            }
+        }
         let twice = double(&start);
         all.push(start);
         for _ in 1..entries {
@@ -418,33 +423,33 @@ pub(crate) fn wide_tables(p: &Point) -> Option<WideTables> {
             all.push(add(&previous, &twice)?);
         }
     }
-    let mut all = normalize(&all)?;
-    let high = all.split_off(entries);
-    Some([all, high])
+    let all = normalize(&all)?;
+    Some(all.chunks(entries).map(<[Affine]>::to_vec).collect())
 }
 
-/// The digits of the low and high halves of a scalar split at bit 264, for wide tables.
-fn split_digits(k: MaybeScalar) -> [Vec<i8>; 2] {
+/// The digits of each part of a scalar, least significant part first, for wide tables.
+fn split_digits(k: MaybeScalar) -> Vec<Vec<i8>> {
     match k {
-        MaybeScalar::Zero => [Vec::new(), Vec::new()],
+        MaybeScalar::Zero => Vec::new(),
         MaybeScalar::Valid(_) => {
             let bytes = k.serialize();
-            let cut = 66 - SPLIT / 8;
-            let (mut low, mut high) = ([0u8; 66], [0u8; 66]);
-            low[cut..].copy_from_slice(&bytes[cut..]);
-            high[cut..].copy_from_slice(&bytes[..cut]);
-            [
-                digits_of_width(&low, WIDE_WIDTH),
-                digits_of_width(&high, WIDE_WIDTH),
-            ]
+            (0..SPLITS)
+                .map(|part| {
+                    let end = 66 - part * SPLIT_BYTES;
+                    let start = end.saturating_sub(SPLIT_BYTES);
+                    let mut piece = [0u8; 66];
+                    piece[66 - (end - start)..].copy_from_slice(&bytes[start..end]);
+                    digits_of_width(&piece, WIDE_WIDTH)
+                })
+                .collect()
         }
     }
 }
 
 /// `s·G + k₁·P₁ + ... + kₙ·Pₙ` as [`lincomb`], with the generator's digits on the same chain of doublings, taken from
 /// wider tables built once, so that `s·G` costs about one mixed addition per nine bits of `s` and no doublings. The
-/// tables hold multiples of `G` and of `2^264·G`, and `s` is split at bit 264, so the generator never takes the chain
-/// past 264 doublings: a combination whose other scalars are 256 bits wide stays short.
+/// tables hold multiples of `G` and of `2^(72i)·G`, and `s` is cut into eight parts of 72 bits, so the generator never
+/// takes the chain past 72 doublings: a combination whose other scalars are 256 bits wide stays at 256.
 pub(crate) fn lincomb_with_generator(
     s: MaybeScalar,
     terms: &[(Point, MaybeScalar)],
@@ -453,8 +458,8 @@ pub(crate) fn lincomb_with_generator(
 }
 
 /// `s·G + j₁·Q₁ + ... + jₘ·Qₘ + k₁·P₁ + ... + kₙ·Pₙ` as [`lincomb_with_generator`], where each `Qᵢ` comes with wide
-/// tables of its own, made once by [`wide_tables`]. Its scalar is split at bit 264 as the generator's is, so terms with
-/// wide tables never take the chain past 264 doublings either.
+/// tables of its own, made once by [`wide_tables`]. Its scalar is cut into parts as the generator's is, so terms with
+/// wide tables never take the chain past 72 doublings either.
 pub(crate) fn lincomb_with_tables(
     s: MaybeScalar,
     tabled: &[(&WideTables, MaybeScalar)],
@@ -463,7 +468,7 @@ pub(crate) fn lincomb_with_tables(
     let points: Vec<Point> = terms.iter().map(|(p, _)| *p).collect();
     let tables = tables(&points)?;
     let digits: Vec<Vec<i8>> = terms.iter().map(|(_, k)| digits(&k.serialize())).collect();
-    let wide: Vec<(&WideTables, [Vec<i8>; 2])> = std::iter::once((&*GENERATOR_TABLES, s))
+    let wide: Vec<(&WideTables, Vec<Vec<i8>>)> = std::iter::once((&*GENERATOR_TABLES, s))
         .chain(tabled.iter().copied())
         .map(|(t, k)| (t, split_digits(k)))
         .collect();
@@ -477,8 +482,8 @@ pub(crate) fn lincomb_with_tables(
         if let Some(a) = acc.as_mut() {
             *a = double(a);
         }
-        for (pair, halves) in &wide {
-            for (ds, table) in halves.iter().zip(pair.iter()) {
+        for (parts, digits) in &wide {
+            for (ds, table) in digits.iter().zip(parts.iter()) {
                 let d = ds.get(i).copied().unwrap_or(0);
                 if d != 0 && !accumulate(&mut acc, &entry(table, d)) {
                     return None;
