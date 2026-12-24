@@ -53,7 +53,23 @@ adversaries, tweaks, adaptor signatures and randomized batch acceptance.
 | Public nonce, per signer | 66 B | 132 B |
 | Partial signature, per signer | 32 B | 66 B |
 
-Timings are not quoted here. P-521 session and batch verification results
+Times of single operations on one core of a Xeon Platinum 8375C (Ice Lake), best of four runs on a shared host
+(load about 10), next to the portable build of the P-521 code of crypto-notes note 000002 (fastp, plain C and Rust
+with no assembly; ECDSA, whose signing and verification take the same point operations as Schnorr's) in the same
+runs:
+
+| µs | Draft 4 | Draft 5 | fastp, portable |
+|---|---:|---:|---:|
+| `Keypair::new` (constant-time `k·G`) | 114 | 115 | 52 |
+| `sign_solo` | 121 | 118 | 56 |
+| `verify_single` | 460 | 268 | 278 |
+| `PreparedPubkey::new` | 1,128 | 1,083 | 1,320 |
+| `verify_single_prepared` | 189 | 152 | 56 |
+
+Draft 5 verifies faster because its challenge is 256 bits wide. fastp's assembly, with AVX-512 IFMA on this core, is
+another 4–9× faster than its portable build; this crate has no assembly, and its field arithmetic is RustCrypto's.
+
+Other P-521 session and batch verification results
 for Drafts 4 and 5 are in the [benchmark matrix](docs/BENCHMARK-MATRIX.md),
 and the measurements of the multi-curve revision, including its secp256k1
 comparison, are kept as [performance history](docs/PERFORMANCE.md); they
@@ -106,7 +122,8 @@ arithmetic in [`secp/src/vartime/trees.rs`](secp/src/vartime/trees.rs); no code 
 - An exceptional case, two points with one x-coordinate or a result at infinity, falls back to RustCrypto's complete
   formulas.
 
-Medians on one core of a Xeon Platinum 8375C under heavy load, `main` and this code run alternately:
+When the sums and linear combinations above were introduced, medians on one core of a Xeon Platinum 8375C under
+heavy load, the code before and after them run alternately:
 
 | | before | after | |
 |---|---:|---:|---:|
